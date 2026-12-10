@@ -66,6 +66,11 @@ static sh2z_snd_clip_t ev_clip[SND_RACE_EVENT_COUNT][SND_RACE_EVENT_PARTS];
 static uint8_t ev_level[SND_RACE_EVENT_COUNT][SND_RACE_EVENT_PARTS];
 static int8_t player_slot[SND_RACE_EVENT_PARTS], rival_slot[2][SND_RACE_EVENT_PARTS];
 static uint32_t ticks;
+/* NA_SE_11, the GO cue: a looping clip of the original's note, kept for GO_GATE_FIELDS fields (160 sequence ticks at 120 BPM:
+ * 160 * 60 / 96 = 100 fields); its slots are keyed off by the VBlank-In count. */
+#define GO_GATE_FIELDS 100u
+static uint32_t go_left;
+static int8_t go_slot[SND_RACE_EVENT_PARTS];
 #if E1_FIELD
 static uint32_t last_cars_tick;
 #endif
@@ -241,11 +246,6 @@ static uint32_t start_pending;   /* 1 at the race start, then the frames built s
  * the course music is asked for by the first build after the timer reaches 1. */
 static uint32_t music_go;        /* the timer reached 1: ask for the course music at the next build */
 static uint32_t course_started;  /* the course music command went out (or the fanfare was not on the disc and it started at the frame) */
-/* NA_SE_11, the GO cue: a looping clip of the original's note, kept for GO_GATE_FIELDS fields (160 sequence ticks at 120 BPM:
- * 160 * 60 / 96 = 100 fields); its slots are keyed off by the VBlank-In count. */
-#define GO_GATE_FIELDS 100u
-static uint32_t go_left;
-static int8_t go_slot[SND_RACE_EVENT_PARTS];
 
 void engine_snd_start(uint32_t epoch) {
     epoch_now = epoch;

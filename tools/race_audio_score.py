@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Score the race-start audio (docs/RACE_AUDIO.md) from Ymir runs of tools/engine_gate/scripts/race-start.txt. EMULATOR tier, MODELLED timing.
+
+    race_audio_score.py EVIDENCE_DIR            # EVIDENCE_DIR/runs/<run>/{audio.wav,fields.txt,result.txt}
+
+Runs it reads (all one scenes image with sound on, the script above; "data" = the data-only CUE, "ship" = the shipping mixed-mode disc):
+    rs-base-data rs-new-data rs-base-ship rs-new-ship      base = the image before the change, new = the change
+    rs-ctl1-data rs-ctl2-ship rs-ctl3-data                 the controls (ENG_SND_RACE_TEST 1, 2, 3): each must make its check fail
+
+The effects are checked on the data-only discs: the new run's audio minus the base run's (aligned to the sample) holds only what the change
+added, so the four cues show as four bursts, each starting a few fields after the physics tick of its timer value. The music is checked on the
+shipping discs: the shipping run's audio minus the same image's data-only run holds only the CD audio (the fanfare, then the course piece).
+Race timing: the base and new runs must show the same scene, phase, tick count and picture hash on every field.
+Writes score.md in EVIDENCE_DIR and exits 0 only when every check passes and every control fails its check.
+"""
+import sys
+import wave
+from pathlib import Path
+
+import numpy as np
+
+CUE_TICKS = (240, 300, 360, 420)       # 460 - the timer values 220, 160, 100, 40
+MUSIC_TICK = 459                       # the timer reaches 1
+LATENCY_FIELDS = (1, 5)                # a cue's onset after its tick: the present pipeline (measured 3)
+GO_FIELDS = (92, 106)                  # the GO gate, 100 fields
+BEEP_MAX_FIELDS = 60
+ACTIVE_RMS = 150.0                     # a field of the difference signal above this holds a cue (the emulator's own noise floor is about 60)
+SOFT_ATTACK_MAX = 10                   # fields a burst's soft start may reach back
+
+
+def load(ev, run):
+    w = wave.open(str(ev / 'runs' / run / 'audio.wav'), 'rb')
+    x = np.frombuffer(w.readframes(w.getnframes()), dtype='<i2').reshape(-1, w.getnchannels()).astype(np.int32)
+    rows = [l.split() for l in (ev / 'runs' / run / 'fields.txt').read_text().splitlines() if l.strip()]
+    fr = np.array([int(r[0]) for r in rows])
+    return dict(x=x, rows=rows, frames=fr, spf=len(x) / fr[-1], total=int(fr[-1]))
+
+
+def race_frame(r, tick):
+    """The emulated frame of the first field of the race scene with at least `tick` physics ticks."""
+    for row in r['rows']:
+        if row[1] == '4' and int(row[7]) >= tick:
+            return int(row[0])
+    return None
+
+
+def same_timing(a, b):
+    ra = [[x[k] for k in (1, 2, 3, 4, 5, 7, 8)] for x in a['rows']]
+    rb = [[x[k] for k in (1, 2, 3, 4, 5, 7, 8)] for x in b['rows']]
+    bad = [i for i in range(min(len(ra), len(rb))) if ra[i] != rb[i]]
+    return len(ra) == len(rb) and not bad, len(ra), bad[:3]
+
+
+def aligned_diff(a, b, tick=12, span=8):
+    """b - a over the race, b shifted to a: the shift is searched around the frame offset, on engine-only fields just after the race starts."""
+    fa, fb = race_frame(a, tick), race_frame(b, tick)
+    spf = a['spf']
+    lo, hi = int((fa + 1) * spf), int((fa + 1 + span) * spf)
+    exp = int(round((fb - fa) * spf))
+    best = min((float(np.abs(a['x'][lo:hi] - b['x'][lo + s:hi + s]).mean()), s) for s in range(exp - 40, exp + 41))
+    s = best[1]
+    n = min(len(a['x']), len(b['x']) - s)
+    return b['x'][s:s + n] - a['x'][:n], best, fa
+
+
+def field_rms(d, spf, f0, f1):
+    out = []
+    for f in range(f0, f1):
+        seg = d[int(f * spf):int((f + 1) * spf)].astype(float)
+        out.append(float(np.sqrt((seg ** 2).mean())) if len(seg) else 0.0)
+    return np.array(out)
+
+
+def bursts(rms, f0, gap=2):
+    """(first field, last field) of each run of fields above ACTIVE_RMS, runs closer than `gap` fields joined."""
+    on = np.where(rms > ACTIVE_RMS)[0]
+    out = []
+    for i in on:
+        if out and i - out[-1][1] <= gap:
+            out[-1][1] = i
+        else:
+            out.append([i, i])
+    return [(f0 + a, f0 + b) for a, b in out]
+
+
+def check_cues(base, new):
+    """Four bursts, onsets 1..5 fields after their ticks, the first three short, the GO about 100 fields."""
+    d, best, fa = aligned_diff(base, new)
+    spf = base['spf']
+    race0 = race_frame(base, 1)
+    f0 = race0 + 150
+    f1 = min(race0 + 570, base['total'] - 2)
+    rms = field_rms(d, spf, f0, f1)
+    b = bursts(rms, f0)
+    # A cue starts softly (the clip's attack): walk each burst's start back over the fields that are already above the silent floor of
+    # the difference (it is exactly zero between cues until the first cue ends).
+    refined = []
+    for s0, e0 in b:
+        i = s0 - f0
+        while i > 0 and rms[i - 1] > 5.0 and s0 - f0 - i < SOFT_ATTACK_MAX:
+            i -= 1
+        refined.append((f0 + i, e0))
+    b = refined
+    notes = []
+    ok = len(b) == 4
+    for k, (s, e) in enumerate(b[:4] if len(b) >= 4 else b):
+        tick_frame = race_frame(base, CUE_TICKS[k]) if k < 4 else None
+        lat = s - tick_frame
+        length = e - s + 1
+        good = LATENCY_FIELDS[0] <= lat <= LATENCY_FIELDS[1] and (GO_FIELDS[0] <= length <= GO_FIELDS[1] if k == 3 else length <= BEEP_MAX_FIELDS)
+        ok = ok and good
+        notes.append('cue %d: onset +%d fields after tick %d, %d fields long%s' % (k + 1, lat, CUE_TICKS[k], length, '' if good else ' (OUT OF BAND)'))
+    if len(b) != 4:
+        notes.append('%d bursts found, 4 expected' % len(b))
+    return ok, '; '.join(notes) + '; alignment shift %d samples (mean error %.3f)' % (best[1], best[0]), len(b)
+
+
+def check_music(ship, data):
+    """The CD audio of the run: the fanfare from the race start, quiet before the timer reaches 1, the course piece after."""
+    d, best, _ = aligned_diff(data, ship)
+    spf = data['spf']
+    race0 = race_frame(data, 1)
+    rms = field_rms(d, spf, race0, min(race0 + 565, data['total'] - 2))
+    fan = next((i for i in range(0, 40) if rms[i] > 300), None)
+    fan_mean = float(rms[60:240].mean())
+    music_field = race_frame(data, MUSIC_TICK) - race0
+    course = next((i for i in range(400, len(rms)) if rms[i] > 1000), None)
+    ok = (fan is not None and 4 <= fan <= 30 and fan_mean > 800 and course is not None
+          and music_field <= course <= music_field + 8 and float(rms[330:420].mean()) < 250)
+    return ok, ('fanfare onset +%s fields (race start), mean %.0f over +60..+240; quiet between (mean %.0f over +330..+420); course music onset +%s '
+                '(timer 1 at +%d)' % (fan, fan_mean, float(rms[330:420].mean()), course, music_field)), course
+
+
+def main():
+    ev = Path(sys.argv[1])
+    rows = []
+
+    def add(name, ok, value):
+        rows.append((name, ok, value))
+
+    def have(*runs):
+        return all((ev / 'runs' / r / 'fields.txt').exists() for r in runs)
+
+    if have('rs-base-data', 'rs-new-data'):
+        a, b = load(ev, 'rs-base-data'), load(ev, 'rs-new-data')
+        ok, n, bad = same_timing(a, b)
+        add('timing: scene, phase, ticks, picture identical on every field (data-only discs)', ok, '%d fields%s' % (n, '' if ok else ', first differing rows %s' % bad))
+        ok, v, _ = check_cues(a, b)
+        add('cues: four bursts at the countdown ticks (new minus base, data-only discs)', ok, v)
+    if have('rs-base-ship', 'rs-new-ship'):
+        a, b = load(ev, 'rs-base-ship'), load(ev, 'rs-new-ship')
+        ok, n, bad = same_timing(a, b)
+        add('timing: scene, phase, ticks, picture identical on every field (shipping discs)', ok, '%d fields%s' % (n, '' if ok else ', first differing rows %s' % bad))
+    if have('rs-new-ship', 'rs-new-data'):
+        ok, v, _ = check_music(load(ev, 'rs-new-ship'), load(ev, 'rs-new-data'))
+        add('music: fanfare at the start, course music at timer 1 (shipping minus data-only disc)', ok, v)
+    controls = []
+    if have('rs-base-data', 'rs-ctl1-data'):
+        ok, v, _ = check_cues(load(ev, 'rs-base-data'), load(ev, 'rs-ctl1-data'))
+        controls.append(('ctl-cue: no cue posted fails the cues check', not ok, v))
+    if have('rs-base-data', 'rs-ctl3-data'):
+        ok, v, _ = check_cues(load(ev, 'rs-base-data'), load(ev, 'rs-ctl3-data'))
+        controls.append(('ctl-late: cues 20 timer values late fail the cues check', not ok, v))
+    if have('rs-ctl2-ship', 'rs-new-data'):
+        ok, v, _ = check_music(load(ev, 'rs-ctl2-ship'), load(ev, 'rs-new-data'))
+        controls.append(('ctl-music: no course music at timer 1 fails the music check', not ok, v))
+    lines = ['# Race audio score (EMULATOR, Ymir; timing MODELLED)', '', '| Check | Result | Value |', '| --- | --- | --- |']
+    allok = bool(rows)
+    for name, ok, v in rows:
+        lines.append('| %s | %s | %s |' % (name, 'PASS' if ok else 'FAIL', v))
+        allok = allok and ok
+    for name, failed, v in controls:
+        lines.append('| %s | %s | %s |' % (name, 'FAILS AS REQUIRED' if failed else 'DID NOT FAIL', v))
+        allok = allok and failed
+    (ev / 'score.md').write_text('\n'.join(lines) + '\n')
+    print('\n'.join(lines))
+    sys.exit(0 if allok else 1)
+
+
+if __name__ == '__main__':
+    main()

@@ -359,7 +359,9 @@ class Gate:
 
     # -- WSL stage ---------------------------------------------------------------------------------------------------
     def stage_cmd(self, *args, check=True):
-        cmd = ['wsl', '-d', DISTRO, '-u', 'root', '-e', 'bash', wslpath(GATE / 'stage.sh')] + [str(a) for a in args]
+        # FZX_YAUL_IMAGE (the chroot image holding the stages, since 2026-11-25 a copy on the scratch disk) is handed to stage.sh.
+        image = ['env', 'FZX_YAUL_IMAGE=%s' % os.environ['FZX_YAUL_IMAGE']] if os.environ.get('FZX_YAUL_IMAGE') else []
+        cmd = ['wsl', '-d', DISTRO, '-u', 'root', '-e'] + image + ['bash', wslpath(GATE / 'stage.sh')] + [str(a) for a in args]
         r = subprocess.run(cmd, capture_output=True, text=True)
         out = (r.stdout + r.stderr).strip()
         if check and r.returncode:

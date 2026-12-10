@@ -94,11 +94,12 @@ void fzx_atk_contact(const sh2z_vd_body_t *player, sh2z_vd_contact_t *out);
 void fzx_atk_hold_hooks(bool on);
 void fzx_atk_release_hooks(void);
 bool fzx_atk_player_clear(const sh2z_vd_body_t *player, int32_t player_dist, int32_t player_lateral, bool field_pending);
-/* Contact deferral, exact (lane claude/attacks-5, after the field tick): true when no rival is where it can pair with the player this tick
- * (the contact's own tests on the rivals' positions as they stand: the line-space window, then the reach box in the world) and no regain is
- * pending, so the contact's player share is zero and the contact may run after the slave's kick with the same result. Call it after the
- * field ticks that precede this tick's contact have run. */
-bool fzx_atk_player_free(const sh2z_vd_body_t *player);
+/* The contact in two parts (lane claude/attacks-5; fzx_atk_contact is the two in a row): the player's part gives the player's contact (its pairs
+ * with the rivals in reach, nothing else), and the rest part resolves every other pair and applies the rivals' pushes, damage, hits and credits.
+ * The rest may run later (after the slave's kick, behind the field ticks already queued) with the same result, given the same player state
+ * (the state before the tick's step); the player's step may run in between. Every call of the player's part is followed by one of the rest part. */
+void fzx_atk_contact_player(const sh2z_vd_body_t *player, sh2z_vd_contact_t *out);
+void fzx_atk_contact_rest(const sh2z_vd_body_t *player);
 /* After the player's step, before the field step: player spin-out bookkeeping, rivals driven here. */
 void fzx_atk_move(const sh2z_vd_body_t *player);
 /* After the field step: retirements, CPU attack decisions, the state hash. */

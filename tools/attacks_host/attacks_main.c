@@ -134,7 +134,9 @@ static uint32_t lag_applied;
 static int nonzero(const sh2z_vd_contact_t *c);
 static void q_run(void) {
     for (unsigned k = 0; k < q_n; ++k) {
-        if (q_contact[k]) {
+        if (q_contact[k] == 3u) {
+            fzx_atk_contact_rest(&q_body[k]);
+        } else if (q_contact[k]) {
             sh2z_vd_contact_t c;
             fzx_atk_contact(&q_body[k], &c);
             if (q_contact[k] == 2u) {
@@ -309,9 +311,10 @@ int main(int argc, char **argv) {
             } else {
                 q_run();
                 ++live_ticks;
-                if (driver != 2 && fzx_atk_player_free(&body)) {   /* the exact test after the field ticks (engine_drive.c step_once): the contact waits too */
-                    q_body[q_n] = body; q_contact[q_n] = 1u; ++q_n; ++q_contacts; ++freed;
-                    memset(&contact, 0, sizeof(contact));
+                if (driver != 2) {   /* the player's part now, the rest behind the kick (engine_drive.c step_once) */
+                    fzx_atk_contact_player(&body, &contact);
+                    if (nonzero(&contact)) ++live_out;
+                    q_body[q_n] = body; q_contact[q_n] = 3u; ++q_n; ++q_contacts; ++freed;
                 } else { fzx_atk_contact(&body, &contact); if (nonzero(&contact)) ++live_out; }
             }
             if (lagorder) lag_apply(t, &contact);
@@ -357,7 +360,7 @@ int main(int argc, char **argv) {
     }
     if (saturn) {
         q_run();
-        fprintf(stderr, "saturn order: live contacts %u of which freed by the exact test %u, run live with a player output %u\n", live_ticks, freed, live_out);
+        fprintf(stderr, "saturn order: live contacts %u, of which the rest waited behind the kick %u, with a player output %u\n", live_ticks, freed, live_out);
         fprintf(stderr, "saturn order: frame %d, deferred %u, lagged %u (shares applied %u), ahead %u, deferred with a player output %u\n", frame, deferred, lagged, lag_applied, aheads, q_bad);
     }
     if (clear_check) printf("clear now %u violations %u; clear behind a field tick %u violations %u; ticks with a player output %u of %u\n", clear0, viol0, clear1, viol1, out_ticks, t);

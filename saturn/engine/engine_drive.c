@@ -181,7 +181,7 @@ static unsigned field_contacts;
 #if ENG_ATK_DEFER
 /* [0] contacts deferred, [1] live, [2] deferred with a player output (must stay 0), [3] deferral tests,
  * [4] contacts run ahead, [5] ahead contacts taken, [6] ahead contact found with a queue (must stay 0), [7] lagged (ENG_ATK_LAG),
- * [8] lag shares applied, [10] contacts deferred by the exact test after the field tick (fzx_atk_player_free). */
+ * [8] lag shares applied, [10] live contacts whose rest part waited behind the kick (field_contact 3). */
 volatile uint32_t fzx_atk_defer_report[12];
 /* The next tick's contact, run after this frame's field ticks while the slave builds the track
  * (fzx_drive_contact_ahead): it reads only the field after its last tick and the player's state now,
@@ -199,7 +199,9 @@ void fzx_drive_field_run(void) {
     for (unsigned k = 0; k < field_pending; ++k) {
         const uint16_t f0 = cpu_frt_count_get();
 #if ENG_ATTACKS
-        if (field_contact[k]) {
+        if (field_contact[k] == 3u) {
+            fzx_atk_contact_rest(&field_bodies[k]);   /* the rest of a contact whose player part has run (step_once) */
+        } else if (field_contact[k]) {
             sh2z_vd_contact_t c;
             fzx_atk_contact(&field_bodies[k], &c);
 #if ENG_ATK_LAG
@@ -399,14 +401,14 @@ static void step_once(sh2z_vd_input_t *in) {
         APROF(10, fr);
 #if ENG_ATK_DEFER
         ++fzx_atk_defer_report[1];
-        APROF_T(ft);
-        const bool free_now = !ATK_HUNTER_ON() && fzx_atk_player_free(&body);
-        APROF(13, ft);
-        if (free_now) {
-            /* The field ticks before this contact have run, and no rival can pair with the player: the contact gives it nothing, so it waits
-             * behind the slave's kick like a cleared one (the exact test, fzx_atk_player_free). */
-            field_bodies[field_pending] = body; field_contact[field_pending] = 1u; ++field_pending; ++field_contacts;
-            memset(&contact, 0, sizeof(contact));
+        if (!ATK_HUNTER_ON()) {
+            /* The field ticks before this contact have run. The player's step needs only the player's part of the contact (its pairs with the rivals
+             * in reach); every other pair, the rivals' pushes, damage and credits wait behind the slave's kick, in the queue, before the next field tick
+             * (the contact is the two parts, engine_attacks.c: the same result in the same order of effects on the rivals). */
+            APROF_T(ft);
+            fzx_atk_contact_player(&body, &contact);
+            APROF(13, ft);
+            field_bodies[field_pending] = body; field_contact[field_pending] = 3u; ++field_pending; ++field_contacts;
             ++fzx_atk_defer_report[10];
         } else
 #endif

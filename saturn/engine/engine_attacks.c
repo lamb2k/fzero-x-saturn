@@ -296,17 +296,82 @@ static uint32_t resolve_pairs(void) {
     return sh2z_bc_field_resolve_list(&bcf, qa, qb, nq, &rules);
 }
 
-void fzx_atk_contact(const sh2z_vd_body_t *p, sh2z_vd_contact_t *out) {
+/* The contact is two parts that together are the whole contact of a tick (fzx_atk_contact runs them one after the other):
+ *  - fzx_atk_contact_player: what the player's step needs: the tick's begin, the pairs of the player with a rival (from the rivals' line states: the
+ *    window along and across, then the library's box test and pair function on the world positions), and its output. No sort, no sweep, no pose of a
+ *    rival that cannot reach the player.
+ *  - fzx_atk_contact_rest: every other pair, then the rivals' pushes, damage, hits and credits.
+ * A pair's result depends on its two bodies' positions, velocities and flags and on the pair's own history, and the bodies' outputs add up (the
+ * library's saturating adds never reach their limit; the toucher rule keeps the lower index whatever the order), so the order of the pairs
+ * does not matter: the player's pairs first and the others after are the same contact. The second part may run after the slave's kick
+ * (engine_drive.c: it waits in the queue behind the same field tick as before); it needs the same player state as the first (the state before the
+ * tick's step). */
+static bool part1_done;
+
+void fzx_atk_contact_player(const sh2z_vd_body_t *p, sh2z_vd_contact_t *out) {
     memset(out, 0, sizeof(*out));
     player_flags_pre = p->flags;   /* before this tick's steps: what every KO credit of the tick reads */
+    part1_done = false;
     if (!live) return;
     out->regain = regain_pending; regain_pending = 0;
+    APROF_T(sp);
+    sh2z_bc_field_begin(&bcf);
+    /* Last tick's candidates leave the walk; this tick's enter it (the rest of the contact fills the list). */
+    for (uint32_t ci = 0; ci < ncand; ++ci) body[cand_list[ci]].flags = 0;
+    ncand = 0;
+    memset(moved, 0, sizeof(moved));
+    sh2z_bc_body_t *b0 = &body[0];
+    b0->flags = 0;
+    if (p->flags & SH2Z_VD_ACTIVE) {
+        for (int c = 0; c < 3; ++c) { b0->pos[c] = p->pos[c]; b0->vel[c] = p->vel[c]; }
+        b0->flags = SH2Z_BC_ACTIVE | SH2Z_BC_HEAVY | SH2Z_BC_CREDIT;
+        if (p->attack != SH2Z_VD_ATTACK_NONE) b0->flags |= SH2Z_BC_ATTACK;
+        if (p->flags & SH2Z_VD_CRASHED) b0->flags |= SH2Z_BC_WEAK;
+        const uint32_t n = F.count, tick = F.field->tick;
+        const int32_t length = F.line->length, half = length / 2;
+        const sh2z_vehicle_t *me = &F.veh[0];
+        const uint32_t r = (uint32_t)rules.reach, span = 2u * r;
+        uint8_t qa[FZX_ATK_MAX], qb[FZX_ATK_MAX];
+        uint32_t nq = 0;
+        for (uint32_t i = 1; i < n; ++i) {
+            const sh2z_vehicle_t *v = &F.veh[i];
+            if (!((v->flags & SH2Z_VEH_EXTERNAL) || F.brain[i].last_tick == tick)) continue;   /* not current: not in the walk */
+            if (R[i].mode & M_GONE) continue;
+            int32_t g = v->t.dist - me->t.dist;
+            if (g > half) g -= length; else if (g <= -half) g += length;
+            if (g > PRE_Q8 || g < -PRE_Q8) continue;
+            const int32_t side = v->t.lateral - me->t.lateral;
+            if (side > PRE_Q8 || side < -PRE_Q8) continue;
+            sh2z_bc_body_t *b = &body[i];
+            F.pose_pos(&v->t, b->pos);
+            if (!((uint32_t)((uint32_t)b->pos[0] - (uint32_t)b0->pos[0] + r) <= span && (uint32_t)((uint32_t)b->pos[1] - (uint32_t)b0->pos[1] + r) <= span &&
+                  (uint32_t)((uint32_t)b->pos[2] - (uint32_t)b0->pos[2] + r) <= span)) continue;
+            b->flags = SH2Z_BC_ACTIVE;
+            if (R[i].mode & (M_SIDE | M_SPIN)) b->flags |= SH2Z_BC_ATTACK;
+            if (R[i].mode & M_CRASHED) b->flags |= SH2Z_BC_WEAK;
+            rival_motion(i);
+            qa[nq] = 0u; qb[nq] = (uint8_t)i; ++nq;
+        }
+#if defined(FZX_ATK_PART1_CONTROL) && FZX_ATK_PART1_CONTROL
+        nq = 0;   /* HOST control only: the player's pairs dropped (the saturn order must then differ from the canonical one) */
+#endif
+        if (nq) sh2z_bc_field_resolve_list(&bcf, qa, qb, nq, &rules);
+    }
+    /* The player: everything through its own step. */
+    out->push[0] = b0->push[0]; out->push[1] = b0->push[1]; out->push[2] = b0->push[2];
+    out->damage = b0->damage; out->hit = b0->hit;
+    fzx_atk_report[10] += (uint32_t)((b0->damage + 128) >> 8);
+    part1_done = true;
+    APROF(14, sp);
+}
+
+void fzx_atk_contact_rest(const sh2z_vd_body_t *p) {
+    if (!live || !part1_done) return;
+    part1_done = false;
 #ifdef ATK_PROF
     uint64_t prof_t = pn();
 #endif
     APROF_T(sp);
-    sh2z_bc_field_begin(&bcf);
-    PROF(0);
     const uint32_t n = F.count;
     const int32_t length = F.line->length;
     /* Physical order by current distance: last tick's order, nearly sorted, fixed by insertion. The key (distance down, index up) is a strict
@@ -314,8 +379,8 @@ void fzx_atk_contact(const sh2z_vd_body_t *p, sh2z_vd_contact_t *out) {
      * over the vehicles gathers what the sort and the scan read (distance, lateral, current on this tick); the keys are the distance times 32
      * plus 31 minus the index (an index is below 32 and a distance below 2^26), so one compare orders them, and the scan reads its columns
      * by slot rather than through the order. */
-    int32_t lat[FZX_ATK_MAX];
-    uint8_t cand[FZX_ATK_MAX], cur[FZX_ATK_MAX];
+    int32_t lat[FZX_ATK_MAX] = {0};
+    uint8_t cand[FZX_ATK_MAX], cur[FZX_ATK_MAX] = {0};
     {
         const uint32_t tick = F.field->tick;
         for (uint32_t i = 0; i < n; ++i) {
@@ -338,13 +403,14 @@ void fzx_atk_contact(const sh2z_vd_body_t *p, sh2z_vd_contact_t *out) {
      * ticks, and a pair is resolved on the ticks both are current, as line-field-1's own contact did.
      * The walk is the library's pair walk (each pair once, from the body ahead, ties before the wrap; the same gap rule, REACH_LONG_Q8 =
      * PRE_Q8), and the pairs it finds within the window are the pairs that are resolved, listed in its order: two bodies in reach are in the
-     * window by the claim above, so a pair outside it has nothing to resolve. */
-    memset(moved, 0, sizeof(moved));
+     * window by the claim above, so a pair outside it has nothing to resolve. The player's pairs were resolved by the first part. */
     npairs = sh2z_bc_sweep(order, along, lat, cur, n, length, rules.reach_long, PRE_Q8, pair_a, pair_b, cand);
+    {
+        uint32_t w = 0;
+        for (uint32_t q = 0; q < npairs; ++q) if (pair_a[q] && pair_b[q]) { pair_a[w] = pair_a[q]; pair_b[w] = pair_b[q]; ++w; }
+        npairs = w;
+    }
     PROF(2); APROF(1, sp);
-    /* Last tick's candidates leave the walk; this tick's enter it. */
-    for (uint32_t ci = 0; ci < ncand; ++ci) body[cand_list[ci]].flags = 0;
-    ncand = 0;
     for (uint32_t i = 0; i < n; ++i) if (cand[i]) cand_list[ncand++] = (uint8_t)i;
     for (uint32_t ci = 0; ci < ncand; ++ci) {
         const uint32_t i = cand_list[ci];
@@ -372,10 +438,6 @@ void fzx_atk_contact(const sh2z_vd_body_t *p, sh2z_vd_contact_t *out) {
     const uint32_t touching = resolve_pairs();
     PROF(4); APROF(3, sp);
     fzx_atk_report[1] = bcf.tested; fzx_atk_report[2] = touching; fzx_atk_report[0] = bcf.contacts;
-    /* The player: everything through its own step. */
-    out->push[0] = body[0].push[0]; out->push[1] = body[0].push[1]; out->push[2] = body[0].push[2];
-    out->damage = body[0].damage; out->hit = body[0].hit;
-    fzx_atk_report[10] += (uint32_t)((body[0].damage + 128) >> 8);
     /* Rivals: damage now (before anyone moves, as the original), the push in this tick's move. */
     for (uint32_t ci = 0; ci < nprev_push; ++ci) R[prev_push[ci]].push_fwd = R[prev_push[ci]].push_lat = 0;
     nprev_push = 0;
@@ -410,6 +472,11 @@ void fzx_atk_contact(const sh2z_vd_body_t *p, sh2z_vd_contact_t *out) {
         damage_rival(p, i, b->damage);
     }
     PROF(5); APROF(4, sp);
+}
+
+void fzx_atk_contact(const sh2z_vd_body_t *p, sh2z_vd_contact_t *out) {
+    fzx_atk_contact_player(p, out);
+    fzx_atk_contact_rest(p);
 }
 
 /* ---- contact deferral (lane claude/attacks-5) ----------------------------------------------
@@ -484,47 +551,6 @@ bool fzx_atk_player_clear(const sh2z_vd_body_t *p, int32_t pd, int32_t pl, bool 
         if (hi < 0) hi = 0;
         if ((int64_t)pl - win > hi || (int64_t)pl + win < lo) continue;
         return false;
-    }
-    return true;
-}
-
-/* The exact form of the test above, for a contact whose field ticks have all run (nothing pending, so no bound on any travel is needed): the
- * player's contact output is zero when no body can pair with it. A pair with the player is listed by the sweep only for a rival current on this
- * tick (the player, a rival driven here, or an agent the field stepped on its last tick), not wrecked beyond contact, within PRE_Q8 along and across
- * the line of the player's line state (veh[0], set by the last field tick), and the pair function gives an output only for bodies within the reach on
- * every axis in the world (sh2z_bc_range's box). This asks the same of each rival (the list is a superset: ties and the walk's direction are not
- * asked) with the box test the library applies (bc_in_box: 32-bit wrapped differences). The world position is the contact's own (F.pose_pos, memoised
- * on the state, so the contact that follows takes the answer). A regain pending (a KO credited by a field tick since the last contact) reaches the
- * player through the contact, so it blocks; so does nothing else the contact gives the player. */
-bool fzx_atk_player_free(const sh2z_vd_body_t *p) {
-    if (!live) return true;
-    if (regain_pending) return false;
-    if (!(p->flags & SH2Z_VD_ACTIVE)) return true;   /* the player's body is never active in the walk */
-    const uint32_t n = F.count, tick = F.field->tick;
-    const int32_t length = F.line->length, half = length / 2;
-    const sh2z_vehicle_t *me = &F.veh[0];
-    const uint32_t r = (uint32_t)rules.reach, span = 2u * r;
-#if defined(FZX_ATK_FREE_CONTROL) && FZX_ATK_FREE_CONTROL
-    return true;   /* HOST control only (tools/attacks_host --order saturn): every contact without a pending regain waits; its tripwire must fire */
-#endif
-    for (uint32_t i = 1; i < n; ++i) {
-        const sh2z_vehicle_t *v = &F.veh[i];
-        if (!((v->flags & SH2Z_VEH_EXTERNAL) || F.brain[i].last_tick == tick)) continue;   /* not current: not in the walk */
-        if (R[i].mode & M_GONE) continue;
-        int32_t g = v->t.dist - me->t.dist;
-        if (g > half) g -= length; else if (g <= -half) g += length;
-        if (g > PRE_Q8 || g < -PRE_Q8) continue;
-        const int32_t side = v->t.lateral - me->t.lateral;
-        if (side > PRE_Q8 || side < -PRE_Q8) continue;
-        int32_t pos[3];
-        F.pose_pos(&v->t, pos);
-        if ((uint32_t)((uint32_t)pos[0] - (uint32_t)p->pos[0] + r) <= span && (uint32_t)((uint32_t)pos[1] - (uint32_t)p->pos[1] + r) <= span &&
-            (uint32_t)((uint32_t)pos[2] - (uint32_t)p->pos[2] + r) <= span) {
-            /* In the box: sh2z_bc_pair returns no event (no touch, no output) for a pair beyond the reach in distance (d2 > reach^2, 64-bit). */
-            int64_t d2 = 0;
-            for (int c = 0; c < 3; ++c) { const int64_t dx = (int64_t)pos[c] - p->pos[c]; d2 += dx * dx; }
-            if (d2 <= (int64_t)rules.reach * rules.reach) return false;
-        }
     }
     return true;
 }

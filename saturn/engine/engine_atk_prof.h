@@ -4,7 +4,7 @@
  * 4 pushes back to line space and rival damage, 5 the player's step (with contact or plain),
  * 6 fzx_atk_move (driven rivals), 7 sh2z_field_step, 8 CPU attack decisions, 9 checkpoint hash,
  * 10 field ticks stepped before the slave's kick, 11 FRT from the frame's physics start to the kick,
- * 12 the clear test (fzx_atk_player_clear with the player's line view), 13 the exact test after the field tick (fzx_atk_player_free). */
+ * 12 the clear test (fzx_atk_player_clear with the player's line view), 13 the player's part of the live contact (fzx_atk_contact_player; 14 is the same inside the contact). In the rest part: 0 gather and sort, 1 sweep, 2 bodies, 3 pairs, 4 pushes and damage. */
 #ifndef ENGINE_ATK_PROF_H
 #define ENGINE_ATK_PROF_H
 #include <stdint.h>
@@ -13,7 +13,7 @@
 #endif
 #if ENG_ATK_PROF
 #include <yaul.h>
-enum { FZX_ATK_PROF_ROWS = 3840u, FZX_ATK_PROF_COLS = 14u };
+enum { FZX_ATK_PROF_ROWS = 3584u, FZX_ATK_PROF_COLS = 15u };
 extern uint16_t fzx_atk_prof[FZX_ATK_PROF_ROWS][FZX_ATK_PROF_COLS];
 extern uint32_t fzx_atk_prof_row;
 #define APROF_T(v) uint16_t v = cpu_frt_count_get()

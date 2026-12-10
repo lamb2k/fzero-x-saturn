@@ -46,7 +46,7 @@
 #include "engine_attacks.h"
 #endif
 #if ENG_ATK_PROF
-uint16_t fzx_atk_prof[FZX_ATK_PROF_ROWS][FZX_ATK_PROF_COLS];
+__attribute__((section(".bss.lowcold.atk_prof"))) uint16_t fzx_atk_prof[FZX_ATK_PROF_ROWS][FZX_ATK_PROF_COLS];   /* low work RAM: the diagnostic table does not fit above the heap */
 uint32_t fzx_atk_prof_row = FZX_ATK_PROF_ROWS;
 #endif
 #ifndef ENG_FX
@@ -180,8 +180,9 @@ static uint8_t field_contact[FIELD_PENDING_MAX];
 static unsigned field_contacts;
 #if ENG_ATK_DEFER
 /* [0] contacts deferred, [1] live, [2] deferred with a player output (must stay 0), [3] deferral tests,
- * [4] contacts run ahead, [5] ahead contacts taken, [6] ahead contact found with a queue (must stay 0). */
-volatile uint32_t fzx_atk_defer_report[ENG_ATK_LAG ? 10 : 8];
+ * [4] contacts run ahead, [5] ahead contacts taken, [6] ahead contact found with a queue (must stay 0), [7] lagged (ENG_ATK_LAG),
+ * [8] lag shares applied, [10] contacts deferred by the exact test after the field tick (fzx_atk_player_free). */
+volatile uint32_t fzx_atk_defer_report[12];
 /* The next tick's contact, run after this frame's field ticks while the slave builds the track
  * (fzx_drive_contact_ahead): it reads only the field after its last tick and the player's state now,
  * which nothing changes before the next step_once takes it. */
@@ -395,6 +396,13 @@ static void step_once(sh2z_vd_input_t *in) {
         APROF(10, fr);
 #if ENG_ATK_DEFER
         ++fzx_atk_defer_report[1];
+        if (!ATK_HUNTER_ON() && fzx_atk_player_free(&body)) {
+            /* The field ticks before this contact have run, and no rival can pair with the player: the contact gives it nothing, so it waits
+             * behind the slave's kick like a cleared one (the exact test, fzx_atk_player_free). */
+            field_bodies[field_pending] = body; field_contact[field_pending] = 1u; ++field_pending; ++field_contacts;
+            memset(&contact, 0, sizeof(contact));
+            ++fzx_atk_defer_report[10];
+        } else
 #endif
         /* Every racer-racer contact first (engine_attacks.c), then the player's step with its share. */
         fzx_atk_contact(&body, &contact);

@@ -273,6 +273,7 @@ int main(int argc, char **argv) {
     uint32_t t = 0;
     sh2z_vd_contact_t ahead;
     int ahead_ok = 0;
+    uint32_t live_ticks = 0, live_out = 0, out_ticks = 0, freed = 0;
     uint32_t deferred = 0, lagged = 0, aheads = 0, clear0 = 0, clear1 = 0, viol0 = 0, viol1 = 0;
     int32_t retire_tick = -1;
     int pred0 = 0, pred1 = 0;
@@ -305,12 +306,20 @@ int main(int argc, char **argv) {
             } else if (lagorder && q_n == 1u && !q_contacts) {   /* P1: not provably clear; the player's share of the contact lags */
                 q_body[q_n] = body; q_contact[q_n] = 2u; q_tick[q_n] = t; ++q_n; ++q_contacts; ++lagged;
                 memset(&contact, 0, sizeof(contact));
-            } else { q_run(); fzx_atk_contact(&body, &contact); }
+            } else {
+                q_run();
+                ++live_ticks;
+                if (driver != 2 && fzx_atk_player_free(&body)) {   /* the exact test after the field ticks (engine_drive.c step_once): the contact waits too */
+                    q_body[q_n] = body; q_contact[q_n] = 1u; ++q_n; ++q_contacts; ++freed;
+                    memset(&contact, 0, sizeof(contact));
+                } else { fzx_atk_contact(&body, &contact); if (nonzero(&contact)) ++live_out; }
+            }
             if (lagorder) lag_apply(t, &contact);
         } else {
             if (clear_check) { pred0 = player_clear(&body, false); clear0 += (uint32_t)pred0; }
             fzx_atk_contact(&body, &contact);
             if (clear_check) {
+                if (nonzero(&contact)) ++out_ticks;
                 if (pred0 && nonzero(&contact)) ++viol0;
                 if (pred1 && nonzero(&contact)) ++viol1;
             }
@@ -348,9 +357,10 @@ int main(int argc, char **argv) {
     }
     if (saturn) {
         q_run();
+        fprintf(stderr, "saturn order: live contacts %u of which freed by the exact test %u, run live with a player output %u\n", live_ticks, freed, live_out);
         fprintf(stderr, "saturn order: frame %d, deferred %u, lagged %u (shares applied %u), ahead %u, deferred with a player output %u\n", frame, deferred, lagged, lag_applied, aheads, q_bad);
     }
-    if (clear_check) printf("clear now %u violations %u; clear behind a field tick %u violations %u\n", clear0, viol0, clear1, viol1);
+    if (clear_check) printf("clear now %u violations %u; clear behind a field tick %u violations %u; ticks with a player output %u of %u\n", clear0, viol0, clear1, viol1, out_ticks, t);
     if (tf) fclose(tf);
 #ifdef ATK_PROF
     { extern uint64_t atk_prof[8]; fprintf(stderr, "contact parts ns/tick: begin %.0f sort %.0f candidates %.0f bodies %.0f resolve %.0f outputs %.0f\n", (double)atk_prof[0] / t, (double)atk_prof[1] / t, (double)atk_prof[2] / t, (double)atk_prof[3] / t, (double)atk_prof[4] / t, (double)atk_prof[5] / t); }

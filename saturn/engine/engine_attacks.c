@@ -450,6 +450,18 @@ bool fzx_atk_player_clear(const sh2z_vd_body_t *p, int32_t pd, int32_t pl, bool 
             uint32_t m = next - F.brain[i].last_tick;
             if (m > 64u) m = 64u;
             if (m < 2u) m = 2u;
+#if !(defined(FZX_ATK_CLEAR_LOOSE) && FZX_ATK_CLEAR_LOOSE)   /* HOST control only: the earlier travel bound (top speed plus boost, at least two ticks) */
+            if (!(R[i].mode & M_EXT)) {
+                /* An agent the field steps (not driven here) moves once per due step: its speed after the follower's step is at most its speed
+                 * plus accel * steps (sh2z_follow_step / fld_follow_speed: up = speed + accel * n, the wall and bump scrubs only lower it), and it
+                 * advances by that speed times the steps; the engine's own push on this tick is added before. */
+                uint32_t n = next - F.brain[i].last_tick;
+                if (n > 64u) n = 64u;
+                if (n < 1u) n = 1u;
+                const int64_t su = (int64_t)v->t.speed + (R[i].push_fwd > 0 ? R[i].push_fwd : 0) + (int64_t)v->accel * n;
+                if (su < s) { s = (int32_t)su; m = n; }
+            }
+#endif
             d = (int64_t)s * m;
             dl = (int64_t)iabs(R[i].push_lat) + (int64_t)iabs(v->grip) * m;
             if (R[i].mode & M_EXT) dl += (int64_t)iabs(R[i].lv) + SIDE_FORCE;
@@ -472,6 +484,47 @@ bool fzx_atk_player_clear(const sh2z_vd_body_t *p, int32_t pd, int32_t pl, bool 
         if (hi < 0) hi = 0;
         if ((int64_t)pl - win > hi || (int64_t)pl + win < lo) continue;
         return false;
+    }
+    return true;
+}
+
+/* The exact form of the test above, for a contact whose field ticks have all run (nothing pending, so no bound on any travel is needed): the
+ * player's contact output is zero when no body can pair with it. A pair with the player is listed by the sweep only for a rival current on this
+ * tick (the player, a rival driven here, or an agent the field stepped on its last tick), not wrecked beyond contact, within PRE_Q8 along and across
+ * the line of the player's line state (veh[0], set by the last field tick), and the pair function gives an output only for bodies within the reach on
+ * every axis in the world (sh2z_bc_range's box). This asks the same of each rival (the list is a superset: ties and the walk's direction are not
+ * asked) with the box test the library applies (bc_in_box: 32-bit wrapped differences). The world position is the contact's own (F.pose_pos, memoised
+ * on the state, so the contact that follows takes the answer). A regain pending (a KO credited by a field tick since the last contact) reaches the
+ * player through the contact, so it blocks; so does nothing else the contact gives the player. */
+bool fzx_atk_player_free(const sh2z_vd_body_t *p) {
+    if (!live) return true;
+    if (regain_pending) return false;
+    if (!(p->flags & SH2Z_VD_ACTIVE)) return true;   /* the player's body is never active in the walk */
+    const uint32_t n = F.count, tick = F.field->tick;
+    const int32_t length = F.line->length, half = length / 2;
+    const sh2z_vehicle_t *me = &F.veh[0];
+    const uint32_t r = (uint32_t)rules.reach, span = 2u * r;
+#if defined(FZX_ATK_FREE_CONTROL) && FZX_ATK_FREE_CONTROL
+    return true;   /* HOST control only (tools/attacks_host --order saturn): every contact without a pending regain waits; its tripwire must fire */
+#endif
+    for (uint32_t i = 1; i < n; ++i) {
+        const sh2z_vehicle_t *v = &F.veh[i];
+        if (!((v->flags & SH2Z_VEH_EXTERNAL) || F.brain[i].last_tick == tick)) continue;   /* not current: not in the walk */
+        if (R[i].mode & M_GONE) continue;
+        int32_t g = v->t.dist - me->t.dist;
+        if (g > half) g -= length; else if (g <= -half) g += length;
+        if (g > PRE_Q8 || g < -PRE_Q8) continue;
+        const int32_t side = v->t.lateral - me->t.lateral;
+        if (side > PRE_Q8 || side < -PRE_Q8) continue;
+        int32_t pos[3];
+        F.pose_pos(&v->t, pos);
+        if ((uint32_t)((uint32_t)pos[0] - (uint32_t)p->pos[0] + r) <= span && (uint32_t)((uint32_t)pos[1] - (uint32_t)p->pos[1] + r) <= span &&
+            (uint32_t)((uint32_t)pos[2] - (uint32_t)p->pos[2] + r) <= span) {
+            /* In the box: sh2z_bc_pair returns no event (no touch, no output) for a pair beyond the reach in distance (d2 > reach^2, 64-bit). */
+            int64_t d2 = 0;
+            for (int c = 0; c < 3; ++c) { const int64_t dx = (int64_t)pos[c] - p->pos[c]; d2 += dx * dx; }
+            if (d2 <= (int64_t)rules.reach * rules.reach) return false;
+        }
     }
     return true;
 }

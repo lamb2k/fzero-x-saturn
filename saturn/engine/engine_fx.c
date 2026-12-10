@@ -56,6 +56,11 @@ static uintptr_t art;     /* VDP1 byte offset of FX.PAK */
 static sh2z_ep_view_t view_last;
 static bool view_ok;
 static uint16_t pmod_tex, pmod_tex_half;
+typedef struct {
+    uint16_t pmod, color, texture;
+    bool valid;
+} boost_material_t;
+static boost_material_t head_mats[3], tail_mats[3];
 static uint8_t player_body[3];
 static int32_t player_energy, player_max;
 
@@ -66,7 +71,7 @@ typedef struct {
     int16_t up[3];
 } player_fx_t;
 static player_fx_t pl;
-static bool pl_ok;
+static bool pl_ok, rival_fx_ready;
 
 static uint32_t rnd(void) { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return rng; }
 static int32_t m16(int32_t a, int32_t b) { return (int32_t)(((int64_t)a * b + 0x8000) >> 16); }
@@ -82,6 +87,14 @@ static void pmods(void) {
     pmod_tex_half = c.cmd_pmod;
 }
 
+/* Booster materials use only the two fixed 16x16 cells and three palettes.
+ * Validate their VDP1 words once after loading the effect pack. */
+static boost_material_t boost_material(uint32_t texture, uint32_t palette, uint16_t pmod) {
+    const bool valid = !(texture & 7u) && !(palette & 31u) && texture <= 0x7ffffu && palette <= 0x7ffe0u;
+    return (boost_material_t){.pmod = pmod, .color = (uint16_t)(palette >> 3),
+                             .texture = (uint16_t)(texture >> 3), .valid = valid};
+}
+
 /* 7.5 sqrt(t / 100), Q16, for the boost timer t (racer.c's booster size). */
 static int32_t sqrt_share[101] FX_LOW("sqrt");
 
@@ -92,7 +105,7 @@ static void reset(void) {
     }
     (void)sh2z_ep_init(&p_spark, it_spark, 32u, 16u, Q16(1.05), 65536);
     memset(car, 0, sizeof(car));
-    whites = 0; view_ok = false; fx_ticks = 0; pl_ok = false;
+    whites = 0; view_ok = false; fx_ticks = 0; pl_ok = false; rival_fx_ready = false;
 }
 
 uint32_t fzx_fx_load(const vdp1_vram_partitions_t *parts, uint32_t ceiling, void *scratch, uint32_t scratch_bytes) {
@@ -105,6 +118,11 @@ uint32_t fzx_fx_load(const vdp1_vram_partitions_t *parts, uint32_t ceiling, void
     }
     art = (tex + pack_at) & 0x7ffffu;
     pmods();
+    for (unsigned env = 0; env < 3u; ++env) {
+        const uint32_t palette = (uint32_t)art + FZX_FX_CLUT_BOOST + env * 32u;
+        head_mats[env] = boost_material((uint32_t)art + FZX_FX_BOOST_HEAD, palette, pmod_tex);
+        tail_mats[env] = boost_material((uint32_t)art + FZX_FX_BOOST_TAIL, palette, pmod_tex_half);
+    }
     reset();
     fzx_closeup_body_get(player_body);
     fzx_fx_report[12] = (uint32_t)art;
@@ -128,20 +146,88 @@ static const int16_t *booster_row(uint32_t machine) {
     return empty_row;
 }
 
+/* A rival's storage and machine assignment are fixed after the course load.
+ * The storage's contents are read live for each staged frame. */
+typedef struct {
+    const sh2z_vehicle_t *vehicle;
+    const int16_t *row;
+} rival_fx_t;
+static rival_fx_t rival_fx[CARS];
+static int32_t rival_boost_ticks;
+
+static void prepare_rival_effects(void) {
+    for (unsigned id = 1; id < CARS; ++id) {
+        rival_fx[id].vehicle = fzx_field_vehicle(id);
+        rival_fx[id].row = booster_row(fzx_field_machine(id));
+    }
+    rival_boost_ticks = fzx_field_boost_ticks();
+    rival_fx_ready = true;
+}
+
 /* ---- the tick ---------------------------------------------------------------------------------------- */
 /* The effects' billboards: effect-pool-1's one-divide spot (within a pixel of sh2z_ep_project). */
 typedef sh2z_ep_spot_t pt1_t;
 static int32_t fy_ratio;   /* sh2z_ep_ratio of the frame's view */
 #define view_depth(v, p) sh2z_ep_depth((v), (p))
-#define proj1(v, p, o) sh2z_ep_spot((v), fy_ratio, (p), (o))
 #define px1(o, l) sh2z_ep_spot_pixels((o), (l))
+
+#if SH2Z_DIVU_NATIVE
+static int32_t spot_rows[3][3];
+static bool spot_rows_fit;
+
+/* The frame proves each row's absolute sum is at most 65535. The exact
+ * 64-bit dot fits signed 48 bits, so its Q16 floor is MACH:MACL bits 47:16. */
+static inline int32_t spot_dot(const int32_t row[3], const int32_t delta[3]) {
+    const int32_t *r = row, *d = delta;
+    int32_t hi, floor;
+    __asm__ volatile(
+        "clrmac\n\t"
+        "mac.l @%[r]+, @%[d]+\n\t"
+        "mac.l @%[r]+, @%[d]+\n\t"
+        "mac.l @%[r]+, @%[d]+\n\t"
+        "sts mach, %[hi]\n\t"
+        "sts macl, %[floor]\n\t"
+        "xtrct %[hi], %[floor]"
+        : [r] "+&r" (r), [d] "+&r" (d), [hi] "=&r" (hi), [floor] "=&r" (floor)
+        : "m" (*(const int32_t (*)[3])row), "m" (*(const int32_t (*)[3])delta)
+        : "mach", "macl");
+    return floor;
+}
+
+static bool proj1(const sh2z_ep_view_t *v, const int32_t p[3], pt1_t *out) {
+    uint32_t sr;
+    __asm__ volatile("stc sr, %0" : "=r" (sr));
+    if (!spot_rows_fit || (sr & 2u)) return sh2z_ep_spot(v, fy_ratio, p, out);
+    const int32_t d[3] = {
+        (int32_t)((uint32_t)p[0] - (uint32_t)v->eye[0]),
+        (int32_t)((uint32_t)p[1] - (uint32_t)v->eye[1]),
+        (int32_t)((uint32_t)p[2] - (uint32_t)v->eye[2]),
+    };
+    const int32_t z = spot_dot(spot_rows[2], d);
+    if (z <= v->near_z || z <= 0) return false;
+    sh2z_divu_t division;
+    sh2z_divu_start64(&division, v->focal_x >> 16, (uint32_t)v->focal_x << 16, z);
+    const int32_t tx = spot_dot(spot_rows[0], d), ty = spot_dot(spot_rows[1], d);
+    const int32_t sx = sh2z_divu_finish(&division, NULL);
+    const int32_t sy = (int32_t)(((int64_t)sx * fy_ratio) >> 16);
+    /* The high half of a signed 32x32 product is at most 31 signed bits. */
+    const int32_t x = v->center_x + (int32_t)(((int64_t)tx * sx) >> 32);
+    const int32_t y = v->center_y + (int32_t)(-((int64_t)ty * sy) >> 32);
+    if (x < -v->guard || x >= v->width + v->guard) return false;
+    if (y < -v->guard || y >= v->height + v->guard) return false;
+    *out = (pt1_t){.x = x, .y = y, .depth = z, .scale = sy};
+    return true;
+}
+#else
+#define proj1(v, p, o) sh2z_ep_spot((v), fy_ratio, (p), (o))
+#endif
 
 /* The source's machineLod != 0 (on the player's screen within 2,500 units), from the last frame's view. */
 static bool visible(const int32_t pos[3]) {
     if (!view_ok) return false;
     const int32_t d = view_depth(&view_last, pos);
     pt1_t pt;
-    return d > 0 && d <= FAR_SPAWN * 16384 && sh2z_ep_spot(&view_last, sh2z_ep_ratio(&view_last), pos, &pt);
+    return d > 0 && d <= FAR_SPAWN * 16384 && sh2z_ep_spot(&view_last, fy_ratio, pos, &pt);
 }
 
 /* p + a x row (Q16 + Q16 x Q1.14). */
@@ -215,7 +301,7 @@ typedef struct {
     uint8_t ord[FZX_FX_JOB_SLOTS], key[FZX_FX_JOB_SLOTS];
     vdp1_cmdt_t cmd[FZX_FX_JOB_SLOTS];
 } job_buf_t;
-static job_buf_t job_buf[FZX_FX_JOBS] FX_LOW("jobs") __attribute__((aligned(32)));
+static job_buf_t job_buf[FZX_FX_JOBS] __attribute__((aligned(32)));
 typedef struct {
     job_buf_t *buf;
     int32_t depth[FZX_FX_JOB_SLOTS];
@@ -227,7 +313,7 @@ typedef struct {
     uint32_t c[8];   /* [0] sockets visited, [1] heads refused by the projection, [2] heads under a pixel, [3] heads emitted, [4] tails projected out, [5] tails emitted, [6] cars, [7] cars with a tail */
 #endif
 } jobctx_t;
-static jobctx_t jc[FZX_FX_JOBS] FX_LOW("jc");
+static jobctx_t jc[FZX_FX_JOBS];
 static uint16_t *slot(jobctx_t *x, int32_t depth) {
     ++x->demand;
     x->spare_depth = depth;
@@ -243,8 +329,7 @@ static void commit(jobctx_t *x, uint16_t *t) {
 
 /* A racer's boosters, staged: where it is, how it burns. */
 typedef struct {
-    int32_t pos[3];
-    int16_t basis[3][3];       /* rows: forward, up, left */
+    const fzx_field_car_t *pose; /* the renderer's pose remains live until both jobs finish */
     int32_t depth;
     int32_t extra;             /* 7.5 sqrt(boost share), Q16 (0 idle) */
     int32_t speed;             /* Q16 per tick */
@@ -254,6 +339,39 @@ typedef struct {
     uint8_t id;
 } boost_t;
 
+/* Fixed 16x16 distorted-sprite command, with the same vertex order and bounds
+ * as the generic effect-pool emitter. */
+static inline void boost_cmd(uint16_t *cmd, const boost_material_t *mat) {
+    cmd[0] = SH2Z_EP_DISTORTED; cmd[1] = 0;
+    cmd[2] = mat->pmod; cmd[3] = mat->color;
+    cmd[4] = mat->texture; cmd[5] = 0x0210;
+    cmd[14] = 0; cmd[15] = 0;
+}
+
+static bool boost_head(uint16_t *cmd, const boost_material_t *mat, const pt1_t *at, int32_t radius) {
+    const int32_t left = at->x - radius, right = at->x + radius;
+    const int32_t top = at->y - radius, bottom = at->y + radius;
+    if (!mat->valid || left < -1024 || right > 1023 || top < -1024 || bottom > 1023) return false;
+    boost_cmd(cmd, mat);
+    cmd[6] = (uint16_t)right; cmd[7] = (uint16_t)at->y;
+    cmd[8] = (uint16_t)at->x; cmd[9] = (uint16_t)bottom;
+    cmd[10] = (uint16_t)left; cmd[11] = (uint16_t)at->y;
+    cmd[12] = (uint16_t)at->x; cmd[13] = (uint16_t)top;
+    return true;
+}
+
+static bool boost_tail(uint16_t *cmd, const boost_material_t *mat, const pt1_t *at, const pt1_t *end, int32_t radius) {
+    const int16_t left = (int16_t)(at->x - radius), right = (int16_t)(at->x + radius);
+    /* Both projected points already lie inside the fixed 320x224 view plus its 96-pixel guard. */
+    if (!mat->valid || left < -1024 || left > 1023 || right < -1024 || right > 1023) return false;
+    boost_cmd(cmd, mat);
+    cmd[6] = (uint16_t)right; cmd[7] = (uint16_t)at->y;
+    cmd[8] = (uint16_t)end->x; cmd[9] = (uint16_t)end->y;
+    cmd[10] = (uint16_t)left; cmd[11] = (uint16_t)at->y;
+    cmd[12] = cmd[10]; cmd[13] = cmd[11];
+    return true;
+}
+
 /* The racers' boosters (Racer_Draw's booster pass). */
 #if ENG_FX_PROF
 #define PC(i) (++x->c[i])
@@ -262,6 +380,7 @@ typedef struct {
 #endif
 static void boosters(jobctx_t *x, const sh2z_ep_view_t *v, const boost_t *o, int32_t hover_frac, uint32_t tick) {
     const int16_t *b = o->row;
+    const fzx_field_car_t *pose = o->pose;
     int32_t fl = (int32_t)((3u - (tick & 3u)) * 2u);   /* (3 - (frame & 3)) x 2 x 0.2 flicker */
     if (fl < o->flare) fl = o->flare;
     const int32_t flicker = fl * Q16(0.2);
@@ -275,25 +394,22 @@ static void boosters(jobctx_t *x, const sh2z_ep_view_t *v, const boost_t *o, int
         /* model (x left, y up, z forward) x 0.1, z moved back by 3.6 s (model units) */
         const int32_t mx = q[0] * Q16(0.1), my = q[1] * Q16(0.1), mz = q[2] * Q16(0.1) - m16(s, Q16(0.36));
         for (int a = 0; a < 3; ++a)
-            p[a] = o->pos[a] + (int32_t)(((int64_t)mx * o->basis[2][a] + (int64_t)my * o->basis[1][a] + (int64_t)mz * o->basis[0][a]) >> 14);
+            p[a] = pose->pos[a] + (int32_t)(((int64_t)mx * pose->basis[2][a] + (int64_t)my * pose->basis[1][a] + (int64_t)mz * pose->basis[0][a]) >> 14);
         pt1_t pt;
         if (!proj1(v, p, &pt)) { PC(1); continue; }
         const int32_t size = m16(s + flicker + o->extra, hover_frac);
         const int32_t r = px1(&pt, size);
         if (r < 1) { PC(2); continue; }
-        const uint32_t colr = (uint32_t)art + FZX_FX_CLUT_BOOST + (uint32_t)o->env * 32u;
         uint16_t *t = slot(x, pt.depth - 1);
-        if (t && sh2z_ep_emit_diamond(t, pt.x, pt.y, r, (uint32_t)art + FZX_FX_BOOST_HEAD, 16u, 16u, colr, pmod_tex)) {
+        if (t && boost_head(t, &head_mats[o->env], &pt, r)) {
             commit(x, t); ++x->boost_cmds; PC(3);
         }
         if (!tail) continue;
         int32_t e[3]; pt1_t pe;
-        along(e, p, -m16(o->speed, Q16(0.9)), o->basis[0]);
+        along(e, p, -m16(o->speed, Q16(0.9)), pose->basis[0]);
         if (!proj1(v, e, &pe)) { PC(4); continue; }
-        const int16_t xy[4][2] = { { (int16_t)(pt.x + r), (int16_t)pt.y }, { (int16_t)pe.x, (int16_t)pe.y },
-                                   { (int16_t)(pt.x - r), (int16_t)pt.y }, { (int16_t)(pt.x - r), (int16_t)pt.y } };
         t = slot(x, pt.depth);
-        if (t && sh2z_ep_emit_quad(t, xy, (uint32_t)art + FZX_FX_BOOST_TAIL, 16u, 16u, colr, pmod_tex_half)) {
+        if (t && boost_tail(t, &tail_mats[o->env], &pt, &pe, r)) {
             commit(x, t); ++x->boost_cmds; PC(5);
         }
     }
@@ -302,11 +418,11 @@ static void boosters(jobctx_t *x, const sh2z_ep_view_t *v, const boost_t *o, int
 /* The frame's inputs to the emit, staged by the master (fzx_fx_stage) and read by whichever SH-2
  * runs the emit (fzx_fx_job). The rivals are within the booster range and not wrecked. */
 static sh2z_ep_view_t snap_v;
-static boost_t snap_b[CARS] FX_LOW("snap_b");
+static boost_t snap_b[CARS];
 static unsigned snap_n;
 static int32_t snap_hover, snap_up[3];
 /* The sparks: the master steps the ring during the frame's ticks, so the emit reads a copy. */
-static sh2z_ep_particle_t snap_sp[32] FX_LOW("snap_sp");
+static sh2z_ep_particle_t snap_sp[32];
 static unsigned snap_sp_n;
 static uint32_t snap_tick;
 static bool snap_ok;
@@ -329,7 +445,7 @@ static unsigned snap_boost_weight(const boost_t *o) {
     return (unsigned)o->row[0] * (tail ? 8u : 5u);
 }
 
-bool fzx_fx_stage(const fzx_view_t *view, const fzx_engine_cam_t *cam, const fzx_field_car_t *cars, unsigned n,
+bool fzx_fx_stage(const fzx_view_t *view, const fzx_engine_cam_t *cam, const fzx_field_car_t *cars, const int32_t *car_depth, unsigned n,
                   uint32_t player_machine) {
     snap_ok = false;
     if (fzx_fx_report[0] != 1 || !pl_ok) return false;
@@ -341,13 +457,25 @@ bool fzx_fx_stage(const fzx_view_t *view, const fzx_engine_cam_t *cam, const fzx
         const int32_t q = view->rotation[i][j];
         v.r[i][j] = (int16_t)((q >= 0 ? q + 32768 : -(-q + 32768)) / 65536);
     }
+#if SH2Z_DIVU_NATIVE
+    spot_rows_fit = true;
+    for (unsigned i = 0; i < 3u; ++i) {
+        unsigned bound = 0;
+        for (unsigned j = 0; j < 3u; ++j) {
+            spot_rows[i][j] = v.r[i][j];
+            bound += (unsigned)__builtin_abs(v.r[i][j]);
+        }
+        if (bound > 65535u) spot_rows_fit = false;
+    }
+#endif
     for (unsigned i = 0; i < 3u; ++i) v.eye[i] = cam->eye[i];
     v.focal_x = view->focal[0]; v.focal_y = view->focal[1];
     v.center_x = (int16_t)((view->center[0] + 32768) >> 16); v.center_y = (int16_t)(((view->center[1] + 32768) >> 16) - 1);
     v.near_z = view->near_plane * 4;
     v.width = 320; v.height = 224; v.guard = 96;
+    if (!view_ok || view_last.focal_x != v.focal_x || view_last.focal_y != v.focal_y)
+        fy_ratio = sh2z_ep_ratio(&v);
     view_last = v; view_ok = true;
-    fy_ratio = sh2z_ep_ratio(&v);
 #if ENG_FX_PROF
     uint16_t sp0 = st0;
 #define SPH(k) do { const uint16_t n_ = cpu_frt_count_get(); fzx_fx_sagg[k] += (uint16_t)(n_ - sp0); sp0 = n_; } while (0)
@@ -387,17 +515,15 @@ bool fzx_fx_stage(const fzx_view_t *view, const fzx_engine_cam_t *cam, const fzx
     /* The boosters' inputs: the player (not crashed or spinning) and each rival within 900 units. */
     snap_n = 0;
     if (n > CARS) n = CARS;
+    if (n && !rival_fx_ready) prepare_rival_effects();
     for (unsigned k = 0; k < n; ++k) {
         const fzx_field_car_t *c = &cars[k];
         const uint32_t id = c->id;
         if (id >= CARS) continue;
         boost_t *o = &snap_b[snap_n];
-        /* sh2z_ep_depth inline: the staged frame's depth of the car, saturated to 32 bits */
-        const int64_t dz = (int64_t)v.r[2][0] * (int32_t)((uint32_t)c->pos[0] - (uint32_t)v.eye[0]) +
-                           (int64_t)v.r[2][1] * (int32_t)((uint32_t)c->pos[1] - (uint32_t)v.eye[1]) +
-                           (int64_t)v.r[2][2] * (int32_t)((uint32_t)c->pos[2] - (uint32_t)v.eye[2]);
-        const int64_t dq = dz >> 16;
-        const int32_t depth = dq > INT32_MAX ? INT32_MAX : dq < INT32_MIN ? INT32_MIN : (int32_t)dq;
+        /* Share the sprite cull depth when it was computed with the same rounded camera row.
+         * The close-up cars and builds without sprite culling still need their own depth. */
+        const int32_t depth = car_depth[k] == INT32_MIN ? sh2z_ep_depth(&v, c->pos) : car_depth[k];
         if (depth <= 0 || depth > NEAR_BOOST * 16384) continue;
         if (id == 0u) {
             if (pl.flags & (SH2Z_VD_CRASHED | SH2Z_VD_SPINNING)) continue;
@@ -411,7 +537,7 @@ bool fzx_fx_stage(const fzx_view_t *view, const fzx_engine_cam_t *cam, const fzx
             o->row = booster_row(player_machine);
             o->flare = car[0].flare;
         } else {
-            const sh2z_vehicle_t *rv = fzx_field_vehicle(id);
+            const sh2z_vehicle_t *rv = rival_fx[id].vehicle;
             uint16_t bad = SH2Z_VEH_RETIRED | SH2Z_VEH_STOPPED;
 #ifdef SH2Z_VEH_FALLING
             bad |= SH2Z_VEH_FALLING;
@@ -419,18 +545,17 @@ bool fzx_fx_stage(const fzx_view_t *view, const fzx_engine_cam_t *cam, const fzx
             if (rv->flags & bad) continue;
             o->env = 0; o->extra = 0;
             if ((rv->flags & SH2Z_VEH_BOOST) && rv->boost_ticks > 0) {
-                const int32_t len = fzx_field_boost_ticks();
+                const int32_t len = rival_boost_ticks;
                 int32_t t = len > 0 ? (rv->boost_ticks * 100) / len : 100;
                 if (t > 100) t = 100;
                 o->env = 1u; o->extra = sqrt_share[t];
             }
             o->speed = rv->t.speed << 8;
-            o->row = booster_row(fzx_field_machine(id));
+            o->row = rival_fx[id].row;
             o->flare = 0;
         }
         if (!o->row[0]) { ++fzx_fx_report[15]; continue; }
-        o->pos[0] = c->pos[0]; o->pos[1] = c->pos[1]; o->pos[2] = c->pos[2];
-        memcpy(o->basis, c->basis, sizeof(o->basis));
+        o->pose = c;
         o->depth = depth; o->id = (uint8_t)id;
         ++snap_n;
     }
@@ -553,35 +678,42 @@ void fzx_fx_job(unsigned job) {
     jo->ticks = (uint16_t)(cpu_frt_count_get() - t0);
 }
 
-/* On the master after both jobs are done (slave_mask bit j: job j ran on the slave): the two sorted lists merged
- * far to near (job 0 first among equal bands, the original emit order) into dst, at most capacity (the farthest
- * go first when over). Returns the count. */
+/* The master reads a slave job only after its cache lines have been purged. */
+static unsigned job_count(unsigned job, unsigned slave_mask) {
+    const volatile fx_out_t *result = (const volatile fx_out_t *)((uintptr_t)&job_out[job] | CPU_CACHE_THROUGH);
+    const unsigned count = result->n;
+    if (((slave_mask >> job) & 1u) && count) {
+        job_buf_t *buffer = &job_buf[job];
+        cpu_cache_area_purge(buffer, sizeof(buffer->ord) + sizeof(buffer->key) + count * sizeof(vdp1_cmdt_t));
+    }
+    return count;
+}
+
+static inline void copy_effect(vdp1_cmdt_t *dst, const vdp1_cmdt_t *src) {
+    const uint32_t *w = (const uint32_t *)(const void *)src;
+    uint32_t *d = (uint32_t *)(void *)dst;
+    d[0] = w[0]; d[1] = w[1]; d[2] = w[2]; d[3] = w[3];
+    d[4] = w[4]; d[5] = w[5]; d[6] = w[6]; d[7] = w[7] & 0xffff0000u;
+}
+
+/* Merge the two sorted command lists far to near. Job 0 wins a tie. Drop the
+ * farthest commands first when capacity is short. */
 unsigned fzx_fx_collect(vdp1_cmdt_t *dst, unsigned capacity, unsigned slave_mask) {
-    const uint32_t *base[FZX_FX_JOBS];
-    const uint8_t *ord[FZX_FX_JOBS], *bnd[FZX_FX_JOBS];
-    unsigned n[FZX_FX_JOBS], idx[FZX_FX_JOBS], total = 0;
-    uint32_t key[FZX_FX_JOBS];
-    for (unsigned j = 0; j < FZX_FX_JOBS; ++j) {
-        const volatile fx_out_t *o = (const volatile fx_out_t *)((uintptr_t)&job_out[j] | CPU_CACHE_THROUGH);
-        n[j] = o->n; idx[j] = 0; total += n[j];
-        /* the slave's lists are in memory (write-through): purge this CPU's copies of the order and of the commands
-         * used (the buffer's first 2 x 64 B, then n commands) and read them cached */
-        if (((slave_mask >> j) & 1u) && n[j]) cpu_cache_area_purge(&job_buf[j], sizeof(job_buf[j].ord) + sizeof(job_buf[j].key) + n[j] * sizeof(vdp1_cmdt_t));
-        base[j] = (const uint32_t *)(const void *)job_buf[j].cmd;
-        ord[j] = job_buf[j].ord; bnd[j] = job_buf[j].key;
-        key[j] = n[j] ? bnd[j][0] : 0x100u;
+    _Static_assert(FZX_FX_JOBS == 2u, "two effect command lists");
+    const job_buf_t *left = &job_buf[0], *right = &job_buf[1];
+    const unsigned left_count = job_count(0, slave_mask), right_count = job_count(1, slave_mask);
+    const unsigned total = left_count + right_count;
+    unsigned l = 0, r = 0, out = 0;
+    for (unsigned skip = total > capacity ? total - capacity : 0u; skip; --skip) {
+        if (r == right_count || (l < left_count && left->key[l] <= right->key[r])) ++l;
+        else ++r;
     }
-    unsigned skip = total > capacity ? total - capacity : 0u, out = 0;
-    for (unsigned c = 0; c < total; ++c) {
-        unsigned j = 0;
-        for (unsigned q = 1; q < FZX_FX_JOBS; ++q) if (key[q] < key[j]) j = q;   /* the first job among equal bands */
-        const uint32_t *w = base[j] + 8u * ord[j][idx[j]];
-        key[j] = ++idx[j] < n[j] ? bnd[j][idx[j]] : 0x100u;
-        if (skip) { --skip; continue; }
-        uint32_t *d = (uint32_t *)(void *)&dst[out++];
-        d[0] = w[0]; d[1] = w[1]; d[2] = w[2]; d[3] = w[3]; d[4] = w[4]; d[5] = w[5]; d[6] = w[6];
-        d[7] = w[7] & 0xffff0000u;
+    while (l < left_count && r < right_count) {
+        if (left->key[l] <= right->key[r]) copy_effect(&dst[out++], &left->cmd[left->ord[l++]]);
+        else copy_effect(&dst[out++], &right->cmd[right->ord[r++]]);
     }
+    while (l < left_count) copy_effect(&dst[out++], &left->cmd[left->ord[l++]]);
+    while (r < right_count) copy_effect(&dst[out++], &right->cmd[right->ord[r++]]);
     return out;
 }
 

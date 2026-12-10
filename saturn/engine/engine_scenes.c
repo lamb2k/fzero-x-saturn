@@ -895,15 +895,16 @@ static unsigned grid_span(vdp1_cmdt_t *span, unsigned capacity) {
     unsigned first = grid_first[grid_slot], end = grid_first[grid_slot+1];
     if (end - first + 1 > capacity) return 0;
     sprite(span, GRID_ART_BYTES, 320, 224, 0, 0);
-    const grid_patch_t *patches = (const grid_patch_t *)(pages_base() + GRID_ART_BYTES);
+    typedef struct { uint16_t lut8, texture8, x, y; uint8_t width8, height; } grid_lut_patch_t;
+    _Static_assert(sizeof(grid_lut_patch_t) == 10, "grid LUT descriptor layout");
+    const grid_lut_patch_t *patches = (const void *)(pages_base() + GRID_ART_BYTES);
     const vdp1_cmdt_draw_mode_t mode = {.end_code_disable=1, .color_mode=VDP1_CMDT_CM_CLUT_16};
     for (unsigned i = first; i < end; ++i) {
-        const grid_patch_t *p = &patches[i];
-        const unsigned at = p->units * 8u;
+        const grid_lut_patch_t *p = &patches[i];
         vdp1_cmdt_t *cmd = &span[1+i-first];
-        sprite(cmd, at+32, p->width8*8u, p->height, p->x, p->y);
+        sprite(cmd, p->texture8*8u, p->width8*8u, p->height, p->x, p->y);
         vdp1_cmdt_draw_mode_set(cmd, mode);
-        cmd->cmd_colr = ((title_vram + at) & 0x7ffffu) >> 3;
+        cmd->cmd_colr = ((title_vram + p->lut8*8u) & 0x7ffffu) >> 3;
     }
     return 1 + end - first;
 }

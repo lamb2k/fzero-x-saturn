@@ -1,0 +1,17 @@
+# Race start audio (docs/RACE_AUDIO.md, tools/race_audio_score.py): title, select (X: balance 0), the race, then 540 fields (the intro is 460 ticks).
+until 1 1 3000
+wait 4
+mark title
+wait 220
+pad 0800 2
+until 2 1 600
+wait 4
+pad 0040 3
+wait 6
+wait 6
+mark select
+pad 0400 2
+until 4 1 4000
+mark race_start
+wait 540
+mark race_t540

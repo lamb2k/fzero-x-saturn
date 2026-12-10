@@ -22,6 +22,9 @@
 #ifndef ENG_SND_MUSIC
 #define ENG_SND_MUSIC 0
 #endif
+#ifndef ENG_SND_RACE_TEST
+#define ENG_SND_RACE_TEST 0     /* capture-only controls of the race-start audio check (docs/RACE_AUDIO.md) */
+#endif
 #ifndef ENG_SND_MIX
 #define ENG_SND_MIX 5u          /* effects' direct send, 0..7 (6 dB steps) */
 #endif
@@ -319,16 +322,27 @@ void engine_snd_tick(const sh2z_vd_body_t *body, const sh2z_vd_vehicle_t *vehicl
     if (body->intro != prev_intro) {
         prev_intro = body->intro;
         uint16_t cue = 0xFFFFu;
+#if ENG_SND_RACE_TEST == 3   /* control: every cue fires 20 timer values late */
+        switch (prev_intro + 20) {
+#else
         switch (prev_intro) {
+#endif
         case 220: cue = SND_RACE_EV_COUNT_3; break;
         case 160: cue = SND_RACE_EV_COUNT_2; break;
         case 100: cue = SND_RACE_EV_COUNT_1; break;
         case 40: cue = SND_RACE_EV_COUNT_GO; break;
-        case 1: music_go = 1u; engine_snd_start_report[5] = 1u; engine_snd_start_report[6] = ticks; break;
         default: break;
         }
+        if (prev_intro == 1) {
+#if ENG_SND_RACE_TEST != 2   /* 2: control, the course music is never asked for */
+            music_go = 1u;
+#endif
+            engine_snd_start_report[5] = 1u; engine_snd_start_report[6] = ticks;
+        }
         if (cue != 0xFFFFu) {
+#if ENG_SND_RACE_TEST != 1   /* 1: control, no cue is posted */
             post(cue);
+#endif
             ++engine_snd_start_report[0]; engine_snd_start_report[1] = (uint32_t)prev_intro; engine_snd_start_report[2] = ticks;
         }
     }

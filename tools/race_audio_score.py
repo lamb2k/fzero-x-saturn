@@ -97,7 +97,7 @@ def check_cues(base, new):
     refined = []
     for s0, e0 in b:
         i = s0 - f0
-        while i > 0 and rms[i - 1] > 5.0 and s0 - f0 - i < 10:
+        while i > 0 and rms[i - 1] > 5.0 and s0 - f0 - i < SOFT_ATTACK_MAX:
             i -= 1
         refined.append((f0 + i, e0))
     b = refined

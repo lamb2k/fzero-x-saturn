@@ -64,7 +64,7 @@ void engine_snd_menu_frame(void);
 | Title | 14 | none after boot |
 | Mode (pages) | 15 | PAGESUI.PAK 278,768 B |
 | Cup / course | 15 | CUPUI.PAK 241,664 B |
-| Machine grid | 15 | MACHGRID.PAK 246,332 B |
+| Machine grid | 15 | MACHGRID.PAK 247,808 B |
 | Stock settings | 15 | one range of SETTINGS.PAK, 183,224 to 199,112 B |
 | Guest settings, paint, balance, cursor | 15 | none |
 | Options | 16 when bound | per Codex |

@@ -190,3 +190,23 @@ route presses and releases R through all four schemes for every machine.
 python tools/engine_machine_settings.py "$FZX_EVIDENCE/emu/machine-menu" generated/machine_settings
 sh tools/check_receipt.sh generated/machine_settings/machine_settings.receipt
 ```
+
+### Machine-grid picture gate
+
+Run this gate on the mixed-mode disc staged for console testing, with the
+matching program symbols. Use the Mednafen 1.32.1 build with the HW3 field
+script hook, the US 1.01a BIOS, Python with NumPy and Pillow, and Xvfb.
+Set `FZX_MEDNAFEN` and `FZX_MEDNAFEN_BIOS` to the executable and BIOS paths.
+
+```sh
+bash tools/engine_gate/mednafen-machine-grid.sh "$cue" "$sym" \
+    "$FZX_EVIDENCE/emu/machine-menu/all30-2/snapshots" "$FZX_EVIDENCE/host/$run/grid-mednafen"
+```
+
+Keep the native Blue Falcon and White Cat PNGs and score with the disc evidence.
+Both portraits, both selected machines and all 216 board lines above the guest
+prompt must match the C8 reference in RGB555. White Cat's yellow burst belongs
+in the reference. The original take at 4dace88 is the failing control.
+The VDP1 LUT base must be 32-byte aligned. Texture addresses use 8-byte units.
+
+Owner and test discs set `FZX_MENU_UNLOCK_ALL=1` to open the 30 stock machines and all four bundled cups (24 courses). The default fresh-save menu admits the first six stock machines and Jack, Queen and King. The switch also defaults the guest pack mask to Robotnik and Metal Sonic. A fresh build defaults to neither guest. Explicit guest masks still support individual controls. Availability still requires the course data and, for GP, a full field. This setting never writes the save.

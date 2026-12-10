@@ -45,8 +45,9 @@ def bake(capture, output):
         run = np.where(a == b, run + 1, 1)
         base = np.where(run > longest, b, base)
         longest = np.maximum(longest, run)
-    bank = bytearray()
-    sprites, starts, cache = [], [], {}
+    palettes, textures = {}, {}
+    texture_data = bytearray()
+    sprites, starts = [], []
     for view in views:
         starts.append(len(sprites))
         delta = np.where(view == base, 0, view)
@@ -70,12 +71,15 @@ def bake(capture, output):
             palette[1:1+len(colors)] = colors
             idx = np.where(block, 1 + np.searchsorted(colors, block), 0)
             packed = ((idx[:,::2] << 4) | idx[:,1::2]).astype(np.uint8)
-            data = palette.tobytes() + packed.tobytes()
-            if data not in cache:
-                cache[data] = len(bank)
-                bank.extend(data)
-                bank.extend(bytes(-len(bank) % 8))
-            sprites.append((cache[data], x, y, w, h))
+            # VDP1 ignores CMDCOLR bits 0-1 in LUT mode (32-byte tables).
+            lut = palette.tobytes()
+            palette_id = palettes.setdefault(lut, len(palettes))
+            pixels = packed.tobytes()
+            if pixels not in textures:
+                textures[pixels] = len(texture_data)
+                texture_data.extend(pixels)
+                texture_data.extend(bytes(-len(texture_data) % 8))
+            sprites.append((palette_id, textures[pixels], x, y, w, h))
             dst = replay[y:y+h, x:x+w]
             dst[block != 0] = palette[idx[block != 0]]
         for y in range(0, 224, 8):
@@ -95,9 +99,12 @@ def bake(capture, output):
     starts.append(len(sprites))
     # Descriptors are cold menu data too. Keep them in the checked cartridge
     # bank, leaving the SH-2 executable with just the 31 offsets and slot IDs.
+    bank = bytearray(b"".join(palettes))
+    texture_at = len(bank)
+    bank.extend(texture_data)
     art_bytes = len(bank)
-    for at, x, y, w, h in sprites:
-        bank.extend(struct.pack(">HHHBB", at//8, x, y, w//8, h))
+    for lut, at, x, y, w, h in sprites:
+        bank.extend(struct.pack(">HHHHBB", lut * 4, (texture_at + at)//8, x, y, w//8, h))
     background_at = len(bank)
     for color, group in itertools.groupby(base.flat):
         count = sum(1 for _ in group)

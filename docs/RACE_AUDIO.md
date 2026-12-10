@@ -51,5 +51,16 @@ Open for the owner and the front end (not changed by this lane): `engine_snd.h` 
   (before: frame 8). A disc without the fanfare track starts the course music at frame 8 as before.
 - `engine_snd_start_report[8]` holds the counters a capture reads (cues posted, the timer and tick of the last, fanfare and course commands, GO gates ended).
 
-Cost: about 1.3 KB of code and 0.3 KB of data in high work RAM and 0.3 KB of state; see the memory row of the gate report for the master stack's unused bytes.
-Race timing is unchanged: the per-field pixel hashes and physics ticks of the start match the base image field for field.
+Cost: the scenes sound image grows by 1,152 B of BIN (947,548 to 948,700 B) and the sound-on field image by about the same. The master stack unused
+is in the gate report's memory row (floor 20,480 B). Race timing is unchanged: the per-field scene, phase, physics ticks and pixel hashes of the start match the
+base image field for field.
+
+## How it is checked
+
+`tools/race_audio_score.py` scores Ymir runs of `tools/engine_gate/scripts/race-start.txt` (EMULATOR tier, timing MODELLED). The cues are the difference of the new run
+and the base run on data-only discs (one sample aligned, exactly zero before the first cue); the music is the shipping run minus the same image's data-only run.
+Measured on the lane head: the four cues start 2 to 3 fields after the tick of timers 220, 160, 100 and 40 (41, 41, 32 and 99 fields long, the last the gated GO loop),
+the fanfare starts at race frame +16 fields and the course music at +463 fields (timer 1 at +458). Three capture-only controls (`ENG_SND_RACE_TEST` 1 no cue,
+2 no course music, 3 cues 20 timer values late) each fail their check. The control builds are never shipped (default 0).
+
+The residual of about -32 dB that appears in a difference of two runs after the last cue is emulator sample-phase, not a behaviour change: it appears with the cues disabled too.

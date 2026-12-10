@@ -207,7 +207,15 @@ def render(evidence):
     by = {}
     for r in rows:
         by.setdefault(r['run'], {})[r['mark']] = r
-    for run in sorted(by, key=lambda k: min(m.get('row', 99) for m in by[k].values())):
+    out += ['## Summary', '', '| Run | Road textures | Decals | Free in the texture partition | Largest free block | Marks |', '| --- | ---: | ---: | ---: | ---: | --- |']
+    for run in sorted(by, key=lambda k: min(m.get('row') if m.get('row') is not None else 99 for m in by[k].values())):
+        first = by[run].get('race_start') or next(iter(by[run].values()))
+        nb = {b['name']: b for b in first['blocks']}
+        out.append('| %s | %d | %d | %d | %d | %s |' % (
+            run, nb.get('road textures', {}).get('size', 0), nb.get('course decals', {}).get('size', 0), first['summary']['texture_free'],
+            first['summary']['largest_free'], ', '.join('%s %s' % (m, 'PASS' if not v['problems'] else 'FAIL') for m, v in sorted(by[run].items()))))
+    out.append('')
+    for run in sorted(by, key=lambda k: min(m.get('row') if m.get('row') is not None else 99 for m in by[k].values())):
         first = by[run].get('race_start') or next(iter(by[run].values()))
         marks = ', '.join('%s %s' % (m, 'PASS' if not v['problems'] else 'FAIL') for m, v in sorted(by[run].items()))
         s = first['summary']

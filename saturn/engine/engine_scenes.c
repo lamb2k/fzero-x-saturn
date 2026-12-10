@@ -1070,9 +1070,9 @@ static void cups_draw(void) {
     text_dirty = false;
     dbgio_printf("\x1b[H\x1b[2J");
     if (browsing_courses) {
-        if (!course_ok(cup_course(), board_mode(mode_cursor))) dbgio_printf("[27;15HUNAVAILABLE");
+        if (!course_ok(cup_course(), board_mode(mode_cursor))) dbgio_printf("\x1b[27;15HUNAVAILABLE");
     } else if ((!FZX_MENU_UNLOCK_ALL && cup_cursor == 3u) ||
-               (!mode_cursor && !fzx_cup_gp_ready(cup_cursor))) dbgio_printf("[27;15HUNAVAILABLE");
+               (!mode_cursor && !fzx_cup_gp_ready(cup_cursor))) dbgio_printf("\x1b[27;15HUNAVAILABLE");
 }
 static const fzx_scn_menu_hooks_t cups_hooks = {cups_preload, title_cancel, cups_span};
 static void options_tick(void *u, uint32_t scene) {

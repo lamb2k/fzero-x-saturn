@@ -372,8 +372,11 @@ static void step_once(sh2z_vd_input_t *in) {
     } else if (field_pending == 1u && !field_contacts) {
         ++fzx_atk_defer_report[3];
         int32_t pd, pl;
+        APROF_T(ct);
         fzx_field_player_line(&body, &pd, &pl);
-        if (fzx_atk_player_clear(&body, pd, pl, true)) {
+        const bool clear_now = fzx_atk_player_clear(&body, pd, pl, true);
+        APROF(12, ct);
+        if (clear_now) {
             field_bodies[field_pending] = body; field_contact[field_pending] = 1u; ++field_pending; ++field_contacts;
             memset(&contact, 0, sizeof(contact));
             deferred = true;
@@ -396,7 +399,10 @@ static void step_once(sh2z_vd_input_t *in) {
         APROF(10, fr);
 #if ENG_ATK_DEFER
         ++fzx_atk_defer_report[1];
-        if (!ATK_HUNTER_ON() && fzx_atk_player_free(&body)) {
+        APROF_T(ft);
+        const bool free_now = !ATK_HUNTER_ON() && fzx_atk_player_free(&body);
+        APROF(13, ft);
+        if (free_now) {
             /* The field ticks before this contact have run, and no rival can pair with the player: the contact gives it nothing, so it waits
              * behind the slave's kick like a cleared one (the exact test, fzx_atk_player_free). */
             field_bodies[field_pending] = body; field_contact[field_pending] = 1u; ++field_pending; ++field_contacts;

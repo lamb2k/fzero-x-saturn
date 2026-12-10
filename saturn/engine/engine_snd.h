@@ -30,6 +30,12 @@
 extern volatile uint32_t engine_snd_report[16];
 /* Cost counters (master FRT ticks), see engine_snd.c. */
 extern volatile uint32_t engine_snd_prof[10];
+/* The race start (docs/RACE_AUDIO.md): [0] countdown cues posted, [1] intro timer at the last cue, [2] its sound tick, [3] fanfare commands,
+ * [4] course-music commands, [5] the timer reached 1, [6] its sound tick, [7] GO loop gates that ended. */
+extern volatile uint32_t engine_snd_start_report[8];
+/* The race-intro fanfare, BGM_DEMO: music id 23 in this ROM's own numbering (include/sfx.h without EXPANSION_KIT, the 25 rows of the
+ * sound-effect sequence's music table; ids 25 to 29 of the expansion kit's enum are not in it). Already one of the disc's CD tracks. */
+#define ENG_SND_BGM_DEMO 23u
 
 void engine_snd_power(void);
 bool engine_snd_load(void *scratch, uint32_t scratch_bytes);

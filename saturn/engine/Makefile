@@ -295,6 +295,9 @@ ENG_SND_MENU := $(if $(filter 1,$(ENG_SND_MENU)),1,0)
 # ENG_SND_MENU_TEST=1: capture-only test hooks (a disc read under a hold on the title screen, probe words), never shipped;
 # 2: the same with engine_snd_leave stopping the menu effects too (the control of the effects-through-LOAD check).
 ENG_SND_MENU_TEST ?= 0
+# ENG_SND_RACE_TEST (docs/RACE_AUDIO.md), capture-only controls of the race-start audio check, never shipped: 1 posts no countdown cue,
+# 2 never asks for the course music at timer 1, 3 posts each cue 20 timer values late.
+ENG_SND_RACE_TEST ?= 0
 # Course (tools/course_catalog.py): its asset set comes from generated/ for the first course and
 # from generated/courses/<ENG_COURSE> for the others; the music defaults to the course's own
 # (race.c D_i2_80106F14). ENG_COURSE=mute-city-1 builds the images it always did.
@@ -500,6 +503,7 @@ SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 0,$(E0_PRELUDE_DIV)),-pd0,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_CDDA)),-cdda$(ENG_CDDA_MUSIC)$(if $(filter-out 0,$(ENG_CDDA_LOOPTEST)),-lt$(ENG_CDDA_LOOPTEST),),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_SND)),-snd$(ENG_SND_MUSIC)$(if $(filter-out 0,$(ENG_SND_FADETEST)),-ft$(ENG_SND_FADETEST),),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(ENG_SND_MENU_TEST)),-smt$(ENG_SND_MENU_TEST),)
+SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_SND)),$(if $(filter-out 0,$(ENG_SND_RACE_TEST)),-srt$(ENG_SND_RACE_TEST),),)
 # Master/slave balance (claude/balance); each 0 = the frame split as it was.
 # ENG_BAL_CLOUDS: the cloud prepare on either SH-2 (drive images, banks, ENG_PACE=4): 1 always on the
 #   slave after its track; 2 the slave takes it when its track ends before the master reaches it
@@ -738,7 +742,7 @@ ifeq ($(wildcard $(SH2ZAM_ROOT)/saturn/include/sh2zam/snd_experimental.h),)
 $(error ENG_SND=1 needs the SH2ZAM pin (saturn/engine/sh2zam.pin, with snd-1))
 endif
 SH_SRCS += engine_snd.c $(SH2ZAM_ROOT)/saturn/src/sh2zam_snd.c
-SH_CFLAGS += -DENG_SND=1 -DENG_SND_MUSIC=$(ENG_SND_MUSIC) -DENG_SND_FADETEST=$(ENG_SND_FADETEST) -I$(G)/snd -I$(G)/cdda
+SH_CFLAGS += -DENG_SND=1 -DENG_SND_MUSIC=$(ENG_SND_MUSIC) -DENG_SND_FADETEST=$(ENG_SND_FADETEST) -DENG_SND_RACE_TEST=$(ENG_SND_RACE_TEST) -I$(G)/snd -I$(G)/cdda
 ifeq ($(ENG_SND_MENU),1)
 ifneq ($(ENG_SCENES),1)
 $(error ENG_SND_MENU needs ENG_SCENES=1)

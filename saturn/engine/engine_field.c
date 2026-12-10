@@ -466,10 +466,9 @@ static void player_into_field(const sh2z_vd_body_t *p) {
 
 volatile uint32_t fzx_e2_report[16];
 #if E2_PACK
-#if defined(ENG_LOW_COLD) && ENG_LOW_COLD && ENG_ATTACKS
-/* Read once at LOAD (fzx_field_load copies the nodes and station poses out of it; nothing reads it in a race frame): low work RAM
- * (engine_low.x, engine_low_bss.ld). With the attacks on, the 24-course scenes image has 7.8 KB above its heap for the master stack
- * (floor 20,480 B); this 81 KB buffer there gives it back. The attacks-off image keeps its layout (identity with the base). */
+#if ENG_LOW_COLD
+/* The rivals pack (about 81 KB) is read only by fzx_field_load, at LOAD and at a retry (it copies the line nodes and
+ * station poses into `nodes` and `stations`); no race frame reads it: low work RAM (engine_low.x, engine_low_bss.ld). */
 __attribute__((section(".bss.lowcold.field_pack_buf")))
 #endif
 static uint32_t pack_buf[(CMAX(FZX_COURSE_MAX_RIVALS_BYTES,FZX_RIVALS_PACK_BYTES) + 7u) / 4u] __attribute__((aligned(8)));
@@ -804,6 +803,13 @@ void fzx_field_tick(const sh2z_vd_body_t *player) {
     }
 #endif
 }
+
+#if defined(ENG_FX) && ENG_FX
+const sh2z_vehicle_t *fzx_field_vehicle(unsigned i) { return i < FZX_FIELD_CARS ? &veh[i] : (const sh2z_vehicle_t *)0; }
+uint32_t fzx_field_machine(unsigned i) { return i < FZX_FIELD_CARS ? (uint32_t)FIELD_ROWS[i][5] : 0u; }
+int32_t fzx_field_boost_ticks(void) { return params.boost_ticks; }
+void fzx_field_pose_of(unsigned i, int32_t pos[3], int16_t rows[3][3]) { line_pose_fast(&veh[i].t, pos, rows); }
+#endif
 
 #if E2_FASTPOSE
 /* Squared distance, Q16 units^2 (no square root): compared against squared limits. */

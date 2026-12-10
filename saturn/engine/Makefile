@@ -147,6 +147,22 @@ E2_LOD_NEAR ?= 1000,3000,8000
 E2_EARLY ?= $(if $(filter 1:1,$(E1_CLOSEUP):$(E1_CLOSEUP_EARLY)),1,0)
 # Diagnostic: per-frame master phase times (fzx_e2_prof); changes timing slightly, never a floor measurement.
 E2_PROF ?= 0
+# ENG_FX (lane claude/fx-boost): the race effects the source draws without its attack code, from the source art:
+#   every racer's boost flame (idle, boost, dash plate, tail), the wall sparks, the player's white flash and
+#   low-energy flicker, as at most FZX_FX_SLOTS (96, nearest kept) VDP1 commands after the cars (engine_fx.c,
+#   SH2ZAM effect-pool-1; the emit on either SH-2 by dual-claim-1). Render only: the race is unchanged. On in
+#   the field images (E1_FIELD with E2_PACK and E2_EARLY); ENG_FX=0 is the identity control, not a product arm.
+#   Needs the effect art (tools/fx_assets.py, local) and an SH2ZAM checkout with effect-pool-1.
+ENG_FX_PROF ?= 0
+ENG_FX ?= $(if $(and $(filter-out 0,$(E1_FIELD)),$(filter 1,$(E2_PACK)),$(filter 1,$(E2_EARLY))),1,0)
+ifeq ($(filter 0 1,$(ENG_FX)),)
+$(error ENG_FX must be 0 or 1)
+endif
+ifeq ($(ENG_FX),1)
+ifneq ($(if $(filter-out 0,$(E1_FIELD)),1,0):$(E2_PACK):$(E2_EARLY),1:1:1)
+$(error ENG_FX=1 needs E1_FIELD with E2_PACK=1 E2_EARLY=1)
+endif
+endif
 # E2_FASTSPRITE (needs E2_CULL): rival sprite poses reuse the cull's camera-space terms; one division for the up vector.
 E2_FASTSPRITE ?= 0
 # E2_ROSTER (needs E2_PACK, E2_CULL, E2_FASTSPRITE, E2_EARLY): each rival drawn from its own machine's
@@ -259,6 +275,14 @@ ENG_CDDA_LOOPTEST ?= 0
 # close the event epoch) at tick N, the LOAD hook's control.
 # On by default for the drive images (scenes and the plain drive); ENG_SND=0 is the control.
 ENG_SND ?= $(if $(filter 1,$(FZX_E1_DRIVE)),$(if $(filter 1,$(ENG_CDDA)),0,1),0)
+# Menu audio (docs/MENU_AUDIO.md, claude/menu-audio): menu music (title and select tracks), the front end's
+# system effects (generated/snd_menu, tools/sfx_menu_pack.py, local) and the disc hold around menu disc reads.
+# Only the scenes image has menus: On by default there with sound; ENG_SND_MENU=0 is the control (the image as it was).
+ENG_SND_MENU ?= $(if $(filter 1,$(ENG_SCENES)),$(filter 1,$(ENG_SND)),0)
+ENG_SND_MENU := $(if $(filter 1,$(ENG_SND_MENU)),1,0)
+# ENG_SND_MENU_TEST=1: capture-only test hooks (a disc read under a hold on the title screen, probe words), never shipped;
+# 2: the same with engine_snd_leave stopping the menu effects too (the control of the effects-through-LOAD check).
+ENG_SND_MENU_TEST ?= 0
 # Course (tools/course_catalog.py): its asset set comes from generated/ for the first course and
 # from generated/courses/<ENG_COURSE> for the others; the music defaults to the course's own
 # (race.c D_i2_80106F14). ENG_COURSE=mute-city-1 builds the images it always did.
@@ -434,6 +458,7 @@ OUTDIR_E1FIELD := $(OUTDIR_E1FIELD)$(if $(filter 1,$(E2_EARLY)),e,)
 OUTDIR_E1FIELD := $(OUTDIR_E1FIELD)$(if $(filter 1,$(E2_FASTSPRITE)),f,)
 OUTDIR_E1FIELD := $(OUTDIR_E1FIELD)$(if $(filter 1,$(E2_ROSTER)),r,)
 OUTDIR_E1FIELD := $(OUTDIR_E1FIELD)$(if $(filter 1,$(E2_PROF)),P,)
+OUTDIR_E1FIELD := $(OUTDIR_E1FIELD)$(if $(filter 1,$(ENG_FX)),-fx$(if $(filter-out 0,$(ENG_FX_PROF)),p$(ENG_FX_PROF),),)
 OUTDIR_E1SCN := -scn$(if $(filter 1,$(FZX_CUP_DIAG_CATALOG)),-gpdiag,)
 OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter-out 0,$(FZX_GUEST_MASK)),-gm$(FZX_GUEST_MASK),)
 OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter 1,$(ENG_ROSTER)),-ro,)
@@ -481,6 +506,7 @@ SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_SND)),-snd$(ENG_SND_MUSIC
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_ATTACKS)),-atk$(if $(filter 0,$(ENG_ATK_DEFER)),0,),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(and $(filter 1,$(ENG_ATTACKS)),$(filter 0,$(ENG_ATK_LAG))),-lag0,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_RIVAL_RECHARGE)),-rch,)
+SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(ENG_SND_MENU_TEST)),-smt$(ENG_SND_MENU_TEST),)
 # Master/slave balance (claude/balance); each 0 = the frame split as it was.
 # ENG_BAL_CLOUDS: the cloud prepare on either SH-2 (drive images, banks, ENG_PACE=4): 1 always on the
 #   slave after its track; 2 the slave takes it when its track ends before the master reaches it
@@ -531,6 +557,12 @@ SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_PICK_AHEAD)),-pka,)
 # the early pick the camera of the state before the prediction (a stale view; the picture must differ).
 ENG_PICK_AHEAD_CONTROL ?= 0
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(ENG_PICK_AHEAD_CONTROL)),-pkc$(ENG_PICK_AHEAD_CONTROL),)
+# ENG_COUNTDOWN (claude/countdown): the original 3, 2, 1, GO sign on the drive images (engine_countdown.c, docs/COUNTDOWN.md). Its
+# charts (COUNTDN.PAK, COUNTDTX.PAK from generated/countdown_engine) go to VDP1 VRAM below the 3D player's region, its work and
+# metadata to low work RAM ahead of the frame rows; the pose comes from the body and the camera, the panels from body.intro.
+# 0 builds the code as it was.
+ENG_COUNTDOWN ?= $(if $(filter 1,$(FZX_E1_DRIVE)),$(if $(filter 1,$(E1_CLOSEUP)),1,0),0)
+SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_COUNTDOWN)),-cdn,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 0,$(E0_FLOOR_NEAR0)),-fn0,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out mute-city-1,$(ENG_COURSE)),-$(ENG_COURSE),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(E1_DRIVER_KH),-kh$(E1_DRIVER_KH),)
@@ -635,7 +667,8 @@ SH2ZAM_UNITS := sh2zam.c sh2zam_angles.c sh2zam_batch_sh2.c sh2zam_box2.c sh2zam
     $(if $(filter 1,$(E1_CLOSEUP)),sh2zam_vehicle.c sh2zam_view_indexed.c sh2zam_pose.c,) \
     $(if $(filter-out 0,$(E1_FIELD)),sh2zam_line_follower.c sh2zam_line_field.c $(if $(filter 1,$(E2_PACK)),$(if $(filter 1,$(ENG_RIVAL_SURFACE)),sh2zam_trig12.c,),),) \
     $(if $(filter 1,$(ENG_ATTACKS)),sh2zam_body_contact.c sh2zam_vehicle_contact.c $(if $(filter 1,$(ENG_TUBES)),sh2zam_vehicle_contact2.c,),) \
-    $(if $(filter 1,$(ENG_SCENES)),sh2zam_scene.c,)     $(if $(filter 2,$(ENG_BAL_CLOUDS)),sh2zam_dual_claim.c,)
+    $(if $(filter 1,$(ENG_SCENES)),sh2zam_scene.c,)     $(if $(filter 2,$(ENG_BAL_CLOUDS)),sh2zam_dual_claim.c,) \
+    $(if $(filter 1,$(ENG_FX)),sh2zam_effect_pool.c $(if $(filter 2,$(ENG_BAL_CLOUDS)),,sh2zam_dual_claim.c),)
 
 SH_SRCS := engine_main.c engine_scene.c engine_path.c \
     ../sky_native.c ../skyline_native.c ../planes_native.c ../floor_rbg_native.c ../clouds_vdp2_native.c \
@@ -646,9 +679,22 @@ SH_SRCS := engine_main.c engine_scene.c engine_path.c \
     $(GC)/course_record.c \
     $(if $(filter 1,$(FZX_E1_DRIVE)),engine_drive.c ../physics_native.c,) \
     $(if $(filter 1,$(E1_CLOSEUP)),engine_closeup.c ../../src/fzx_vehicle.c ../../src/fzx_vehicle_draw.c,) \
-    $(if $(filter-out 0,$(E1_FIELD)),engine_field.c,) $(if $(filter 1,$(ENG_ATTACKS)),engine_attacks.c,) \
+    $(if $(filter-out 0,$(E1_FIELD)),engine_field.c,) $(if $(filter 1,$(ENG_ATTACKS)),engine_attacks.c,) $(if $(filter 1,$(ENG_FX)),engine_fx.c,) \
     $(if $(filter 1,$(ENG_SCENES)),engine_scenes.c engine_records.c engine_load_fast.c engine_cup.c,) $(if $(filter 1,$(ENG_ROSTER)),engine_roster.c,) \
     $(addprefix $(SH2ZAM_ROOT)/saturn/src/,$(sort $(SH2ZAM_UNITS)))
+ifeq ($(ENG_COUNTDOWN),1)
+ifneq ($(FZX_E1_DRIVE):$(E1_CLOSEUP),1:1)
+$(error ENG_COUNTDOWN=1 needs FZX_E1_DRIVE=1 and E1_CLOSEUP=1)
+endif
+COUNTDOWN_RECEIPT_CHECK := $(shell sh ../../tools/check_receipt.sh $(G)/countdown_engine/countdown_pack.receipt >/dev/null 2>&1 || echo stale)
+ifneq ($(strip $(COUNTDOWN_RECEIPT_CHECK)),)
+$(error Missing or stale engine countdown pack: tools/countdown_assets.py, tools/countdown_pack.py then tools/countdown_engine_pack.py (local, from the ROM))
+endif
+SH_SRCS += engine_countdown.c ../countdown_draw_native.c ../../src/fzx_countdown.c ../../src/fzx_countdown_pack.c ../../src/fzx_countdown_draw.c
+SH_CFLAGS += -DENG_COUNTDOWN=1 -I$(G)/countdown_engine
+else
+SH_CFLAGS += -DENG_COUNTDOWN=0
+endif
 ifneq ($(ENG_DSP_BANDS),0)
 SH_SRCS += ../../src/fzx_band_corners.c
 ifeq ($(ENG_DSP_BANDS),2)
@@ -713,6 +759,16 @@ $(error ENG_SND=1 needs the SH2ZAM pin (saturn/engine/sh2zam.pin, with snd-1))
 endif
 SH_SRCS += engine_snd.c $(SH2ZAM_ROOT)/saturn/src/sh2zam_snd.c
 SH_CFLAGS += -DENG_SND=1 -DENG_SND_MUSIC=$(ENG_SND_MUSIC) -DENG_SND_FADETEST=$(ENG_SND_FADETEST) -I$(G)/snd -I$(G)/cdda
+ifeq ($(ENG_SND_MENU),1)
+ifneq ($(ENG_SCENES),1)
+$(error ENG_SND_MENU needs ENG_SCENES=1)
+endif
+MENU_RECEIPT_CHECK := $(shell sh ../../tools/check_receipt.sh $(G)/snd_menu/snd_menu.receipt >/dev/null 2>&1 || echo snd_menu/snd_menu.receipt)
+ifneq ($(strip $(MENU_RECEIPT_CHECK)),)
+$(error Missing or stale menu sound assets ($(MENU_RECEIPT_CHECK)): run tools/sfx_menu_pack.py --output generated/snd_menu (local, from the ROM); or build with ENG_SND_MENU=0)
+endif
+SH_CFLAGS += -DENG_SND_MENU=1 -DENG_SND_MENU_TEST=$(ENG_SND_MENU_TEST) -I$(G)/snd_menu
+endif
 endif
 # As ../Makefile: these SH2ZAM units carry same-named assembler macros.
 SH_CFLAGS += $$(if $$(filter %/sh2zam_view.c %/sh2zam_view_center.c,$$<),-fno-lto,)
@@ -752,6 +808,19 @@ ifneq ($(strip $(ATK_RECEIPT_CHECK)),)
 $(error Missing or stale attack tables; run tools/attacks_tables.py DECOMP generated/attacks)
 endif
 SH_CFLAGS += -DENG_ATTACKS=1 -I$(G)/attacks
+endif
+ifeq ($(ENG_FX),1)
+ifeq ($(wildcard $(SH2ZAM_ROOT)/saturn/include/sh2zam/effect_pool_experimental.h),)
+$(error ENG_FX=1 needs an SH2ZAM checkout with effect-pool-1)
+endif
+FX_RECEIPT_CHECK := $(shell sh ../../tools/check_receipt.sh $(G)/fx/fx.receipt >/dev/null 2>&1 || echo fx)
+ifneq ($(strip $(FX_RECEIPT_CHECK)),)
+$(error Missing or stale effect art; run tools/fx_assets.py (FZX_TEST_ROM set))
+endif
+SH_CFLAGS += -DENG_FX=1 -I$(G)/fx
+ifneq ($(filter-out 0,$(ENG_FX_PROF)),)
+SH_CFLAGS += -DENG_FX_PROF=$(ENG_FX_PROF)
+endif
 endif
 endif
 ifeq ($(E2_ROSTER),1)
@@ -917,6 +986,8 @@ stage-e0-packs:
 	   $(GC)/floor_rbg/FLOORCHR.BIN $(GC)/floor_rbg/FLOORMAP.BIN $(GC)/floor_rbg/FLOORKOF.BIN "$(IMAGE_DIRECTORY)/"
 	$(if $(filter 1,$(E0_CLUSTERS)),cp $(GC)/road_cluster/ROADCL.PAK "$(IMAGE_DIRECTORY)/",)
 	$(if $(filter 1,$(ENG_SND)),cp $(G)/snd/SNDRACE.PAK "$(IMAGE_DIRECTORY)/",)
+	$(if $(filter 1,$(ENG_SND_MENU)),cp $(G)/snd_menu/SNDMENU.PAK "$(IMAGE_DIRECTORY)/",)
+	$(if $(filter 1,$(ENG_COUNTDOWN)),cp $(G)/countdown_engine/COUNTDN.PAK $(G)/countdown_engine/COUNTDTX.PAK "$(IMAGE_DIRECTORY)/",)
 ifeq ($(FZX_E1_DRIVE),1)
 	cp $(GC)/physics/PHYS.PAK $(G)/$(E1_SPRITES)/RSPRITE.PAK "$(IMAGE_DIRECTORY)/"
 endif
@@ -938,6 +1009,7 @@ else ifeq ($(E1_CLOSEUP),1)
 endif
 ifeq ($(E2_PACK),1)
 	cp $(GC)/rivals/RIVALS.PAK "$(IMAGE_DIRECTORY)/"
+	$(if $(filter 1,$(ENG_FX)),cp $(G)/fx/FX.PAK "$(IMAGE_DIRECTORY)/",rm -f "$(IMAGE_DIRECTORY)/FX.PAK")
 endif
 ifeq ($(ENG_COURSE_SELECT),1)
 	while read -r src name; do cp "$(G)/$$src" "$(IMAGE_DIRECTORY)/$$name"; done < $(G)/courses/select/files.txt

@@ -88,6 +88,32 @@ def load_syms(path):
     return sym
 
 
+def iso_root_files(iso):
+    """(file names, decal pack names, records ending exactly on a sector boundary) of an ISO 9660 image's root directory.
+    The scenes image keeps this list in RAM (saturn/texture_cd.c, saturn/iso_root.h); the rootdir check compares them."""
+    with open(iso, 'rb') as f:
+        f.seek(16 * 2048)
+        pvd = f.read(2048)
+        if pvd[0] != 1 or pvd[1:6] != b'CD001':
+            raise ValueError('%s: no primary volume descriptor' % iso)
+        lba, size = struct.unpack('<I', pvd[158:162])[0], struct.unpack('<I', pvd[166:170])[0]
+        f.seek(lba * 2048)
+        d = f.read(size)
+    names, edge, i = [], 0, 0
+    while i < len(d):
+        n = d[i]
+        if n == 0:
+            i = (i // 2048 + 1) * 2048
+            continue
+        nl = d[i + 32]
+        nm = d[i + 33:i + 33 + nl]
+        if not (nl == 1 and nm[0] <= 1) and not d[i + 25] & 2:
+            names.append(nm.decode('latin1').split(';')[0])
+        i += n
+        edge += i % 2048 == 0
+    return names, [n for n in names if re.fullmatch(r'RGAD\d+\.PAK', n)], edge
+
+
 class Mem:
     """Work RAM from a harness dump pair (NAME.wram-high at 0x06000000, NAME.wram-low at 0x00200000)."""
 
@@ -461,7 +487,27 @@ class Gate:
         if host is not None:
             self.host_check(name, kv, chk, host, full_final=True, sink=sink, mem=mem)
         self.memory_checks(name, mem, kv, sink)
+        self.fx_check(name, mem, sink)
+        self.countdown_checks(name, mem, run, sink)
         return fr
+
+    def countdown_checks(self, name, mem, run, sink=None):
+        """The race countdown sign (ENG_COUNTDOWN, saturn/engine/engine_countdown.h): on an image that carries it the sign loaded,
+        was built for the whole start delay (first timer drawn near 460, last at the end), drew commands on the frames it is in
+        view, was never refused or short of list room, and never needed more commands than its buffer holds."""
+        if not self.m['images'][run['image']].get('countdown'):
+            return
+        if not mem.has('fzx_cdn_report'):
+            self.add('countdown', name, False, 'no countdown report in the image', 'the image was built without ENG_COUNTDOWN', sink=sink)
+            return
+        r = mem.words('fzx_cdn_report', 16)
+        lim = self.lim['countdown']
+        ok = (r[0] == 1 and r[1] >= lim['drawn_min'] and r[4] == 0 and r[6] == 0 and 0 < r[3] <= lim['commands_max']
+              and r[14] >= lim['first_min'] and 0 < r[15] <= lim['last_max'])
+        self.add('countdown', name, ok, 'status %d, %d frames drawn (max %d commands), refused %d, dropped %d, timers %d..%d, '
+                 'build max %d FRT ticks' % (r[0], r[1], r[3], r[4], r[6], r[14], r[15], r[8]),
+                 'sign status 1, drawn >= %d, refused 0, dropped 0, commands <= %d, first timer >= %d, last <= %d' % (
+                     lim['drawn_min'], lim['commands_max'], lim['first_min'], lim['last_max']), sink=sink)
 
     def cadence_checks(self, name, fr, sink=None, margin=True):
         self.add('cadence', name, fr['over_two'] <= self.lim['over_two'],
@@ -517,6 +563,31 @@ class Gate:
         ok = ms >= self.lim['master_stack_min'] and ss >= self.lim['slave_stack_min'] and trips <= self.lim['slave_guard_trips']
         self.add('memory', name, ok, 'master stack unused %d B, slave %d B, guard trips %d' % (ms, ss, trips),
                  'floors %d / %d / %d' % (self.lim['master_stack_min'], self.lim['slave_stack_min'], self.lim['slave_guard_trips']), sink=sink)
+
+    def fx_check(self, name, mem, sink=None):
+        """An image built with the race effects (ENG_FX: fzx_fx_report exists) must draw them. fzx_fx_report[2] is the most
+        effect commands added to one frame, [0] the load status (1 ok), [5] the frames the player boosted, [7] the most
+        booster commands in a frame. Once a physics path (the look-ahead) bypassed the effects' tick hook and the race ran
+        with every effect silent (0 commands) and every other check green."""
+        if not mem.has('fzx_fx_report'):
+            return
+        r = mem.words('fzx_fx_report', 16)
+        self.add('fx', name, r[0] == 1 and r[2] > 0,
+                 'status %d, most effect commands in a frame %d, player boost frames %d, most booster commands %d' % (r[0], r[2], r[5], r[7]),
+                 'an ENG_FX image must emit effect commands over the race window (fzx_fx_report)', sink=sink)
+
+    def rootdir_check(self, name, mem, build_dir, sink=None):
+        """The image's root file list (texture_cd kept[]) holds every file on the disc and fits its 384 slots. The list once lost
+        the file whose directory record ended on a sector boundary (Sector Beta's RLOD14.PAK, 24 decal packs), and the
+        decal rows cover only a prefix of the courses, so a course without a pack is silent: both are in the detail."""
+        iso = Path(build_dir) / 'fzs-engine.iso'
+        if not iso.exists() or not mem.has('kept_count'):
+            return
+        files, packs, edge = iso_root_files(iso)
+        kept = mem.words('kept_count', 1)[0]
+        self.add('rootdir', name, kept == len(files) and len(files) <= self.lim['root_entries'],
+                 'list %d of %d root files (slots %d)' % (kept, len(files), self.lim['root_entries']),
+                 'decal packs on the disc %d; records ending on a sector boundary %d' % (len(packs), edge), sink=sink)
 
     def menus_check(self, name, lines, sink=None):
         worst = over = 0
@@ -600,10 +671,16 @@ class Gate:
                 mem = Mem(run_dir, 'results', sym)
                 self.cadence_checks(name, frame_rows(mem, self.lim['race_window_tick']), sink)
                 self.memory_checks(name, mem, mkv, sink)
+                self.fx_check(name, mem, sink)
+                self.rootdir_check(name, mem, build_dir, sink)
                 load = result_kv(lines, 'race_start')[0].get('_fzx_scn_report10')
                 self.add('load', name, True, 'cold LOAD %s fields' % load, info=True, sink=sink)
             else:
                 self.add('host', name, False, 'no RESULTS mark', error_text(run_dir), sink=sink)
+                for dump in ('race_start', 'error'):   # the list is kept at the first load: any dump after it shows it
+                    if (Path(run_dir) / (dump + '.wram-high')).exists():
+                        self.rootdir_check(name, Mem(run_dir, dump, sym), build_dir, sink)
+                        break
         self.menus_check(name, lines, sink)
 
     def determinism(self, name, dir_a, dir_b, dumps, sink=None, build_dir=None):
@@ -658,9 +735,9 @@ class Gate:
             want = set(a.only.split(','))
             runs = [r for r in runs if r['name'] in want or r['kind'] in want]
         if a.courses:
-            courses = [c for c in m['courses'] if c['slug'] in a.courses.split(',')]
+            courses = [c for c in m['courses'] if c.get('row', c['slug']) in a.courses.split(',')]
         else:
-            courses = m['courses'] if mode == 'full' else [c for c in m['courses'] if c['slug'] == 'mute-city-1']
+            courses = m['courses'] if mode == 'full' else [c for c in m['courses'] if c.get('row', c['slug']) == 'mute-city-1']
         ident = list(m['identity'][mode])
         # A course may name its own image (the R03 look-ahead driver, tools/engine_gate_matrix.json) and HOST driver.
         course_images = [c['image'] for c in courses if c.get('image')] if any(r['kind'] == 'course' for r in runs) else []
@@ -733,12 +810,12 @@ class Gate:
         hdir = self.ev / 'host'
         slugs = set(r['course'] for r in runs if r.get('course'))
         if any(r['kind'] == 'course' for r in runs):
-            slugs |= set(c['slug'] for c in courses)
+            slugs |= set(c.get('row', c['slug']) for c in courses)
         if a.controls:
             slugs |= {'mute-city-1'}
-        by_slug = {c['slug']: c for c in m['courses']}
+        by_slug = {c.get('row', c['slug']): c for c in m['courses']}   # a course entry may have its own row name (a second driver on one course)
         for slug in sorted(slugs):
-            hosts[slug] = self.host(hdir, slug, by_slug.get(slug, {}).get('host_driver', '0.004,2.5'), by_slug.get(slug, {}).get('host_ahead'), by_slug.get(slug, {}).get('host_ticks'))
+            hosts[slug] = self.host(hdir, by_slug.get(slug, {}).get('slug', slug), by_slug.get(slug, {}).get('host_driver', '0.004,2.5'), by_slug.get(slug, {}).get('host_ahead'), by_slug.get(slug, {}).get('host_ticks'))
 
         # Harness runs.
         t0 = time.time()
@@ -748,7 +825,7 @@ class Gate:
                 continue
             if r['kind'] == 'course':
                 for c in courses:
-                    rr = dict(r, name='course-%s' % c['slug'], course=c['slug'], image=c.get('image', r['image']))
+                    rr = dict(r, name='course-%s' % c.get('row', c['slug']), course=c.get('row', c['slug']), image=c.get('image', r['image']))
                     jobs.append((rr, 'script', self.script_for(r['script'], c['index'])))
             elif r['kind'] == 'race':
                 jobs.append((r, 'race', '-'))

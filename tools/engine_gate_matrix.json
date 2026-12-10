@@ -8,7 +8,9 @@
   "slave_stack_min": 4096,
   "slave_guard_trips": 0,
   "menu_worst_fields": 2,
-  "race_window_tick": 420
+  "race_window_tick": 420,
+  "countdown": {"drawn_min": 100, "commands_max": 30, "first_min": 458, "last_max": 3},
+  "root_entries": 384
  },
  "images": {
   "e0": {
@@ -24,7 +26,8 @@
    ],
    "kind": "race",
    "note": "29 rivals, driver; sound on (default)",
-   "sound": true
+   "sound": true,
+   "countdown": true
   },
   "field-snd0": {
    "vars": [
@@ -34,7 +37,8 @@
    ],
    "kind": "race",
    "note": "field, sound off",
-   "sound": false
+   "sound": false,
+   "countdown": true
   },
   "field-pad": {
    "vars": [
@@ -42,7 +46,8 @@
    ],
    "kind": "race",
    "note": "field as shipped (pad), identity only",
-   "sound": true
+   "sound": true,
+   "countdown": true
   },
   "drive": {
    "vars": [
@@ -52,7 +57,8 @@
    ],
    "kind": "race",
    "note": "player alone, driver",
-   "sound": true
+   "sound": true,
+   "countdown": true
   },
   "roster": {
    "vars": [
@@ -63,7 +69,8 @@
    ],
    "kind": "race",
    "note": "field with the roster sprites",
-   "sound": true
+   "sound": true,
+   "countdown": true
   },
   "scenes": {
    "vars": [
@@ -113,6 +120,19 @@
    ],
    "kind": "scenes",
    "note": "scenes, R01-t driver, lateral target -120 (Fire Field: target 90 is knocked off the course by the rivals' start contact at tick 1440 with the attacks on; -120 finishes in both frame orders); sound on",
+   "sound": true
+  },
+  "scenes-drv-ffh": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "E1_DRIVER=1",
+    "E1_DRIVER_KL=0.0044",
+    "E1_DRIVER_KH=2.75",
+    "E1_DRIVER_TARGET=100.0"
+   ],
+   "kind": "scenes",
+   "note": "scenes, Fire Field human-line driver kl 0.0044 kh 2.75 target 100 (ff-gap lane: a line with five 99-pass closest-point searches in a row at the jump); sound on",
    "sound": true
   },
   "scenes-drv-rc2": {
@@ -269,6 +289,14 @@
    "tubes": false,
    "image": "scenes-drv-ff",
    "host_driver": "0.004,2.5,0,460,-120.0"
+  },
+  {
+   "slug": "fire-field",
+   "row": "fire-field-h",
+   "index": 12,
+   "tubes": false,
+   "image": "scenes-drv-ffh",
+   "host_driver": "0.0044,2.75,0,460,100.0"
   },
   {
    "slug": "silence-2",
@@ -513,6 +541,17 @@
    "against": "ctl-margin"
   },
   {
+   "name": "ctl-countdown",
+   "check": "countdown",
+   "how": "field image built with ENG_COUNTDOWN=0: no sign, so the report is absent",
+   "image": "field",
+   "kind": "race",
+   "course": "mute-city-1",
+   "vars": [
+    "ENG_COUNTDOWN=0"
+   ]
+  },
+  {
    "name": "ctl-stack",
    "check": "memory",
    "how": "a word written into the painted master stack 4 KB above its floor at tick 600",
@@ -520,6 +559,15 @@
    "kind": "race",
    "course": "mute-city-1",
    "pokes": "*_fzx_sky_stack_start+4096=0@600"
+  },
+  {
+   "name": "ctl-fx",
+   "check": "fx",
+   "how": "the effects' status word cleared at tick 2 (every effect off from then on): a race with 0 effect commands",
+   "image": "field",
+   "kind": "race",
+   "course": "mute-city-1",
+   "pokes": "*_fzx_fx_report=0@2"
   },
   {
    "name": "ctl-guard",

@@ -592,6 +592,40 @@ class Gate:
             text += '; %d pixels in the booster box match the idle colour ramp (at least %d), %d flat grey' % (hit, lim['ramp_min'], flat)
         self.add('fxcolor', name, ok, text, 'FX.PAK in VRAM equals the disc file and the boosters draw the source colour ramp', sink=sink)
 
+    def vram_check(self, name, run_dir, mark, build_dir, sym, row, sink=None):
+        """The VDP1 VRAM census (lane claude/vram-census; tools/vram_map.py). At the mark every block the race load placed (skyline,
+        road textures, course decals, aligned lookup tables, vehicle texels, countdown art, effects art, and the dynamic ones) is
+        listed with its base, size and ceiling; each pack loaded once must equal its file on the image's disc, and no two blocks may
+        overlap. Generalises the effects' colour row: the countdown sign's art once loaded over FX.PAK and every other check stayed
+        green. Writes vram/<name>-<mark>.json under the evidence directory (tools/vram_map.py --render makes docs/VRAM_MAP.md)."""
+        sys.path.insert(0, str(TOOLS))
+        import vram_map
+        vp = Path(run_dir) / (mark + '.vdp1-vram')
+        iso = Path(build_dir) / 'fzs-engine.iso'
+        subject = '%s %s' % (name, mark)
+        if not vp.exists() or not iso.exists() or not (Path(run_dir) / (mark + '.wram-high')).exists():
+            self.add('vram', subject, False, 'no VRAM dump or disc image', 'run %s mark %s' % (name, mark), sink=sink)
+            return
+        mem = Mem(run_dir, mark, sym)
+        names = iso_root_files(iso)[0]
+        blocks, problems, summary = vram_map.census(mem, vp.read_bytes(), lambda n: iso_read(iso, n), row, lambda: names)
+        have = {b['name'] for b in blocks}
+        for need in ('skyline', 'road textures', 'vehicle texels', 'racer sprite slot pool'):
+            if need not in have:
+                problems.append('no %s block (the race load did not report it)' % need)
+        static = [b for b in blocks if b['kind'] == 'static']
+        ok = not problems
+        self.add('vram', subject, ok,
+                 '%d blocks, %d static packs %s the disc; texture partition free %d B, largest free block %d B' % (
+                     len(blocks), len(static), 'equal' if ok else 'checked against', summary.get('texture_free', 0), summary.get('largest_free', 0)),
+                 '; '.join(problems[:4]) or 'no overlap; ' + ', '.join('%s 0x%05x+%d' % (b['name'], b['base'], b['size']) for b in static)[:300], sink=sink)
+        if sink is None:
+            d = self.ev / 'vram'
+            d.mkdir(exist_ok=True)
+            (d / ('%s-%s.json' % (name, mark))).write_text(json.dumps(dict(run=name, mark=mark, row=row, blocks=blocks, problems=problems,
+                                                                           summary=summary), indent=1) + '
+')
+
     def rootdir_check(self, name, mem, build_dir, sink=None):
         """The image's root file list (texture_cd kept[]) holds every file on the disc and fits its 384 slots. The list once lost
         the file whose directory record ended on a sector boundary (Sector Beta's RLOD14.PAK, 24 decal packs), and the
@@ -672,6 +706,11 @@ class Gate:
                 self.fxcolor_check(name, run_dir, 'race1_t2000', build_dir, sym, sink=sink)
             else:
                 self.add('fxcolor', name, False, 'no race1_t2000 mark', error_text(run_dir), sink=sink)
+            for vm in ('race1_start', 'race1_t2000'):   # Mute City 1, the course the run races (row 0)
+                if vm in mk:
+                    self.vram_check(name, run_dir, vm, build_dir, sym, 0, sink=sink)
+                else:
+                    self.add('vram', '%s %s' % (name, vm), False, 'no %s mark' % vm, error_text(run_dir), sink=sink)
         elif kind == 'cancel':
             cm = [m for m in mk if m.startswith('cancel')]
             good = ok and len(cm) == 3
@@ -695,6 +734,12 @@ class Gate:
                 self.fx_check(name, mem, sink)
                 if 'race_start' in mk:   # the pack is placed at LOAD: any course's VRAM at the start shows an overlap (the effects' colour)
                     self.fxcolor_check(name + ' race_start', run_dir, 'race_start', build_dir, sym, pixels=False, sink=sink)
+                crow = next((c['index'] for c in self.m['courses'] if c.get('row', c['slug']) == run.get('course')), None)
+                for vm in ('race_start', 'race_mid'):   # every pack loaded for this course against its disc bytes, at the start and in the race
+                    if vm in mk and crow is not None:
+                        self.vram_check(name, run_dir, vm, build_dir, sym, crow, sink=sink)
+                    else:
+                        self.add('vram', '%s %s' % (name, vm), False, 'no %s mark' % vm if vm not in mk else 'course row unknown', error_text(run_dir), sink=sink)
                 self.rootdir_check(name, mem, build_dir, sink)
                 load = result_kv(lines, 'race_start')[0].get('_fzx_scn_report10')
                 self.add('load', name, True, 'cold LOAD %s fields' % load, info=True, sink=sink)

@@ -21,6 +21,15 @@
 #ifndef FZX_GUEST_MASK
 #define FZX_GUEST_MASK 0ull
 #endif
+/* Diagnostics (default off, never a product arm): ENG_FX_ENV=0/1/2 draws every racer's boosters with that colour table
+ * (idle, boost, dash plate) so one race shows all three; ENG_FX_SPARK_TEST=N spawns the player's wall spark every N ticks.
+ * They make the effect colour check's controls and judge the look without a wall hit or a boost. */
+#ifndef ENG_FX_ENV
+#define ENG_FX_ENV (-1)
+#endif
+#ifndef ENG_FX_SPARK_TEST
+#define ENG_FX_SPARK_TEST 0
+#endif
 
 volatile uint32_t fzx_fx_report[16];
 volatile uint32_t fzx_fx_demand[2];
@@ -277,6 +286,14 @@ void fzx_fx_tick(const sh2z_vd_body_t *b, int32_t max_energy, bool accel_pressed
         const int32_t into = v->t.lat_vel < 0 ? -v->t.lat_vel : v->t.lat_vel;   /* Q8 */
         spark(at, vel, (into * 3) / 2 * 256 + Q16(18.0), i);
     }
+#if ENG_FX_SPARK_TEST
+    if (fx_ticks % ENG_FX_SPARK_TEST == 0u && !car[0].white) {
+        int32_t pos[3], vel[3], at[3];
+        int16_t left[3];
+        for (int c = 0; c < 3; ++c) { pos[c] = b->pos[c]; vel[c] = b->vel[c]; left[c] = (int16_t)q14(b->body[2][c]); }
+        if (visible(pos)) { along(at, pos, Q16(15.0), left); spark(at, vel, Q16(30.0), 0u); }
+    }
+#endif
     /* One step of the ring; gravity is applied at the draw (the falling spark). */
     sh2z_ep_step(&p_spark);
     /* The accelerator press (racer.c 4791..4811). */
@@ -555,6 +572,9 @@ bool fzx_fx_stage(const fzx_view_t *view, const fzx_engine_cam_t *cam, const fzx
             o->flare = 0;
         }
         if (!o->row[0]) { ++fzx_fx_report[15]; continue; }
+#if ENG_FX_ENV >= 0
+        o->env = ENG_FX_ENV;
+#endif
         o->pose = c;
         o->depth = depth; o->id = (uint8_t)id;
         ++snap_n;

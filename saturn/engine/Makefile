@@ -172,6 +172,11 @@ E2_PROF ?= 0
 #   the field images (E1_FIELD with E2_PACK and E2_EARLY); ENG_FX=0 is the identity control, not a product arm.
 #   Needs the effect art (tools/fx_assets.py, local) and an SH2ZAM checkout with effect-pool-1.
 ENG_FX_PROF ?= 0
+# Diagnostics for the effect colour check's controls (default off, never a product arm; see engine_fx.c): ENG_FX_ENV=0/1/2 draws every
+# booster with that colour table; ENG_FX_SPARK_TEST=N spawns the player's wall spark every N ticks.
+ENG_FX_ENV ?= -1
+ENG_FX_SPARK_TEST ?= 0
+ENG_FX_CDN_OVERLAP ?= 0
 ENG_FX ?= $(if $(and $(filter-out 0,$(E1_FIELD)),$(filter 1,$(E2_PACK)),$(filter 1,$(E2_EARLY))),1,0)
 ifeq ($(filter 0 1,$(ENG_FX)),)
 $(error ENG_FX must be 0 or 1)
@@ -449,7 +454,7 @@ OUTDIR_E1FIELD := $(OUTDIR_E1FIELD)$(if $(filter 1,$(E2_EARLY)),e,)
 OUTDIR_E1FIELD := $(OUTDIR_E1FIELD)$(if $(filter 1,$(E2_FASTSPRITE)),f,)
 OUTDIR_E1FIELD := $(OUTDIR_E1FIELD)$(if $(filter 1,$(E2_ROSTER)),r,)
 OUTDIR_E1FIELD := $(OUTDIR_E1FIELD)$(if $(filter 1,$(E2_PROF)),P,)
-OUTDIR_E1FIELD := $(OUTDIR_E1FIELD)$(if $(filter 1,$(ENG_FX)),-fx$(if $(filter-out 0,$(ENG_FX_PROF)),p$(ENG_FX_PROF),),)
+OUTDIR_E1FIELD := $(OUTDIR_E1FIELD)$(if $(filter 1,$(ENG_FX)),-fx$(if $(filter-out 0,$(ENG_FX_PROF)),p$(ENG_FX_PROF),)$(if $(filter-out -1,$(ENG_FX_ENV)),e$(ENG_FX_ENV),)$(if $(filter-out 0,$(ENG_FX_SPARK_TEST)),s$(ENG_FX_SPARK_TEST),)$(if $(filter-out 0,$(ENG_FX_CDN_OVERLAP)),o,),)
 OUTDIR_E1SCN := -scn$(if $(filter 1,$(FZX_CUP_DIAG_CATALOG)),-gpdiag,)
 OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter-out 0,$(FZX_GUEST_MASK)),-gm$(FZX_GUEST_MASK),)
 OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter 1,$(ENG_ROSTER)),-ro,)
@@ -782,6 +787,16 @@ endif
 SH_CFLAGS += -DENG_FX=1 -I$(G)/fx
 ifneq ($(filter-out 0,$(ENG_FX_PROF)),)
 SH_CFLAGS += -DENG_FX_PROF=$(ENG_FX_PROF)
+endif
+# Diagnostics for the colour check's controls (default off, never a product arm; see engine_fx.c).
+ifneq ($(ENG_FX_ENV),-1)
+SH_CFLAGS += -DENG_FX_ENV=$(ENG_FX_ENV)
+endif
+ifneq ($(ENG_FX_SPARK_TEST),0)
+SH_CFLAGS += -DENG_FX_SPARK_TEST=$(ENG_FX_SPARK_TEST)
+endif
+ifneq ($(ENG_FX_CDN_OVERLAP),0)
+SH_CFLAGS += -DENG_FX_CDN_OVERLAP=$(ENG_FX_CDN_OVERLAP)
 endif
 endif
 endif

@@ -10,6 +10,7 @@
   "menu_worst_fields": 2,
   "race_window_tick": 420,
   "countdown": {"drawn_min": 100, "commands_max": 30, "first_min": 458, "last_max": 3},
+  "fx_colour": {"box": [112, 160, 208, 224], "width": 320, "tolerance": 12, "ramp_min": 24},
   "root_entries": 384
  },
  "practice": {
@@ -460,6 +461,16 @@
    ]
   },
   {
+   "name": "fxcolor",
+   "image": "scenes-drv",
+   "kind": "fxcolor",
+   "script": "fxcolor.txt",
+   "modes": [
+    "quick",
+    "full"
+   ]
+  },
+  {
    "name": "cancel-snd0",
    "image": "scenes-drv-snd0",
    "kind": "cancel",
@@ -621,6 +632,17 @@
    "kind": "race",
    "course": "mute-city-1",
    "pokes": "*_fzx_fx_report=0@2"
+  },
+  {
+   "name": "ctl-fxcolor",
+   "check": "fxcolor",
+   "how": "image built with ENG_FX_CDN_OVERLAP=1: the countdown sign's art loaded over FX.PAK again (the 2026-12-10 grey boosters); the pack in VRAM differs from the disc file and the boosters draw flat grey",
+   "image": "scenes-drv",
+   "kind": "fxcolor",
+   "script": "fxcolor.txt",
+   "vars": [
+    "ENG_FX_CDN_OVERLAP=1"
+   ]
   },
   {
    "name": "ctl-guard",

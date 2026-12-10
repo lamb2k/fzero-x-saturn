@@ -25,6 +25,7 @@ LATENCY_FIELDS = (1, 5)                # a cue's onset after its tick: the prese
 GO_FIELDS = (92, 106)                  # the GO gate, 100 fields
 BEEP_MAX_FIELDS = 60
 ACTIVE_RMS = 150.0                     # a field of the difference signal above this holds a cue (the emulator's own noise floor is about 60)
+SOFT_ATTACK_MAX = 10                   # fields a burst's soft start may reach back
 
 
 def load(ev, run):
@@ -91,6 +92,15 @@ def check_cues(base, new):
     f1 = min(race0 + 570, base['total'] - 2)
     rms = field_rms(d, spf, f0, f1)
     b = bursts(rms, f0)
+    # A cue starts softly (the clip's attack): walk each burst's start back over the fields that are already above the silent floor of
+    # the difference (it is exactly zero between cues until the first cue ends).
+    refined = []
+    for s0, e0 in b:
+        i = s0 - f0
+        while i > 0 and rms[i - 1] > 5.0 and s0 - f0 - i < 10:
+            i -= 1
+        refined.append((f0 + i, e0))
+    b = refined
     notes = []
     ok = len(b) == 4
     for k, (s, e) in enumerate(b[:4] if len(b) >= 4 else b):

@@ -623,8 +623,7 @@ class Gate:
             d = self.ev / 'vram'
             d.mkdir(exist_ok=True)
             (d / ('%s-%s.json' % (name, mark))).write_text(json.dumps(dict(run=name, mark=mark, row=row, blocks=blocks, problems=problems,
-                                                                           summary=summary), indent=1) + '
-')
+                                                                           summary=summary), indent=1) + '\n')
 
     def rootdir_check(self, name, mem, build_dir, sink=None):
         """The image's root file list (texture_cd kept[]) holds every file on the disc and fits its 384 slots. The list once lost

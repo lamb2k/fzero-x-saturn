@@ -693,6 +693,8 @@ class Gate:
                 self.cadence_checks(name, frame_rows(mem, self.lim['race_window_tick']), sink)
                 self.memory_checks(name, mem, mkv, sink)
                 self.fx_check(name, mem, sink)
+                if 'race_start' in mk:   # the pack is placed at LOAD: any course's VRAM at the start shows an overlap (the effects' colour)
+                    self.fxcolor_check(name + ' race_start', run_dir, 'race_start', build_dir, sym, pixels=False, sink=sink)
                 self.rootdir_check(name, mem, build_dir, sink)
                 load = result_kv(lines, 'race_start')[0].get('_fzx_scn_report10')
                 self.add('load', name, True, 'cold LOAD %s fields' % load, info=True, sink=sink)

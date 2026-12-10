@@ -134,7 +134,7 @@ typedef struct {
   python3 tools/guest_machine_packs.py "$GUEST_MODEL_KIT/packs"
   python3 tools/engine_select_art.py "$PLAYER_SPRITE_SETS" generated/select_art --guest-ui "$GUEST_KIT/ui"
   python3 tools/engine_load_cards.py generated/course_menu generated/c8_cards --catalog-upstream upstream/G-Diffuser
-  python3 tools/engine_menu_pages.py upstream/G-Diffuser/decomp generated/menu_pages
+  python3 tools/engine_menu_pages.py upstream/G-Diffuser/decomp generated/menu_pages --guest-ui "$GUEST_KIT/ui"
   ```
 
   `GUEST_KIT` is the private hybrid-guests directory. Set `GUEST_MODEL_KIT` to the

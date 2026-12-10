@@ -12,7 +12,7 @@
 
 enum { FZX_SCN_BOOT, FZX_SCN_TITLE, FZX_SCN_SELECT, FZX_SCN_LOAD, FZX_SCN_RACE, FZX_SCN_RESULTS, FZX_SCN_RECORDS,
 #ifndef FZX_P3_BASELINE
-       FZX_SCN_MODES, FZX_SCN_OPTIONS, FZX_SCN_ENDING,
+       FZX_SCN_MODES, FZX_SCN_OPTIONS, FZX_SCN_ENDING, FZX_SCN_CUPS, FZX_SCN_MACHINE_GRID,
 #endif
        FZX_SCN_COUNT };
 enum { FZX_END_NONE, FZX_END_FINISH, FZX_END_RETIRE, FZX_END_QUIT, FZX_END_PAUSE_RETRY };
@@ -85,6 +85,9 @@ bool fzx_scn_lease_free(void);
 extern volatile uint32_t fzx_scn_ctl[8];
 /* The machine family LOAD loads the 3D player pack for. */
 uint32_t fzx_scn_player_family(void);
+#ifndef FZX_P3_BASELINE
+const uint8_t *fzx_scn_body_color(uint32_t family, const uint8_t fallback[3]);
+#endif
 
 /* engine_main.c (shared text with the plain image's main). */
 uint32_t video_fields_get(void);

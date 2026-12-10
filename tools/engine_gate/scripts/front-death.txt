@@ -1,0 +1,26 @@
+# The original front end: Death Race from the mode board (tools/front_modes_score.py). Title, mode board (Time Attack under the
+# cursor; RIGHT once: Death Race), straight to the machine grid (the mode has one course), the machine's settings, the race.
+until 1 1 3000
+wait 4
+mark title
+wait 220
+pad 0800 2
+until 7 1 1200
+wait 20
+mark board
+pad 8000 2
+wait 8
+mark board_death
+pad 0400 2
+until 11 1 1600
+wait 20
+mark grid
+pad 0400 2
+until 2 1 1600
+wait 4
+mark settings
+pad 0400 2
+until 4 1 4000
+mark race_start
+wait 300
+mark race_300

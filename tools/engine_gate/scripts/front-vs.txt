@@ -1,0 +1,17 @@
+# The original front end: the VS Battle sign refuses (no mode runs it): the board stays. RIGHT twice from Time Attack, then A.
+until 1 1 3000
+wait 4
+mark title
+wait 220
+pad 0800 2
+until 7 1 1200
+wait 20
+mark board
+pad 8000 2
+wait 8
+pad 8000 2
+wait 8
+mark board_vs
+pad 0400 2
+wait 60
+mark vs_refused

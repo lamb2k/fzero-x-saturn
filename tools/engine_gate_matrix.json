@@ -79,7 +79,8 @@
   "scenes": {
    "vars": [
     "FZX_E1_DRIVE=1",
-    "ENG_SCENES=1"
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1"
    ],
    "kind": "scenes",
    "note": "the disc as shipped (pad), identity only",
@@ -89,6 +90,7 @@
    "vars": [
     "FZX_E1_DRIVE=1",
     "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
     "E1_DRIVER=1"
    ],
    "kind": "scenes",
@@ -99,6 +101,7 @@
    "vars": [
     "FZX_E1_DRIVE=1",
     "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
     "E1_DRIVER=2"
    ],
    "kind": "scenes",
@@ -109,6 +112,7 @@
    "vars": [
     "FZX_E1_DRIVE=1",
     "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
     "E1_DRIVER=1",
     "E1_DRIVER_TARGET=90.0"
    ],
@@ -120,6 +124,7 @@
    "vars": [
     "FZX_E1_DRIVE=1",
     "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
     "E1_DRIVER=1",
     "E1_DRIVER_KL=0.0044",
     "E1_DRIVER_KH=2.75",
@@ -133,6 +138,7 @@
    "vars": [
     "FZX_E1_DRIVE=1",
     "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
     "E1_DRIVER=1",
     "E1_DRIVER_KL=0.008",
     "E1_DRIVER_KH=3.5",
@@ -146,6 +152,7 @@
    "vars": [
     "FZX_E1_DRIVE=1",
     "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
     "E1_DRIVER=1",
     "E1_DRIVER_KH=3.5",
     "E1_DRIVER_TARGET=30.0"
@@ -158,6 +165,7 @@
    "vars": [
     "FZX_E1_DRIVE=1",
     "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
     "E1_DRIVER=1",
     "E1_DRIVER_KH=3.5",
     "E1_DRIVER_TARGET=-90.0"
@@ -170,6 +178,7 @@
    "vars": [
     "FZX_E1_DRIVE=1",
     "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
     "E1_DRIVER=1",
     "E1_RACE_TICKS=12000"
    ],
@@ -181,6 +190,7 @@
    "vars": [
     "FZX_E1_DRIVE=1",
     "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
     "E1_DRIVER=1",
     "ENG_SND=0"
    ],

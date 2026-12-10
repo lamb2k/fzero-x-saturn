@@ -183,7 +183,7 @@ static sh2z_arena_t *const race_arenas[1] = { &race_arena };
 #ifndef FZX_P3_BASELINE
 static bool machine_allowed(uint32_t id) {
     if (id == 33u || id == 34u) return ((FZX_GUEST_MASK >> id) & 1ull) != 0ull;
-    return id < 30u;
+    return id < (FZX_MENU_UNLOCK_ALL ? 30u : 6u);
 #else
 typedef struct { uint16_t id; const char *name; } machine_t;
 /* C-069 test entrants, then the guests (each behind its FZX_GUEST_MASK bit). */
@@ -227,6 +227,9 @@ static void session_defaults(void) {
 static uint8_t mode_avail(unsigned mode) { return mode == 0u ? FZX_AVAIL_GP : FZX_AVAIL_TA; }
 static bool course_ok(uint32_t course, unsigned mode) {
     const fzx_course_row_t *row = course < 256u ? fzx_course_find((uint8_t)course) : NULL;
+#ifndef FZX_P3_BASELINE
+    if (!FZX_MENU_UNLOCK_ALL && course >= 18u) return false; /* Joker is locked on a fresh save. */
+#endif
     return row && (row->avail & mode_avail(mode)) != 0;
 }
 
@@ -235,7 +238,11 @@ static bool session_edit(uint32_t machine_id, uint32_t course) {
     if (!machine_allowed(machine_id) || !course_ok(course, select_mode)) return false;
     fzx_session.menu_mode = select_mode;
     fzx_session.difficulty = select_difficulty;
+#ifdef FZX_P3_BASELINE
     fzx_session.cup = FZX_CUP_JACK;
+#else
+    fzx_session.cup = (uint8_t)(course / 6u);
+#endif
     fzx_session.machine_id = (uint16_t)machine_id;
     fzx_session.course = (uint8_t)course;
 #ifndef FZX_P3_BASELINE
@@ -925,6 +932,7 @@ static void grid_tick(void *u, uint32_t scene) {
         else if (machine_allowed(34)) pick = 34;
         else { MENU_SE(32u); return; }
     } else if (!(input.edges & (PAD_A | PAD_C | PAD_START))) return;
+    if (!machine_allowed(pick)) { MENU_SE(32u); return; }
     if (request(FZX_SCN_SELECT, RANK_GOTO)) { MENU_SE(33u); grid_pick = pick; from_grid = true; picked_mode = true; }
 }
 static void cups_tick(void *u, uint32_t scene) {
@@ -943,6 +951,7 @@ static void cups_tick(void *u, uint32_t scene) {
         text_dirty = true;
     }
     if (!(input.edges & (PAD_A | PAD_START))) return;
+    if (!FZX_MENU_UNLOCK_ALL && cup_cursor == 3u) { MENU_SE(32u); return; }
     if (mode_cursor && !browsing_courses) {
         MENU_SE(33u);
         browsing_courses = true;
@@ -951,7 +960,7 @@ static void cups_tick(void *u, uint32_t scene) {
         return;
     }
     if ((mode_cursor && course_ok(cup_course(), mode_cursor)) ||
-        (!mode_cursor && !cup_cursor && jack_ready())) {
+        (!mode_cursor && E1_FIELD == 29 && fzx_cup_gp_ready(cup_cursor))) {
         if (request(FZX_SCN_MACHINE_GRID, RANK_GOTO)) {
             MENU_SE(33u);
             grid_slot = 0;
@@ -966,7 +975,8 @@ static void cups_draw(void) {
     dbgio_printf("\x1b[H\x1b[2J");
     if (browsing_courses) {
         if (!course_ok(cup_course(), mode_cursor)) dbgio_printf("\x1b[27;15HUNAVAILABLE");
-    } else if (!mode_cursor && cup_cursor) dbgio_printf("\x1b[27;15HUNAVAILABLE");
+    } else if ((!FZX_MENU_UNLOCK_ALL && cup_cursor == 3u) ||
+               (!mode_cursor && !fzx_cup_gp_ready(cup_cursor))) dbgio_printf("\x1b[27;15HUNAVAILABLE");
 }
 static const fzx_scn_menu_hooks_t cups_hooks = {cups_preload, title_cancel, cups_span};
 static void options_tick(void *u, uint32_t scene) {
@@ -1014,7 +1024,7 @@ static bool select_enter(void *u, uint32_t s) {
     course_cursor = course_ok(fzx_session.course, select_mode) ? fzx_session.course : fzx_course_step(fzx_session.course, 1, mode_avail(select_mode));
 #ifndef FZX_P3_BASELINE
     if (picked_mode) {
-        course_cursor = select_mode ? cup_course() : fzx_cup_def(FZX_CUP_JACK)->course[0];
+        course_cursor = select_mode ? cup_course() : fzx_cup_def(cup_cursor)->course[0];
         picked_mode = false;
     }
 #endif

@@ -81,10 +81,11 @@ ENG_P3_UI ?= $(ENG_SCENES)
 # Roster LOAD phase (scenes, with E2_ROSTER): the field's sets from ROSTERZ.PAK, compressed and read
 # selectively (tools/racer_stream.py pack + tools/roster_select_identity.py into generated/roster, local only).
 ENG_ROSTER ?= 0
-# Guest identities enabled in select, race, results and records (bit n = identity n:
+# Original front-end test mode. Release defaults to fresh-save access.
+FZX_MENU_UNLOCK_ALL ?= 0
+# Guest pack bits 33 (Robotnik) and 34 (Metal Sonic).
 ifeq ($(ENG_P3_UI),1)
-# 33 Robotnik, 34 Metal Sonic). Both are enabled on the scenes disc.
-FZX_GUEST_MASK ?= $(if $(filter 1,$(ENG_SCENES)),25769803776,0)
+FZX_GUEST_MASK ?= $(if $(filter 1,$(FZX_MENU_UNLOCK_ALL)),25769803776,0)
 else
 # 33 Robotnik, 34 Metal Sonic). Owner 2026-11-19 (O-078): both locked in the test build.
 FZX_GUEST_MASK ?= 0
@@ -409,6 +410,7 @@ OUTDIR_E1FIELD := $(OUTDIR_E1FIELD)$(if $(filter 1,$(E2_FASTSPRITE)),f,)
 OUTDIR_E1FIELD := $(OUTDIR_E1FIELD)$(if $(filter 1,$(E2_ROSTER)),r,)
 OUTDIR_E1FIELD := $(OUTDIR_E1FIELD)$(if $(filter 1,$(E2_PROF)),P,)
 OUTDIR_E1SCN := -scn$(if $(filter 1,$(FZX_CUP_DIAG_CATALOG)),-gpdiag,)
+OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter 1,$(FZX_MENU_UNLOCK_ALL)),-open,)
 OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter-out 0,$(FZX_GUEST_MASK)),-gm$(FZX_GUEST_MASK),)
 OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter 1,$(ENG_ROSTER)),-ro,)
 OUTDIR_E1CLOSE := -ab$(E1_CLOSEUP)
@@ -733,7 +735,7 @@ $(error Missing or stale C8 title/course art: $(C8_ART_CHECK))
 endif
 SH_CFLAGS += -I$(G)/$(ENG_TITLE_ART) -I$(G)/c8_cards -I$(G)/menu_pages -I$(G)/cup_ui -I$(G)/machine_grid -I$(G)/machine_settings -I$(G)/guest_mach3d
 SH_SRCS += machine_tuning.c
-SH_CFLAGS += -DENG_SCENES=1 -DFZX_CUP_DIAG_CATALOG=$(FZX_CUP_DIAG_CATALOG) -DFZX_GUEST_MASK=$(FZX_GUEST_MASK)ull -I$(G)/mach3d -I$(G)/machine_tuning -I$(G)/select_art -DFZX_CD_STREAM=1 -DFZX_LOAD_VERIFIED=1 -DENG_ROSTER=$(ENG_ROSTER) -DENG_SCN_STALL_CONTROL=$(ENG_SCN_STALL_CONTROL) -I$(G)/roster -DFZX_ROAD_PREP_BAKED=1 -I$(GC)/road_prep -I$(GC)/engine_path_ranges
+SH_CFLAGS += -DFZX_MENU_UNLOCK_ALL=$(FZX_MENU_UNLOCK_ALL) -DENG_SCENES=1 -DFZX_CUP_DIAG_CATALOG=$(FZX_CUP_DIAG_CATALOG) -DFZX_GUEST_MASK=$(FZX_GUEST_MASK)ull -I$(G)/mach3d -I$(G)/machine_tuning -I$(G)/select_art -DFZX_CD_STREAM=1 -DFZX_LOAD_VERIFIED=1 -DENG_ROSTER=$(ENG_ROSTER) -DENG_SCN_STALL_CONTROL=$(ENG_SCN_STALL_CONTROL) -I$(G)/roster -DFZX_ROAD_PREP_BAKED=1 -I$(GC)/road_prep -I$(GC)/engine_path_ranges
 else
 SH_CFLAGS += -DENG_SCENES=1 -DFZX_CUP_DIAG_CATALOG=$(FZX_CUP_DIAG_CATALOG) -DFZX_GUEST_MASK=$(FZX_GUEST_MASK)ull -I$(G)/mach3d_scn -DFZX_CD_STREAM=1 -DFZX_LOAD_VERIFIED=1 -DENG_ROSTER=$(ENG_ROSTER) -DENG_SCN_STALL_CONTROL=$(ENG_SCN_STALL_CONTROL) -I$(G)/roster -DFZX_ROAD_PREP_BAKED=1 -I$(GC)/road_prep -I$(GC)/engine_path_ranges
 endif

@@ -93,6 +93,9 @@ static uintptr_t cdn_low_end; /* the end of the sign's low RAM block, 0 when it 
 #ifndef ENG_FX
 #define ENG_FX 0
 #endif
+#ifndef ENG_FX_CDN_OVERLAP
+#define ENG_FX_CDN_OVERLAP 0   /* diagnostic: 1 reproduces the countdown art over FX.PAK (the colour check's control) */
+#endif
 #if ENG_FX
 #if !E1_FIELD || !E2_EARLY
 #error ENG_FX draws after the staged cars: it needs E1_FIELD with E2_EARLY
@@ -1741,12 +1744,15 @@ void fzx_race_load(void) {
         if (!closeup_floor) fail(53, "VEHICLE LOAD", fzx_ab_report[0] * 100u + fzx_texture_cd_status.status);
         if (offset > closeup_floor) fail(51, "SPRITE VRAM OVERLAP", offset);
         uint32_t art_floor = closeup_floor;   /* the lowest block placed so far: the next one stacks below it */
+        (void)art_floor;
 #if ENG_FX
         /* The race effects' art (FX.PAK) just below the 3D player. */
         const uint32_t fx_floor = fzx_fx_load(&partitions, closeup_floor, (void *)scratch, 0x0028D000u - 32u - scratch);
         if (!fx_floor) fail(55, "FX LOAD", fzx_fx_report[0] * 100u + fzx_texture_cd_status.status);
         if (offset > fx_floor) fail(51, "SPRITE VRAM OVERLAP", offset);
+#if !ENG_FX_CDN_OVERLAP   /* diagnostic, default 0: 1 puts the countdown's art over FX.PAK again (the defect the colour check's control shows) */
         art_floor = fx_floor;
+#endif
 #endif
         SCN_STAMP(5);
 #endif

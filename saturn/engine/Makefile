@@ -158,6 +158,7 @@ ENG_FX_PROF ?= 0
 # booster with that colour table; ENG_FX_SPARK_TEST=N spawns the player's wall spark every N ticks.
 ENG_FX_ENV ?= -1
 ENG_FX_SPARK_TEST ?= 0
+ENG_FX_CDN_OVERLAP ?= 0
 ENG_FX ?= $(if $(and $(filter-out 0,$(E1_FIELD)),$(filter 1,$(E2_PACK)),$(filter 1,$(E2_EARLY))),1,0)
 ifeq ($(filter 0 1,$(ENG_FX)),)
 $(error ENG_FX must be 0 or 1)
@@ -435,7 +436,7 @@ OUTDIR_E1FIELD := $(OUTDIR_E1FIELD)$(if $(filter 1,$(E2_EARLY)),e,)
 OUTDIR_E1FIELD := $(OUTDIR_E1FIELD)$(if $(filter 1,$(E2_FASTSPRITE)),f,)
 OUTDIR_E1FIELD := $(OUTDIR_E1FIELD)$(if $(filter 1,$(E2_ROSTER)),r,)
 OUTDIR_E1FIELD := $(OUTDIR_E1FIELD)$(if $(filter 1,$(E2_PROF)),P,)
-OUTDIR_E1FIELD := $(OUTDIR_E1FIELD)$(if $(filter 1,$(ENG_FX)),-fx$(if $(filter-out 0,$(ENG_FX_PROF)),p$(ENG_FX_PROF),)$(if $(filter-out -1,$(ENG_FX_ENV)),e$(ENG_FX_ENV),)$(if $(filter-out 0,$(ENG_FX_SPARK_TEST)),s$(ENG_FX_SPARK_TEST),),)
+OUTDIR_E1FIELD := $(OUTDIR_E1FIELD)$(if $(filter 1,$(ENG_FX)),-fx$(if $(filter-out 0,$(ENG_FX_PROF)),p$(ENG_FX_PROF),)$(if $(filter-out -1,$(ENG_FX_ENV)),e$(ENG_FX_ENV),)$(if $(filter-out 0,$(ENG_FX_SPARK_TEST)),s$(ENG_FX_SPARK_TEST),)$(if $(filter-out 0,$(ENG_FX_CDN_OVERLAP)),o,),)
 OUTDIR_E1SCN := -scn$(if $(filter 1,$(FZX_CUP_DIAG_CATALOG)),-gpdiag,)
 OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter-out 0,$(FZX_GUEST_MASK)),-gm$(FZX_GUEST_MASK),)
 OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter 1,$(ENG_ROSTER)),-ro,)
@@ -774,6 +775,9 @@ SH_CFLAGS += -DENG_FX_ENV=$(ENG_FX_ENV)
 endif
 ifneq ($(ENG_FX_SPARK_TEST),0)
 SH_CFLAGS += -DENG_FX_SPARK_TEST=$(ENG_FX_SPARK_TEST)
+endif
+ifneq ($(ENG_FX_CDN_OVERLAP),0)
+SH_CFLAGS += -DENG_FX_CDN_OVERLAP=$(ENG_FX_CDN_OVERLAP)
 endif
 endif
 endif

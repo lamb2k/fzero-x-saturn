@@ -432,9 +432,9 @@ class Gate:
         if key not in self.hosts_atk:
             hdir = self.ev / 'host'
             # The course's own driver, as the fzx-phys references have it (matrix host_driver / host_ahead / host_ticks): '-' is "none".
-            c = {x['slug']: x for x in self.m['courses']}.get(slug, {})
-            self.stage_cmd('hostatk', self.stage, wslpath(hdir), self.head['sha'][:12], slug, c.get('host_driver', '0.004,2.5'),
-                           str(c.get('host_ahead') or '-'), str(c.get('host_ticks') or '-'), str(first or '-'))
+            c = {x.get('row', x['slug']): x for x in self.m['courses']}.get(slug, {})   # slug may be a row name (a second driver on one course)
+            self.stage_cmd('hostatk', self.stage, wslpath(hdir), self.head['sha'][:12], c.get('slug', slug), c.get('host_driver', '0.004,2.5'),
+                           str(c.get('host_ahead') or '-'), str(c.get('host_ticks') or '-'), str(first or '-'), slug)
             self.hosts_atk[key] = host_ref(hdir / ('%s-atk%s.txt' % (slug, '' if not first else '-f%d' % first)))
         return self.hosts_atk[key]
 

@@ -169,7 +169,7 @@ hostatk)
   # approximation P1 having failed its outcome check; an image built with ENG_ATK_LAG=1 is --order lag [--first 1]):
   # body checkpoints, attack words, the final body hash, the player's finish. One fzx-atk per course (its rivals pack is compiled in),
   # built with tubes for every course as the scenes images' physics is (vehicle-dynamics-2 gives road courses the same bits).
-  out=${3:?}; key=${4:?}; slug=${5:?}; driver=${6:-0.004,2.5}; ahead=${7:--}; ticks=${8:--}; first=${9:--}
+  out=${3:?}; key=${4:?}; slug=${5:?}; driver=${6:-0.004,2.5}; ahead=${7:--}; ticks=${8:--}; first=${9:--}; row=${10:-$slug}   # a course row (a second driver on one course) names its own files; the binary is the course's
   cd "$S/w"; pin=$(cat saturn/engine/sh2zam.pin)
   hb=$S/host-$key; mkdir -p "$hb"
   g=$(python3 -c "import sys;sys.path.insert(0,'tools');import course_catalog as c;print(c.gen_root('$slug'))")
@@ -181,8 +181,8 @@ hostatk)
     cp tools/attacks_host/build/gcc-O2-gate-$key-$slug/fzx-atk "$hb/fzx-atk-$slug"
   fi
   mkdir -p "$out"
-  "$hb/fzx-atk-$slug" --phys "$g/physics/PHYS.PAK" --rivals "$g/rivals/RIVALS.PAK" --driver 1 --drive "$driver" $da $tk --order canonical $fr --gate 1 > "$out/$slug-atk$fs.txt" 2> "$out/$slug-atk$fs.err"
-  echo "HOSTATK $slug$fs $(grep -E '^(ticks|finish_ms)' "$out/$slug-atk$fs.txt" | paste -sd' ' -)"
+  "$hb/fzx-atk-$slug" --phys "$g/physics/PHYS.PAK" --rivals "$g/rivals/RIVALS.PAK" --driver 1 --drive "$driver" $da $tk --order canonical $fr --gate 1 > "$out/$row-atk$fs.txt" 2> "$out/$row-atk$fs.err"
+  echo "HOSTATK $row$fs $(grep -E '^(ticks|finish_ms)' "$out/$row-atk$fs.txt" | paste -sd' ' -)"
   ;;
 *) echo "unknown command $cmd" >&2; exit 2;;
 esac

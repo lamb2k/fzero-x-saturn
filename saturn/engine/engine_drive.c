@@ -272,6 +272,10 @@ static struct {
     uint32_t valid, req, n, cursor, from_ticks;
     uint16_t pad;
     sh2z_vd_body_t after[AHEAD_MAX];
+    /* The test driver's input of each predicted tick (E1_DRIVER): the live step reuses it while the prediction still holds (the
+     * input is a function of the state before the tick, which is the prediction's), so the driver runs once a tick, not twice. */
+    sh2z_vd_input_t in[AHEAD_MAX];
+    uint16_t btn[AHEAD_MAX];
 #if ENG_PICK_AHEAD
     /* ENG_PICK_AHEAD (claude/speed-6): the camera of the state the prediction ends in (computed with the lens and orbit named here),
      * the tick and outer bit the next frame will show; view = a camera was computed, kept = the steps took the whole prediction
@@ -284,7 +288,7 @@ static struct {
 /* [0] prepared, [1] ticks taken, [2] pad word differed, [3] tick count or start differed, [4] master FRT units spent preparing,
  * [5] the longest prepare (FRT units), [6] frames the loop did not prepare (VDP1 idle), [10] ticks stepped because the contact
  * gave the player something (the prediction dropped from there; [7] counts early picks with ENG_PICK_AHEAD), [8] master FRT units spent on the contact run ahead after the
- * picture (ENG_ATTACKS), [9] the longest. */
+ * picture (ENG_ATTACKS), [9] the longest, [11] ticks whose driver input came from the prediction (E1_DRIVER). */
 volatile uint32_t fzx_e1_ahead[12];
 static inline bool ahead_take(bool contact_zero) {
     if (!ahead.valid) return false;
@@ -541,6 +545,7 @@ void fzx_drive_ahead_prepare(uint32_t req) {
             in.released = fzx_phys_buttons_n64((uint16_t)((pv ^ button) & pv));
             in.stick_x = sx; in.stick_y = 0;
             pv = button;
+            ahead.in[k] = in; ahead.btn[k] = button;
             ahead_step(&b, &in);
             ahead.after[k] = b;
         }
@@ -726,6 +731,21 @@ void fzx_drive_step(uint32_t n) {
 #endif
     if (fzx_e1_driver) {
         for (uint32_t k = 0; k < n && ticks < RACE_END_TICK; ++k) {
+#if ENG_PHYS_AHEAD && ENG_ATTACKS
+            if (ahead.valid && ahead.cursor == k && k < ahead.n && ticks == ahead.from_ticks + k) {
+                /* The prediction still holds for this tick (every tick before it was taken, so the state is the one it stepped from): its
+                 * driver input is this tick's input (the driver reads only the state and the tick count). */
+                sh2z_vd_input_t in = ahead.in[k];
+                prev_n64 = ahead.btn[k];
+                ++fzx_e1_ahead[11];
+                step_once(&in);
+                if (ticks == RACE_END_TICK) {
+                    const uint64_t h = fnv64_body(&body);
+                    fzx_e1_report[5] = ticks; fzx_e1_report[6] = (uint32_t)(h >> 32); fzx_e1_report[7] = (uint32_t)h;
+                }
+                continue;
+            }
+#endif
             uint16_t button = ticks >= RACE_START_TICK ? N64_A : 0u;
             signed char sx = 0;
             if (body.intro == 0) {

@@ -116,6 +116,31 @@ def iso_root_files(iso):
     return names, [n for n in names if re.fullmatch(r'RGAD\d+\.PAK', n)], edge
 
 
+def iso_read(iso, name):
+    """The bytes of one root-directory file of an ISO 9660 image (None when it is not there)."""
+    with open(iso, 'rb') as f:
+        f.seek(16 * 2048)
+        pvd = f.read(2048)
+        if pvd[0] != 1 or pvd[1:6] != b'CD001':
+            raise ValueError('%s: no primary volume descriptor' % iso)
+        lba, size = struct.unpack('<I', pvd[158:162])[0], struct.unpack('<I', pvd[166:170])[0]
+        f.seek(lba * 2048)
+        d = f.read(size)
+        i = 0
+        while i < len(d):
+            n = d[i]
+            if n == 0:
+                i = (i // 2048 + 1) * 2048
+                continue
+            nl = d[i + 32]
+            if not d[i + 25] & 2 and d[i + 33:i + 33 + nl].decode('latin1').split(';')[0] == name:
+                at, length = struct.unpack('<I', d[i + 2:i + 6])[0], struct.unpack('<I', d[i + 10:i + 14])[0]
+                f.seek(at * 2048)
+                return f.read(length)
+            i += n
+    return None
+
+
 class Mem:
     """Work RAM from a harness dump pair (NAME.wram-high at 0x06000000, NAME.wram-low at 0x00200000)."""
 
@@ -596,6 +621,44 @@ class Gate:
         self.add('fx', name, r[0] == 1 and r[2] > 0,
                  'status %d, most effect commands in a frame %d, player boost frames %d, most booster commands %d' % (r[0], r[2], r[5], r[7]),
                  'an ENG_FX image must emit effect commands over the race window (fzx_fx_report)', sink=sink)
+        self.add('fx', name + ' boosters', r[0] == 1 and r[7] > 0,
+                 'most booster commands in a frame %d' % r[7],
+                 'the booster flames must be drawn (fzx_fx_report[7] > 0); the player alone is in view at the start', sink=sink)
+
+    def fxcolor_check(self, name, run_dir, mark, build_dir, sym, pixels=True, sink=None):
+        """The effects' colour (lane claude/fx-colour). FX.PAK (the booster and spark colour tables and cells) read straight from the
+        image's disc must be what VDP1 VRAM holds at the pack's address at the mark: the countdown sign's art once loaded over it, the
+        booster colour tables became its texels (flat grey), and every other check stayed green. With pixels, the player's boosters in
+        the bottom centre of the still (lap 1, idle) must show the source colour table's ramp (colour = ENV + (PRIM - ENV) x I with the
+        racer.c ENV (0, 255, 255), tools/fx_assets.py clut) rather than the flat grey of overwritten tables."""
+        mem = Mem(run_dir, mark, sym)
+        if not mem.has('fzx_fx_report'):
+            self.add('fxcolor', name, False, 'no effects report in the image', 'the image was built without ENG_FX', sink=sink)
+            return
+        r = mem.words('fzx_fx_report', 16)
+        pak = iso_read(Path(build_dir) / 'fzs-engine.iso', 'FX.PAK')
+        vram = (Path(run_dir) / (mark + '.vdp1-vram')).read_bytes()
+        art = r[12]
+        got = vram[art:art + len(pak or b'')]
+        bad = sum(1 for x, y in zip(got, pak or b'') if x != y) if pak and len(got) == len(pak) else -1
+        ok = r[0] == 1 and pak is not None and bad == 0
+        text = 'FX.PAK at VRAM 0x%x: %d of %d bytes differ from the disc file' % (art, bad, len(pak or b''))
+        if pixels:
+            import fx_assets
+            lim = self.lim['fx_colour']
+            x0, y0, x1, y1 = lim['box']
+            rgba = (Path(run_dir) / (mark + '.rgba')).read_bytes()
+            w = lim.get('width', 320)
+            ramp = [tuple(((v >> sh) & 31) << 3 for sh in (0, 5, 10)) for v in struct.unpack('>16H', fx_assets.clut((255, 255, 255), fx_assets.BOOST_ENV[0]))[1:]]
+            hit = flat = 0
+            for y in range(y0, y1):
+                for x in range(x0, x1):
+                    px = rgba[(y * w + x) * 4:(y * w + x) * 4 + 3]
+                    hit += any(max(abs(px[k] - c[k]) for k in range(3)) <= lim['tolerance'] for c in ramp)
+                    flat += all(abs(px[k] - 104) <= 8 for k in range(3))
+            ok = ok and hit >= lim['ramp_min']
+            text += '; %d pixels in the booster box match the idle colour ramp (at least %d), %d flat grey' % (hit, lim['ramp_min'], flat)
+        self.add('fxcolor', name, ok, text, 'FX.PAK in VRAM equals the disc file and the boosters draw the source colour ramp', sink=sink)
 
     def rootdir_check(self, name, mem, build_dir, sink=None):
         """The image's root file list (texture_cd kept[]) holds every file on the disc and fits its 384 slots. The list once lost
@@ -672,6 +735,11 @@ class Gate:
             good = good and fires == sorted(set(fires)) and len(fm) == run.get('expect_marks', len(fm))
             self.add('reset', name, good, '%d scenes reset to TITLE (%s); fires %s' % (len(fm), ' '.join(m[5:] for m in fm), fires),
                      error_text(run_dir), sink=sink)
+        elif kind == 'fxcolor':
+            if 'race1_t2000' in mk:
+                self.fxcolor_check(name, run_dir, 'race1_t2000', build_dir, sym, sink=sink)
+            else:
+                self.add('fxcolor', name, False, 'no race1_t2000 mark', error_text(run_dir), sink=sink)
         elif kind == 'cancel':
             cm = [m for m in mk if m.startswith('cancel')]
             good = ok and len(cm) == 3
@@ -699,6 +767,8 @@ class Gate:
                 self.cadence_checks(name, frame_rows(mem, self.lim['race_window_tick']), sink)
                 self.memory_checks(name, mem, mkv, sink)
                 self.fx_check(name, mem, sink)
+                if 'race_start' in mk:   # the pack is placed at LOAD: any course's VRAM at the start shows an overlap (the effects' colour)
+                    self.fxcolor_check(name + ' race_start', run_dir, 'race_start', build_dir, sym, pixels=False, sink=sink)
                 self.rootdir_check(name, mem, build_dir, sink)
                 load = result_kv(lines, 'race_start')[0].get('_fzx_scn_report10')
                 self.add('load', name, True, 'cold LOAD %s fields' % load, info=True, sink=sink)

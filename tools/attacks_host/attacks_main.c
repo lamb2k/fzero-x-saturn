@@ -5,8 +5,12 @@
  *   fzx-atk --phys PHYS.PAK --rivals RIVALS.PAK [--driver 1|2] [--drive KL,KH[,0,460[,TARGET]]] [--drive-ahead LOOK] [--ticks N] [--vis 0|1] [--ai 0|1]
  *           [--difficulty D] [--report OUT.json] [--trace OUT.tsv] [--mutate NAME]
  *           [--order canonical|saturn|lag] [--frame N] [--clear-check 1] [--gate 1] [--credit-test 1]
- *           [--seed S] [--lag N] [--lag-drop 1]
+ *           [--seed S] [--lag N] [--lag-drop 1] [--play FROM,KIND]
  *
+ * --play FROM,KIND is the image's scripted player (fzx_atk_play_from / fzx_atk_play_kind, fzx_atk_play_buttons in engine_attacks.c): the R01 driver steers
+ * and holds A, and from race tick FROM one attack every 120 ticks is added to its buttons (side attacks for KIND 1, spin attacks for KIND 2: the
+ * far lean held for the second tap of the near one).
+ * Canonical order only. With --gate 1 the output also names the player's attacks: "pl side A spin B hits H" (the attacks the player began by kind, the contacts they made).
  * --driver 1 is the R01 closed-loop driver (the image's E1_DRIVER=1), 2 the scripted hunter. --drive sets the gains of the R01 driver
  * (the image's E1_DRIVER_KL, _KH, _TARGET; the engine gate matrix's host_driver of the course), --drive-ahead the R03 look-ahead driver
  * (the image's E1_DRIVER=2: saturn/engine/drive_ahead.h with this look, 0.1) in its place.
@@ -104,6 +108,7 @@ static uint64_t fnv64_body(const sh2z_vd_body_t *b) {
 static double q30d(int32_t v) { return v / 1073741824.0; }
 /* The image's E1_DRIVER_KL, E1_DRIVER_KH and E1_DRIVER_TARGET (the R01 driver's gains; a course's image may set others, see
  * tools/engine_gate_matrix.json host_driver) and the R03 look-ahead (E1_DRIVER == 2 images: drive_ahead.h with this look; 0 = off). */
+static uint32_t play_from, play_kind;
 static float drv_kl = 0.004f, drv_kh = 2.5f, drv_target = 0.0f, drv_look = 0.0f;
 static signed char driver_stick(const sh2z_vd_body_t *b) {
     const float lateral = (float)(sh2z_vd_body_lateral(b) / 65536.0);
@@ -250,6 +255,10 @@ int main(int argc, char **argv) {
             int boost = 0, start = 460;
             if (sscanf(argv[i + 1], "%f,%f,%d,%d,%f", &drv_kl, &drv_kh, &boost, &start, &drv_target) < 2 || boost != 0 || start != 460)
                 die("--drive is kl,kh[,0,460[,target]]");
+        } else if (!strcmp(argv[i], "--play")) {
+            unsigned f, k;
+            if (sscanf(argv[i + 1], "%u,%u", &f, &k) != 2 || k < 1u || k > 2u) die("--play is FROM,KIND (1 side, 2 spin)");
+            play_from = f; play_kind = k; fzx_atk_play_from = f; fzx_atk_play_kind = k;
         } else if (!strcmp(argv[i], "--drive-ahead")) drv_look = (float)atof(argv[i + 1]);
         else if (!strcmp(argv[i], "--vis")) vis = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--ai")) ai = atoi(argv[i + 1]);
@@ -270,6 +279,7 @@ int main(int argc, char **argv) {
 #endif
         else die("unknown argument");
     }
+    if (play_kind && saturn) die("--play runs in the canonical order");
     if (first <= 0) first = frame;   /* default: whole frames from tick 0; --first 1 is the field image (its first frame steps one tick) */
     if (!phys || !rivals_path) die("usage: fzx-atk --phys PHYS.PAK --rivals RIVALS.PAK ...");
     size_t n;
@@ -302,6 +312,8 @@ int main(int argc, char **argv) {
     uint32_t live_ticks = 0, live_out = 0, out_ticks = 0, freed = 0;
     uint32_t deferred = 0, lagged = 0, aheads = 0, clear0 = 0, clear1 = 0, viol0 = 0, viol1 = 0;
     int32_t retire_tick = -1;
+    uint32_t pl_side = 0, pl_spin = 0, pl_hits_seen = 0;
+    int pl_prev = SH2Z_VD_ATTACK_NONE;
     int pred0 = 0, pred1 = 0;
     for (; t < (uint32_t)ticks_max; ++t) {
         uint16_t button = t >= RACE_START_TICK ? 0x8000u : 0u;
@@ -315,6 +327,7 @@ int main(int argc, char **argv) {
                 if (t >= RACE_START_TICK) button = hb;
                 sx = hs;
             }
+            else button |= fzx_atk_play_buttons(t);   /* the scripted player's lean taps (--play), as engine_drive.c adds them */
         }
         sh2z_vd_input_t in;
         in.held = fzx_phys_buttons_n64(button);
@@ -359,6 +372,8 @@ int main(int argc, char **argv) {
         sh2z_vd_step_contact(&body, &course.track, &course.vehicle, &fzx_phys_rules, &in, &contact);
 #endif
         if (retire_tick < 0 && (body.flags & SH2Z_VD_CRASHED)) retire_tick = (int32_t)t;
+        if (fzx_atk_report[12] != pl_hits_seen) { pl_hits_seen = fzx_atk_report[12]; fprintf(stderr, "plhit tick %u hits %u attack %d\n", t, pl_hits_seen, (int)body.attack); }
+        if (body.attack != pl_prev) { if (body.attack == SH2Z_VD_ATTACK_SIDE) ++pl_side; else if (body.attack == SH2Z_VD_ATTACK_SPIN) ++pl_spin; pl_prev = body.attack; }
         const uint64_t a2 = ns_now();
         if (saturn) {
             if (q_n >= 8u) q_run();
@@ -411,6 +426,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "HOST ns per tick: contact %.0f, player step %.0f, field tick (attacks move/after inside) %.0f\n", (double)t_contact / t, (double)t_step / t, (double)t_field / t);
     for (unsigned i = 0; i < FZX_ATK_CHECKPOINTS; ++i) if (fzx_atk_chk[i]) printf(gate ? "achk %u %08x\n" : "chk %u %08x\n", (i + 1u) * 256u, fzx_atk_chk[i]);
     if (gate) {
+        printf("pl side %u spin %u hits %u\n", pl_side, pl_spin, fzx_atk_report[12]);
         printf("ticks %u final %016llx hash 0\n", t, (unsigned long long)fnv64_body(&body));
         if (body.flags & SH2Z_VD_FINISHED) printf("finish_ms %d retire_tick -\n", body.race_time);
         else if (retire_tick >= 0) printf("finish_ms - retire_tick %d\n", retire_tick);

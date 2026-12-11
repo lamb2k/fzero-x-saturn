@@ -578,6 +578,9 @@ void fzx_drive_ahead_prepare(uint32_t req) {
                 sx = driver_stick_of(&b);
 #endif
                 if (E1_DRIVER_BOOST > 0 && t % E1_DRIVER_BOOST == 0u) button |= N64_B;
+#if ENG_ATTACKS
+                button |= fzx_atk_play_buttons(t);
+#endif
             }
             sh2z_vd_input_t in;
             in.held = fzx_phys_buttons_n64(button);
@@ -667,6 +670,9 @@ void fzx_drive_ahead_prepare(uint32_t req) {
                 sx = driver_stick_of(&b);
 #endif
                 if (E1_DRIVER_BOOST > 0 && t % E1_DRIVER_BOOST == 0u) button |= N64_B;
+#if ENG_ATTACKS
+                button |= fzx_atk_play_buttons(t);
+#endif
             }
             sh2z_vd_input_t in;
             in.held = fzx_phys_buttons_n64(button);
@@ -741,6 +747,9 @@ void fzx_drive_step(uint32_t n) {
                 sx = driver_stick();
 #endif
                 if (E1_DRIVER_BOOST > 0 && ticks % E1_DRIVER_BOOST == 0u) button |= N64_B;
+#if ENG_ATTACKS
+                button |= fzx_atk_play_buttons(ticks);
+#endif
             }
             sh2z_vd_input_t in;
             in.held = fzx_phys_buttons_n64(button);
@@ -795,6 +804,9 @@ void fzx_drive_step(uint32_t n) {
                 sx = driver_stick();
 #endif
                 if (E1_DRIVER_BOOST > 0 && ticks % E1_DRIVER_BOOST == 0u) button |= N64_B;
+#if ENG_ATTACKS
+                button |= fzx_atk_play_buttons(ticks);
+#endif
             }
 #if ENG_ATTACKS
             /* DRV_MODE 2: the scripted hunter (engine_attacks.c), the 5-KO scenario. */

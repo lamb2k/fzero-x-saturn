@@ -534,6 +534,42 @@
    "slug": "big-hand",
    "index": 23,
    "tubes": false
+  },
+  {
+   "slug": "mute-city-1",
+   "row": "mute-city-1-aside",
+   "index": 0,
+   "tubes": false,
+   "only_run": "atkplay-*",
+   "play": [500, 1],
+   "host_args": "--play 500,1"
+  },
+  {
+   "slug": "mute-city-1",
+   "row": "mute-city-1-aspin",
+   "index": 0,
+   "tubes": false,
+   "only_run": "atkplay-*",
+   "play": [500, 2],
+   "host_args": "--play 500,2"
+  },
+  {
+   "slug": "sand-ocean-1",
+   "row": "sand-ocean-1-aside",
+   "index": 2,
+   "tubes": true,
+   "only_run": "atkplay-*",
+   "play": [500, 1],
+   "host_args": "--play 500,1"
+  },
+  {
+   "slug": "sand-ocean-1",
+   "row": "sand-ocean-1-aspin",
+   "index": 2,
+   "tubes": true,
+   "only_run": "atkplay-*",
+   "play": [500, 2],
+   "host_args": "--play 500,2"
   }
  ],
  "runs": [
@@ -721,6 +757,21 @@
    "image": "scenes-drv-snd0",
    "kind": "cancel",
    "script": "cancel.txt",
+   "modes": [
+    "full"
+   ]
+  },
+  {
+   "name": "atkplay-*",
+   "image": "scenes-drv",
+   "kind": "course",
+   "script": "course_play.txt",
+   "courses": [
+    "mute-city-1-aside",
+    "mute-city-1-aspin",
+    "sand-ocean-1-aside",
+    "sand-ocean-1-aspin"
+   ],
    "modes": [
     "full"
    ]
@@ -1307,6 +1358,39 @@
    "course": "silence-1",
    "host_course": "mute-city-1",
    "script": "course.txt"
+  },
+  {
+   "name": "ctl-play-kind",
+   "check": "host",
+   "how": "the player's side-attack race judged against HOST's spin-attack reference (a wrong kind: the rivals' contact differs from the first attack)",
+   "image": "scenes-drv",
+   "kind": "course",
+   "course": "mute-city-1-aside",
+   "host_course": "mute-city-1-aspin",
+   "script": "course_play.txt",
+   "play": [500, 1]
+  },
+  {
+   "name": "ctl-play-off",
+   "check": "host",
+   "how": "the scripted player left off in the image (kind 0) but judged against HOST's side-attack reference",
+   "image": "scenes-drv",
+   "kind": "course",
+   "course": "mute-city-1-aside",
+   "host_course": "mute-city-1-aside",
+   "script": "course_play.txt",
+   "play": [500, 0]
+  },
+  {
+   "name": "ctl-play-late",
+   "check": "host",
+   "how": "the scripted player taking over 60 ticks late in the image, judged against HOST's reference",
+   "image": "scenes-drv",
+   "kind": "course",
+   "course": "mute-city-1-aspin",
+   "host_course": "mute-city-1-aspin",
+   "script": "course_play.txt",
+   "play": [560, 2]
   },
   {
    "name": "ctl-wait",

@@ -9,6 +9,8 @@
 #   stage.sh build STAGE OUT LABEL VARS...   build saturn/engine with VARS; copy BIN/ISO/CUE/SYM/MAP to OUT/LABEL
 #   stage.sh legacy STAGE OUT LABEL KIND     KIND recipe (4b4cacb2) or off (bb5f0fc5): build and copy the BIN
 #   stage.sh hostatk STAGE OUT KEY SLUG [DRIVER [AHEAD [TICKS [FIRST]]]]   the HOST reference of an image with ENG_ATTACKS (fzx-atk with the course's driver, as `host`), built once per KEY and course
+#   stage.sh catb STAGE RELPATH              base64 of one Practice row file PRnn.BIN (the rows the image reads from the disc)
+#   stage.sh cat STAGE RELPATH               print the stage's generated/courses/select/course_practice.c (the gate's Practice fixture)
 #   stage.sh host STAGE OUT KEY SLUG [DRIVER [AHEAD [TICKS]]] HOST checkpoints (fzx-phys --checkpoints 256, tubes build, built once
 #                                            per KEY = tree id) for SLUG's R01 race
 # OUT is a /mnt/c path. Generated assets are ROM-derived: they stay in the stage and never leave this machine.
@@ -183,6 +185,14 @@ hostatk)
   mkdir -p "$out"
   "$hb/fzx-atk-$slug" --phys "$g/physics/PHYS.PAK" --rivals "$g/rivals/RIVALS.PAK" --driver 1 --drive "$driver" $da $tk --order canonical $fr --gate 1 > "$out/$row-atk$fs.txt" 2> "$out/$row-atk$fs.err"
   echo "HOSTATK $row$fs $(grep -E '^(ticks|finish_ms)' "$out/$row-atk$fs.txt" | paste -sd' ' -)"
+  ;;
+cat)   # cat STAGE RELPATH: one generated file of the stage's work tree (the Practice bundle the gate's fixture reads), nothing else
+  f=${3:?}
+  case "$f" in generated/courses/select/course_practice.c) cat "$S/w/$f";; *) echo "cat: path not allowed" >&2; exit 9;; esac
+  ;;
+catb)   # catb STAGE RELPATH: one Practice row file (generated/courses/select/PRnn.BIN), base64 on one line
+  f=${3:?}
+  case "$f" in generated/courses/select/PR[0-9][0-9].BIN) base64 -w0 "$S/w/$f";; *) echo "catb: path not allowed" >&2; exit 9;; esac
   ;;
 *) echo "unknown command $cmd" >&2; exit 2;;
 esac

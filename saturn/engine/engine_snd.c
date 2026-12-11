@@ -22,6 +22,9 @@
 #ifndef ENG_SND_MUSIC
 #define ENG_SND_MUSIC 0
 #endif
+#ifndef ENG_SND_RACE_TEST
+#define ENG_SND_RACE_TEST 0     /* capture-only controls of the race-start audio check (docs/RACE_AUDIO.md) */
+#endif
 #ifndef ENG_SND_MIX
 #define ENG_SND_MIX 5u          /* effects' direct send, 0..7 (6 dB steps) */
 #endif
@@ -48,6 +51,10 @@ volatile uint32_t engine_snd_report[16];
  * [3] VBlank-In sum, [4] cars max, [5] cars sum, [6] tick-hook sum, [7] frames built,
  * [8] register writes skipped as unchanged, [9] register writes made. */
 volatile uint32_t engine_snd_prof[10];
+/* The race start (docs/RACE_AUDIO.md), read by captures: [0] cues posted, [1] the intro timer at the last cue, [2] the physics tick of the
+ * last cue, [3] fanfare commands, [4] course-music commands, [5] the intro timer when the course music was asked for, [6] the physics tick
+ * of that, [7] GO loop gates that ended. */
+volatile uint32_t engine_snd_start_report[8];
 static void prof_add(unsigned i, uint16_t t0) {
     const uint32_t d = (uint16_t)(cpu_frt_count_get() - t0);
     engine_snd_prof[i + 1u] += d;
@@ -62,10 +69,15 @@ static sh2z_snd_clip_t ev_clip[SND_RACE_EVENT_COUNT][SND_RACE_EVENT_PARTS];
 static uint8_t ev_level[SND_RACE_EVENT_COUNT][SND_RACE_EVENT_PARTS];
 static int8_t player_slot[SND_RACE_EVENT_PARTS], rival_slot[2][SND_RACE_EVENT_PARTS];
 static uint32_t ticks;
+/* NA_SE_11, the GO cue: a looping clip of the original's note, kept for GO_GATE_FIELDS fields (160 sequence ticks at 120 BPM:
+ * 160 * 60 / 96 = 100 fields); its slots are keyed off by the VBlank-In count. */
+#define GO_GATE_FIELDS 100u
+static uint32_t go_left;
+static int8_t go_slot[SND_RACE_EVENT_PARTS];
 #if E1_FIELD
 static uint32_t last_cars_tick;
 #endif
-static int32_t prev_boost, prev_laps = -1;
+static int32_t prev_boost, prev_laps = -1, prev_intro = -1;
 static uint32_t prev_recoil;
 static int32_t player_speed;
 static struct { uint8_t level; int8_t pan; uint32_t ratio; } rival[2];
@@ -116,6 +128,7 @@ static uint16_t clip_frames(uint32_t samples, int8_t oct, uint16_t fns) {
 }
 
 static uint32_t music_fad, music_sectors, music_loop;
+static uint32_t demo_fad, demo_sectors;   /* BGM_DEMO, the race-intro fanfare: a one-shot track, no loop */
 static uint32_t read_toc(uint32_t *toc);
 
 bool engine_snd_load(void *scratch, uint32_t scratch_bytes) {
@@ -148,19 +161,25 @@ void engine_snd_toc(void) {
     /* The TOC early in the race load, while the disc is in use anyway: the race start only
      * sends commands. */
     music_fad = 0u;
+    demo_fad = 0u;
     uint32_t toc[102];
     if (!read_toc(toc)) { engine_snd_report[0] = 3u; return; }
     for (unsigned i = 0; i < FZX_CDDA_TRACK_COUNT; ++i) {
         const fzx_cdda_track_t *t = &fzx_cdda_tracks[i];
+        if (t->music_id == ENG_SND_BGM_DEMO && !demo_fad) {
+            demo_fad = sh2z_cdda_track_fad(toc, t->track);
+            demo_sectors = t->sectors;
+            continue;
+        }
 #if ENG_COURSE_SELECT
         if (t->music_id != fzx_course_selected()->music) continue; /* the selected course's row */
 #else
         if (t->music_id != ENG_SND_MUSIC) continue;
 #endif
+        if (music_fad) continue;
         music_fad = sh2z_cdda_track_fad(toc, t->track);
         music_sectors = t->sectors;
         music_loop = t->loop_sector;
-        break;
     }
     if (!music_fad) engine_snd_report[0] = 4u;
 }
@@ -184,7 +203,15 @@ static void deliver(const sh2z_snd_event_t *e, void *ctx) {
         break;
     case SND_RACE_EV_BOOST:
     case SND_RACE_EV_WALL:
+    case SND_RACE_EV_COUNT_3:
+    case SND_RACE_EV_COUNT_2:
+    case SND_RACE_EV_COUNT_1:
         play_event(e->id, SLOTS_ONE_SHOT, 2u, NULL);
+        break;
+    case SND_RACE_EV_COUNT_GO:
+        for (unsigned p = 0; p < SND_RACE_EVENT_PARTS; ++p) go_slot[p] = -1;
+        play_event(e->id, SLOTS_ONE_SHOT, 2u, go_slot);
+        go_left = GO_GATE_FIELDS;
         break;
     default:
         play_event(e->id, SLOTS_ONE_SHOT, 1u, NULL);
@@ -217,15 +244,23 @@ static uint32_t read_toc(uint32_t *toc) {
  * without sound. */
 static uint32_t start_pending;   /* 1 at the race start, then the frames built since */
 #define START_CD_FRAME 8u
+/* The race start as the original has it (racer.c, the intro timer counts down from 460): the fanfare (BGM_DEMO) at 460, the course music
+ * at timer 1 (the GO sign's last tick). The fanfare waits START_CD_FRAME frames like the engines (the first frames carry no sound work);
+ * the course music is asked for by the first build after the timer reaches 1. */
+static uint32_t music_go;        /* the timer reached 1: ask for the course music at the next build */
+static uint32_t course_started;  /* the course music command went out (or the fanfare was not on the disc and it started at the frame) */
 
 void engine_snd_start(uint32_t epoch) {
     epoch_now = epoch;
     sh2z_snd_queue_open(&queue, epoch);
     start_pending = 1u;
+    music_go = 0u;
+    course_started = 0u;
+    go_left = 0u;
+    prev_intro = -1;
 }
 
-static void start_cd(void) {
-    if (!music_fad) return;
+static void cd_play_range(uint32_t fad, uint32_t sectors, uint32_t loop_sector) {
     /* CD-DA moves the pickup and drops the device connection: the data reader must not continue
      * a stream it opened before (its next sector would be the wrong one). */
 #if defined(FZX_CD_STREAM) && FZX_CD_STREAM
@@ -237,9 +272,24 @@ static void start_cd(void) {
         CD_REGS[4] = (uint16_t)~0x0001u;
         CD_REGS[12] = 0x3000u; CD_REGS[14] = 0u; CD_REGS[16] = 0xFF00u; CD_REGS[18] = 0u;
     }
-    if (music_loop == FZX_CDDA_NO_LOOP) sh2z_cdda_play(&cd, music_fad, music_sectors, 0u, 0u);
-    else sh2z_cdda_play(&cd, music_fad, music_sectors, music_fad + music_loop, music_sectors - music_loop);
+    if (loop_sector == FZX_CDDA_NO_LOOP) sh2z_cdda_play(&cd, fad, sectors, 0u, 0u);
+    else sh2z_cdda_play(&cd, fad, sectors, fad + loop_sector, sectors - loop_sector);
+}
+
+static void start_course_music(void) {
+    course_started = 1u;
+    if (!music_fad) return;
+    cd_play_range(music_fad, music_sectors, music_loop);
     engine_snd_report[0] = 1u;
+    ++engine_snd_start_report[4];
+}
+
+/* The race's first CD command: the fanfare; a disc without its track starts the course music here instead. */
+static void start_cd(void) {
+    if (!demo_fad) { start_course_music(); return; }
+    cd_play_range(demo_fad, demo_sectors, FZX_CDDA_NO_LOOP);
+    engine_snd_report[0] = 1u;
+    ++engine_snd_start_report[3];
 }
 
 static void start_engines(void) {
@@ -267,6 +317,35 @@ void engine_snd_tick(const sh2z_vd_body_t *body, const sh2z_vd_vehicle_t *vehicl
         if (lap == laps) { post(SND_RACE_EV_LAP_FINAL); ++engine_snd_report[15]; }
     }
     prev_laps = body->laps_done;
+    /* The countdown (racer.c, Racer_Draw): the cue of each number on its timer value, the course music at timer 1. A timer that
+     * holds its value does not repeat a cue. */
+    if (body->intro != prev_intro) {
+        prev_intro = body->intro;
+        uint16_t cue = 0xFFFFu;
+#if ENG_SND_RACE_TEST == 3   /* control: every cue fires 20 timer values late */
+        switch (prev_intro + 20) {
+#else
+        switch (prev_intro) {
+#endif
+        case 220: cue = SND_RACE_EV_COUNT_3; break;
+        case 160: cue = SND_RACE_EV_COUNT_2; break;
+        case 100: cue = SND_RACE_EV_COUNT_1; break;
+        case 40: cue = SND_RACE_EV_COUNT_GO; break;
+        default: break;
+        }
+        if (prev_intro == 1) {
+#if ENG_SND_RACE_TEST != 2   /* 2: control, the course music is never asked for */
+            music_go = 1u;
+#endif
+            engine_snd_start_report[5] = 1u; engine_snd_start_report[6] = ticks;
+        }
+        if (cue != 0xFFFFu) {
+#if ENG_SND_RACE_TEST != 1   /* 1: control, no cue is posted */
+            post(cue);
+#endif
+            ++engine_snd_start_report[0]; engine_snd_start_report[1] = (uint32_t)prev_intro; engine_snd_start_report[2] = ticks;
+        }
+    }
     /* The low-energy beep: under 30 %, faster under 20 % and 10 % (racer.c), not while spinning. */
     if (vehicle->max_energy > 0 && body->spin_timer == 0 && !(body->flags & (SH2Z_VD_CRASHED | SH2Z_VD_FINISHED))) {
         const int32_t e10 = (body->energy >> 4) * 10;           /* 32-bit: energies are Q16, well under 2^27 */
@@ -390,6 +469,10 @@ void engine_snd_build(void) {
         st->start_engines = 1u;
         start_cd();
     }
+    if (music_go) {
+        music_go = 0u;
+        if (!course_started) start_course_music();
+    }
     sh2z_snd_queue_drain(&queue, collect, st);
     pitch_into(SND_RACE_EV_ENGINE_PLAYER, engine_ratio(player_speed), st->player_oct, st->player_fns, st->pitch_ok[0]);
     for (unsigned r = 0; r < 2u; ++r) {
@@ -450,19 +533,32 @@ static void apply(const stage_t *st) {
     engine_snd_report[4] = snd.plays; engine_snd_report[5] = snd.refused; engine_snd_report[6] = snd.stolen;
 }
 
+/* One field of the voices: the GO loop's gate (a slot another play took meanwhile is left alone), then the one-shots' ageing. */
+static void snd_field(void) {
+    if (go_left && !--go_left) {
+        for (unsigned p = 0; p < SND_RACE_EVENT_PARTS; ++p) {
+            const int32_t s = go_slot[p];
+            if (s >= 0 && snd.voice[s].clip == &ev_clip[SND_RACE_EV_COUNT_GO][p]) sh2z_snd_stop(&snd, (uint32_t)s);
+            go_slot[p] = -1;
+        }
+        ++engine_snd_start_report[7];
+    }
+    sh2z_snd_frame(&snd);
+}
+
 void engine_snd_vblank(bool presented) {
     if (presented && sealed < 2u && (voices_live || stage[sealed].start_engines)) {
         const uint16_t t0 = cpu_frt_count_get();
         apply(&stage[sealed]);
         sealed = 0xFFu;
-        sh2z_snd_frame(&snd);
+        snd_field();
         prof_add(2u, t0);
         return;
     }
     if (presented) sealed = 0xFFu;
     if (!voices_live) return;   /* nothing playing: the VBlank-In stays as it is without sound */
     const uint16_t t0 = cpu_frt_count_get();
-    sh2z_snd_frame(&snd);   /* one-shot lengths count fields */
+    snd_field();   /* one-shot lengths count fields */
     prof_add(2u, t0);
 }
 
@@ -471,7 +567,7 @@ void engine_snd_frame(void) {
     engine_snd_seal();
     apply(&stage[sealed]);
     sealed = 0xFFu;
-    sh2z_snd_frame(&snd);
+    snd_field();
 }
 
 #if ENG_SND_MENU
@@ -526,6 +622,8 @@ void engine_snd_leave(uint32_t frames) {
     stage[0].count = stage[1].count = 0u;
     stage[0].start_engines = stage[1].start_engines = 0u;
     start_pending = 0u;
+    music_go = 0u;
+    go_left = 0u;
     voices_live = 0u;
     sh2z_snd_queue_close(&queue);
     sh2z_cdda_fade(&cd, frames);
@@ -541,7 +639,7 @@ void engine_snd_leave(uint32_t frames) {
 #else
     for (uint32_t s = 0; s < SH2Z_SND_SLOTS; ++s) if (s != 16u && s != 17u) sh2z_snd_stop(&snd, s);
 #endif
-    for (unsigned p = 0; p < SND_RACE_EVENT_PARTS; ++p) { player_slot[p] = -1; rival_slot[0][p] = -1; rival_slot[1][p] = -1; }
+    for (unsigned p = 0; p < SND_RACE_EVENT_PARTS; ++p) { player_slot[p] = -1; rival_slot[0][p] = -1; rival_slot[1][p] = -1; go_slot[p] = -1; }
     cpu_intc_mask_set(mask);
 }
 

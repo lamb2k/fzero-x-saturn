@@ -38,9 +38,12 @@ STREAMS = 2
 # player SEs on channel 10 with the SE id (Audio_PlayerSEStart), system and voice SEs on channel 1
 # (Audio_SystemSEStart), the player's engine on channel 2 (Audio_PlayerEngineStart, NA_LEVEL_SE_2)
 # and the nearest rival's engine on channel 14 (Audio_UpdateEnemyEngine, NA_LEVEL_SE_1).
+# The countdown cues are system SEs on channel 1 too (racer.c, Racer_Draw: NA_SE_47 at intro timer 220, NA_SE_9 at 160,
+# NA_SE_10 at 100, NA_SE_11 at 40); they come last so the earlier event numbers stay as they were.
 EVENTS = (("boost", 10, 7), ("wall", 10, 3), ("energy_slow", 10, 19), ("energy_medium", 10, 20),
           ("energy_fast", 10, 21), ("lap_two", 1, 17), ("lap_final", 1, 18),
-          ("engine_player", 2, 2), ("engine_rival", 14, 1))
+          ("engine_player", 2, 2), ("engine_rival", 14, 1),
+          ("count_3", 1, 47), ("count_2", 1, 9), ("count_1", 1, 10), ("count_go", 1, 11))
 EVENT_PARTS = 3
 RACER_CHANNELS = (2, 3, 4, 5, 6, 7, 8, 9, 14)
 ONE_SHOT_CHANNELS = (1, 10, 11, 12, 13, 15)

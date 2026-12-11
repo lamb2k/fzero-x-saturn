@@ -94,6 +94,13 @@ FZX_CUP_DIAG_CATALOG ?= 0
 # Engine gate control (tools/engine_gate.py ctl-menus): 1 links a probe that holds one menu frame for 3 fields
 # when fzx_scn_stall_ctl is written. Diagnostic only; 0 (default) compiles nothing.
 ENG_SCN_STALL_CONTROL ?= 0
+# ENG_GATE_COURSE (engine gate and test builds only; claude/attacks-6): 1 links a probe word (fzx_scn_gp_course, 0x100 | course) that sets the
+# course LOAD takes in a Grand Prix, so any course runs as a GP race with rivals (the cup decides the course otherwise). Needs ENG_SCENES=1
+# and ENG_ATTACKS=1 (the attacks gate is its only user); 0 (default) compiles nothing, and ENG_ATTACKS=0 forces it off.
+ENG_GATE_COURSE ?= 0
+ifeq ($(filter 0 1,$(ENG_GATE_COURSE)),)
+$(error ENG_GATE_COURSE must be 0 or 1)
+endif
 # ENG_MODES (scenes image; claude/modes, plan P3 item 3): the race modes (engine_modes.c): Time Attack alone, Practice and
 # Death Race without a lap-count finish, Death Race's rivals at half energy, Grand Prix and Practice keeping no times, and
 # the SELECT placeholder's mode walk (C) and the harness probe 0x400. On by default in every scenes image (the owner's mode
@@ -606,6 +613,7 @@ SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_RIVAL_CLASS)),-cls,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_MODES)),-modes,)$(if $(filter 1,$(ENG_GHOST)),-ghost,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_CADENCE_STALL_CONTROL)),-cadstall,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_SCN_STALL_CONTROL)),-stallctl,)
+SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(and $(filter 1,$(ENG_GATE_COURSE)),$(filter 1,$(ENG_ATTACKS)),$(filter 1,$(ENG_SCENES))),-gatecourse,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(ENG_SMPC_OVERLAP_CONTROL)),-smpcctl$(ENG_SMPC_OVERLAP_CONTROL),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_LOW_HOT_CONTROL)),-hotctl,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(FZX_CD_TRACE)),-cdtrace$(FZX_CD_TRACE),)
@@ -837,6 +845,9 @@ $(error Missing or stale attack tables; run tools/attacks_tables.py DECOMP gener
 endif
 SH_CFLAGS += -DENG_ATTACKS=1 -I$(G)/attacks
 SH_CFLAGS += -DFZX_ROAD_STREAM_PIECE_CULL=1   # the road's fan pieces wholly outside the picture are not emitted (src/fzx_road_stream_draw.c)
+ifeq ($(ENG_GATE_COURSE),1)
+SH_CFLAGS += -DENG_GATE_COURSE=1   # gate and test builds only: the GP course probe word (engine_scenes.c)
+endif
 endif
 ifeq ($(ENG_FX),1)
 ifeq ($(wildcard $(SH2ZAM_ROOT)/saturn/include/sh2zam/effect_pool_experimental.h),)

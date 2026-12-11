@@ -90,7 +90,8 @@
    "vars": [
     "FZX_E1_DRIVE=1",
     "ENG_SCENES=1",
-    "E1_DRIVER=1"
+    "E1_DRIVER=1",
+    "ENG_GATE_COURSE=1"
    ],
    "kind": "scenes",
    "note": "scenes, driver; sound on",
@@ -100,7 +101,8 @@
    "vars": [
     "FZX_E1_DRIVE=1",
     "ENG_SCENES=1",
-    "E1_DRIVER=2"
+    "E1_DRIVER=2",
+    "ENG_GATE_COURSE=1"
    ],
    "kind": "scenes",
    "note": "scenes, R03 look-ahead driver (White Land 1 retires under R01); sound on",
@@ -111,7 +113,8 @@
     "FZX_E1_DRIVE=1",
     "ENG_SCENES=1",
     "E1_DRIVER=1",
-    "E1_DRIVER_TARGET=-120.0"
+    "E1_DRIVER_TARGET=-120.0",
+    "ENG_GATE_COURSE=1"
    ],
    "kind": "scenes",
    "note": "scenes, R01-t driver, lateral target -120 (Fire Field: target 90 is knocked off the course by the rivals' start contact at tick 1440 with the attacks on; -120 finishes in both frame orders); sound on",
@@ -124,7 +127,8 @@
     "E1_DRIVER=1",
     "E1_DRIVER_KL=0.0044",
     "E1_DRIVER_KH=2.75",
-    "E1_DRIVER_TARGET=100.0"
+    "E1_DRIVER_TARGET=100.0",
+    "ENG_GATE_COURSE=1"
    ],
    "kind": "scenes",
    "note": "scenes, Fire Field human-line driver kl 0.0044 kh 2.75 target 100 (ff-gap lane: a line with five 99-pass closest-point searches in a row at the jump); sound on",
@@ -137,7 +141,8 @@
     "E1_DRIVER=1",
     "E1_DRIVER_KL=0.008",
     "E1_DRIVER_KH=3.5",
-    "E1_DRIVER_TARGET=-30.0"
+    "E1_DRIVER_TARGET=-30.0",
+    "ENG_GATE_COURSE=1"
    ],
    "kind": "scenes",
    "note": "scenes, R01-t driver kl 0.008 kh 3.5 target -30 (Red Canyon 2); sound on",
@@ -149,7 +154,8 @@
     "ENG_SCENES=1",
     "E1_DRIVER=1",
     "E1_DRIVER_KH=3.5",
-    "E1_DRIVER_TARGET=30.0"
+    "E1_DRIVER_TARGET=30.0",
+    "ENG_GATE_COURSE=1"
    ],
    "kind": "scenes",
    "note": "scenes, R01-t driver kh 3.5 target 30 (Space Plant); sound on",
@@ -161,7 +167,8 @@
     "ENG_SCENES=1",
     "E1_DRIVER=1",
     "E1_DRIVER_KH=3.5",
-    "E1_DRIVER_TARGET=-90.0"
+    "E1_DRIVER_TARGET=-90.0",
+    "ENG_GATE_COURSE=1"
    ],
    "kind": "scenes",
    "note": "scenes, R01-t driver kh 3.5 target -90 (Port Town 2); sound on",
@@ -172,7 +179,8 @@
     "FZX_E1_DRIVE=1",
     "ENG_SCENES=1",
     "E1_DRIVER=1",
-    "E1_RACE_TICKS=12000"
+    "E1_RACE_TICKS=12000",
+    "ENG_GATE_COURSE=1"
    ],
    "kind": "scenes",
    "note": "scenes, driver, race run to 12,000 ticks after the start (Rainbow Road finishes at 10,520); sound on",
@@ -183,7 +191,8 @@
     "FZX_E1_DRIVE=1",
     "ENG_SCENES=1",
     "E1_DRIVER=1",
-    "ENG_SND=0"
+    "ENG_SND=0",
+    "ENG_GATE_COURSE=1"
    ],
    "kind": "scenes",
    "note": "scenes, driver; sound off",

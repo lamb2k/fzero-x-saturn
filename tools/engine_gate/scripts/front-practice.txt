@@ -1,0 +1,45 @@
+# The original front end: Practice from the mode board (docs/MODES.md, tools/front_modes_score.py). Title, mode board (Time Attack
+# under the cursor; RIGHT three times: Death Race, VS Battle, Practice), the cup board (RIGHT once: the second cup; A: its courses),
+# two courses on (RIGHT twice: course 8), the machine grid, the machine's settings, the race.
+until 1 1 3000
+wait 4
+mark title
+wait 220
+pad 0800 2
+until 7 1 1200
+wait 20
+mark board
+pad 8000 2
+wait 8
+pad 8000 2
+wait 8
+pad 8000 2
+wait 8
+mark board_practice
+pad 0400 2
+until 10 1 1600
+wait 20
+mark cups
+pad 8000 2
+wait 8
+pad 0400 2
+wait 20
+mark rounds
+pad 8000 2
+wait 8
+pad 8000 2
+wait 8
+mark rounds2
+pad 0400 2
+until 11 1 1600
+wait 20
+mark grid
+pad 0400 2
+until 2 1 1600
+wait 4
+mark settings
+pad 0400 2
+until 4 1 4000
+mark race_start
+wait 300
+mark race_300

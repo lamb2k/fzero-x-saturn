@@ -221,6 +221,21 @@ original code's reference (`--death-ref`, `fzx-gp-ref --mode death`, seed 1; too
 tools/modes_dr_check.py (sorted ticks within 40, 24 of 29 by id within 60). Controls `ctl-dr-ticks`, `-short`, `-commits`, `-reason`, `-poke`,
 `-noref`. Ticks are counted from the race start on both sides (the reference's sim ran 420 ticks of countdown first: its `ticks` 1255 = 420 + 834).
 
+## Front end and audio scorers (integration lane 5, 2026-12-10)
+
+These scorers run beside the gate matrix, on the same head, one Ymir at a time through the slot rule; each has failing controls.
+- **Front-end routes** (`tools/front_modes_score.py`, scripts `front-practice.txt`, `front-death.txt`, `front-vs.txt`): Practice and Death Race entered from the
+  original mode board reach the race with the right session, field and course row (the Death Race row is 24, its place in the select table, its course id 54);
+  the VS Battle sign must refuse. Controls: each route judged as another, the same scripts on an `ENG_MODES=0` image (the confirm path must refuse).
+- **Menu audio** (`tools/menu_audio_score.py`; scripts `menu-audio*.txt`; builds `menu-scenes`, `nomenu` (ENG_SND_MENU=0), `menu-test` ... `menu-test4`
+  (ENG_SND_MENU_TEST 1 to 4); discs from `tools/disc_cdda.py --ids all`).
+- **Race audio** (`tools/race_audio_score.py`; script `race-start.txt`; controls `ENG_SND_RACE_TEST` 1 to 3): the base arm is the head with the race-audio change
+  reversed. It must also keep the A.BIN sector count of the new image (the base was padded 1,152 B): a data track one sector shorter moves every file on the disc,
+  the CD loads finish a field later and the row-by-row timing check fails on that, not on the sound.
+- A fresh title takes Start from its 80th tick; scripts that press Start earlier get the idle demo instead (`menu-audio-fail.txt` waits 60 fields first).
+- The original front end puts 386 files in the root directory with 24 decal packs, Death Race and the practice rows: the root list holds 416 entries
+  (`FZX_TEXTURE_CD_ROOT_ENTRIES`, `ROOT_ENTRIES` in road_native.c, `root_entries` in the matrix). At 384 the list lost TITLE.PAK (TITLE PACK fault 62).
+
 ## Baseline
 
 The baseline for `origin/engine` `78e6a92` is in `docs/ENGINE_GATE_BASELINE.md` and

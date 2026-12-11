@@ -153,3 +153,60 @@ Evidence lives under `$FZX_EVIDENCE/host/machine-menu`,
 `$FZX_EVIDENCE/host/machine-menu-native-wrapper` and
 `$FZX_EVIDENCE/emu/machine-menu`. Generated assets, source closures, captures
 and discs are not published.
+
+## Engine scenes machine grid
+
+On the original front-end branch, confirming an available cup/course opens the
+six-column, five-row stock grid. The D-pad wraps on each axis. A, C or Start
+opens the selected machine's settings. B returns to the grid at the same slot.
+Y opens the guest picker when guests are enabled. The settings confirm writes
+the engine session and starts LOAD. Browsing and cancelling leave the session
+intact.
+
+Rebuild the private grid assets from the qualified C8 all-unlocked capture:
+
+```sh
+python tools/engine_machine_grid.py "$FZX_EVIDENCE/emu/machine-menu/all30-2" generated/machine_grid
+sh tools/check_receipt.sh generated/machine_grid/machine_grid.receipt
+```
+
+The baker reconstructs the stationary grid from thirty C8 selections at
+320 x 224. It stores a shared background, RGB1555 palettes and transparent
+4-bit patches for each selected machine. The engine owns navigation and draws
+the resulting VDP1 sprites. The machine name, weight, selected pilot and
+original grades come from the same C8 view as the selection highlight.
+Stock settings load one checked CD bank for the selected machine. It holds the
+original entry picture, the three other source paint schemes as RGB555 patches,
+and the four balance arrows. L/R cycle paint, left/right adjust balance, X/Z
+select its limits, B cancels and A commits. Selecting a scheme requires no CD
+read. The race close-up uses the confirmed machine's original RGB body colour.
+Each scheme currently shows one pose. The guest picker uses its portrait panel.
+
+Bake with the qualified all30-2, stock-skins and route1 reference captures.
+The two route1 endpoints uncover the track behind the arrow. The stock-skins
+route presses and releases R through all four schemes for every machine.
+
+```sh
+python tools/engine_machine_settings.py "$FZX_EVIDENCE/emu/machine-menu" generated/machine_settings
+sh tools/check_receipt.sh generated/machine_settings/machine_settings.receipt
+```
+
+### Machine-grid picture gate
+
+Run this gate on the mixed-mode disc staged for console testing, with the
+matching program symbols. Use the Mednafen 1.32.1 build with the HW3 field
+script hook, the US 1.01a BIOS, Python with NumPy and Pillow, and Xvfb.
+Set `FZX_MEDNAFEN` and `FZX_MEDNAFEN_BIOS` to the executable and BIOS paths.
+
+```sh
+bash tools/engine_gate/mednafen-machine-grid.sh "$cue" "$sym" \
+    "$FZX_EVIDENCE/emu/machine-menu/all30-2/snapshots" "$FZX_EVIDENCE/host/$run/grid-mednafen"
+```
+
+Keep the native Blue Falcon and White Cat PNGs and score with the disc evidence.
+Both portraits, both selected machines and all 216 board lines above the guest
+prompt must match the C8 reference in RGB555. White Cat's yellow burst belongs
+in the reference. The original take at 4dace88 is the failing control.
+The VDP1 LUT base must be 32-byte aligned. Texture addresses use 8-byte units.
+
+Owner and test discs set `FZX_MENU_UNLOCK_ALL=1` to open the 30 stock machines and all four bundled cups (24 courses). The default fresh-save menu admits the first six stock machines and Jack, Queen and King. The switch also defaults the guest pack mask to Robotnik and Metal Sonic. A fresh build defaults to neither guest. Explicit guest masks still support individual controls. Availability still requires the course data and, for GP, a full field. This setting never writes the save.

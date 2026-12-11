@@ -333,6 +333,16 @@ PR_ARCH_MUT = {
     'bundle': lambda a: dict(a, bundle_rows_match=False, bundle_diffs=['control: a row of the linked bundle edited']),
 }
 
+# Title to SELECT: the placeholder's route, and the original screens' (mode board with Time Attack under the cursor, cup board,
+# course card, machine grid, machine settings).
+PLACEHOLDER_ROUTE = 'pad 0800 2\nuntil 2 1 600\nwait 4\n'
+FRONT_ROUTE = ('pad 0800 2\nuntil 7 1 1200\nwait 20\npad 0400 2\nuntil 10 1 1600\nwait 20\npad 0400 2\nwait 20\npad 0400 2\n'
+               'until 11 1 1600\nwait 20\npad 0400 2\nuntil 2 1 1600\nwait 4\n')
+
+# The first visit to a machine's settings starts on the first stock paint scheme; R takes the placeholder's paint scheme (1), so the
+# fixtures see the same session as before. A later visit keeps what the session holds.
+FRONT_FIRST_SKIN = 'pad 0080 2\nwait 6\n'
+
 
 class Gate:
     def __init__(self, args, matrix):
@@ -483,6 +493,10 @@ class Gate:
 
     def script_for(self, name, course_index=None, record_ms=None):
         text = (GATE / 'scripts' / name).read_text()
+        # The shipping front end (codex/original-front-end): START leaves the title for the mode board, then the cup board, the
+        # machine grid and the machine's settings; the scripts written for the placeholder SELECT take that route to the same screen.
+        parts = text.split(PLACEHOLDER_ROUTE)
+        text = parts[0] + ''.join((FRONT_ROUTE + FRONT_FIRST_SKIN if i == 1 else FRONT_ROUTE) + part for i, part in enumerate(parts[1:], 1))
         if course_index is not None:
             text = text.replace('COURSE', '%02x' % course_index)
         if 'RECORD_MS' in text:
@@ -682,7 +696,7 @@ class Gate:
                                                                            summary=summary), indent=1) + '\n')
 
     def rootdir_check(self, name, mem, build_dir, sink=None):
-        """The image's root file list (texture_cd kept[]) holds every file on the disc and fits its 384 slots. The list once lost
+        """The image's root file list (texture_cd kept[]) holds every file on the disc and fits its slots. The list once lost
         the file whose directory record ended on a sector boundary (Sector Beta's RLOD14.PAK, 24 decal packs), and the
         decal rows cover only a prefix of the courses, so a course without a pack is silent: both are in the detail."""
         iso = Path(build_dir) / 'fzs-engine.iso'

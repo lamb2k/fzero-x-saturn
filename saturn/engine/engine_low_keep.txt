@@ -459,3 +459,6 @@ unlikely.fzx_road_stream_draw_adopt  # fzx_road_stream_draw.c 232 B
 fzx_cup_reset
 session_defaults
 sh2z_scene_request
+# 5. Functions that moved from load-only to the race loop after the list was made (vram-census lane, 2026-12-10): the countdown sign
+#    (fzx_countdown.c) calls fzx_view16_from_source every picture, so the census found 421,000 .low hits while the race ran.
+fzx_view16_from_source

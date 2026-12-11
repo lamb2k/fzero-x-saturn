@@ -16,6 +16,8 @@ mark select
 pad 0400 2
 until 4 1 4000
 mark race_start
+wait 1500
+mark race_mid
 until 5 1 14000
 wait 4
 mark results

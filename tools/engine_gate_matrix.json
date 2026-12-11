@@ -645,6 +645,17 @@
    ]
   },
   {
+   "name": "ctl-vram",
+   "check": "vram",
+   "how": "image built with ENG_FX_CDN_OVERLAP=1: the countdown sign's art [0x503c0, 0x5a720) overlaps the effects art at 0x593c0, so the census reports the overlap and 4,091 of FX.PAK's 4,960 bytes differ from the disc",
+   "image": "scenes-drv",
+   "kind": "fxcolor",
+   "script": "fxcolor.txt",
+   "vars": [
+    "ENG_FX_CDN_OVERLAP=1"
+   ]
+  },
+  {
    "name": "ctl-guard",
    "check": "memory",
    "how": "the slave stack's first guard word overwritten at tick 600",

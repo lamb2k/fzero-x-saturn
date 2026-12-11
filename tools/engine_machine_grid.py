@@ -143,6 +143,8 @@ def bake(capture, output, guests=None, layout='row', reference_dir=None):
               f"#define GRID_ART_BYTES {art_bytes}u\n#define GRID_MAX_SPRITES {maximum}u\n"
               "static const uint16_t grid_first[] = {" + ",".join(map(str,starts)) + "};\n"
               "static const uint8_t grid_identity[] = {" + ",".join(map(str,ids)) + "};\n").encode()
+    if guests:
+        header += b'#ifndef FZX_GRID_GUEST_BINDING\n#error "Guest grid bank requires the guest scenes binding"\n#endif\n'
     output.mkdir(parents=True, exist_ok=True)
     outputs = {"MACHGRID.PAK": bank, "machine_grid.h": header}
     lines = ["# fzx generation receipt v1", f"generator {digest(Path(__file__).read_bytes())} engine_machine_grid.py"]

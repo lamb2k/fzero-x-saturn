@@ -1758,7 +1758,10 @@ static uint32_t set_cell_bytes(const sh2z_rspr_set_t *set, uint32_t cell) {
 #endif
 /* The previous cell of a rival whose wanted cell is not drawable yet: found if its slot still holds it and is READY, never claimed. (A
  * lookup that claims on a miss left a slot FILLING for a cell nobody fills: lane speed-6b found 60 of the 90 slots stuck that way after a
- * Practice race, and the rivals whose cells were stuck vanished.) A hit is stamped and counted as sh2z_scache_get does. */
+ * Practice race, and the rivals whose cells were stuck vanished.) A hit is stamped and counted as sh2z_scache_get does. Roster images only:
+ * the one-set fallback (the player's, the field image's) keeps its lookup, so those images stay as they were; it has the same hazard when the
+ * previous cell is not held (the roster's per-machine keys make it frequent). */
+#if E2_ROSTER
 static bool hint_find(uint32_t key, uint32_t *slot, uint8_t *hint) {
     uint32_t i = *hint;
     if (i >= pool.count || pool.slots[i].state != SH2Z_SCACHE_READY || pool.slots[i].key != key) {
@@ -1770,6 +1773,7 @@ static bool hint_find(uint32_t key, uint32_t *slot, uint8_t *hint) {
     *slot = i; *hint = (uint8_t)i; ++pool.hits;
     return true;
 }
+#endif
 #if E2_EMIT_HINT
 /* E2_EMIT_HINT (exact): each car remembers the slot of its last lookup and of its last drawn cell, and a
  * lookup probes that slot before sh2z_scache_get scans the pool (every read cache-through). A key is held
@@ -1794,7 +1798,6 @@ static int hint_get(uint32_t key, uint32_t bytes, uint32_t *slot, uint8_t *hint)
     return r;
 }
 #define CACHE_GET(key, bytes, slot, hint) hint_get((key), (bytes), (slot), (hint))
-#define PREV_FIND(key, slot, hint) hint_find((key), (slot), (hint))
 #if E2_ROSTER
 /* The roster's keys carry the rival, the set and the cell, so a key's size never changes: a probe that finds the key needs not read the
  * cell's size from the (cartridge-RAM) set; it is read only when the pool must be searched. Same answers as hint_get. */
@@ -1917,8 +1920,9 @@ static int hint_get_cell(uint32_t key, const sh2z_rspr_set_t *set, uint32_t cell
 #endif
 #else
 #define CACHE_GET(key, bytes, slot, hint) sh2z_scache_get(&pool, (key), (bytes), false, (slot))
-#define PREV_FIND(key, slot, hint) hint_find((key), (slot), &(uint8_t){0})
+#if E2_ROSTER
 #define PREV_FIND_CELL(key, slot, hint) hint_find((key), (slot), &(uint8_t){0})
+#endif
 #define CACHE_GET_CELL(key, set, cell, slot, hint) sh2z_scache_get(&pool, (key), set_cell_bytes((set), (cell)), false, (slot))
 #endif
 #if E2_EMIT_CMD
@@ -2361,7 +2365,7 @@ unsigned fzx_drive_cars(vdp1_cmdt_t *commands, unsigned capacity, const fzx_view
         bool draw = r == SH2Z_SCACHE_HIT;
         if (!draw && r != SH2Z_SCACHE_REFUSED && car_has_cell[c->id]) {
             uint32_t again = 0;
-            if (PREV_FIND(car_cell[c->id], &again, &hint_drawn[c->id])) {
+            if (CACHE_GET(car_cell[c->id], cell_bytes(car_cell[c->id]), &again, &hint_drawn[c->id]) == SH2Z_SCACHE_HIT) {
                 pick.cell = car_cell[c->id]; slot = again; draw = true; ++fzx_e1_cache[4];
             }
         }

@@ -13,6 +13,17 @@ static fzx_road_stream_clusters_t clusters;
 #endif
 
 extern unsigned char sat_stub_data_end[];
+#ifndef FZX_ROAD_STREAM_PIECE_CULL
+#define FZX_ROAD_STREAM_PIECE_CULL 0
+#endif
+#if FZX_ROAD_STREAM_PIECE_CULL
+/* The road's piece cull (exact: the picture is the same) is on while this word is non-zero. The master writes it (1 always, or in the
+ * adaptive mode from the last VDP1 draw, engine_main.c); the slave, which draws the road, reads it through the cache. */
+volatile uint32_t fzx_road_cull_on=1u;
+#define RS_CULL_FLAGS ((*(volatile uint32_t *)((uintptr_t)&fzx_road_cull_on|CPU_CACHE_THROUGH))?(unsigned)FZX_RS_PIECE_CULL:0u)
+#else
+#define RS_CULL_FLAGS 0u
+#endif
 extern volatile uint32_t fzx_input_log[];
 const uint32_t fzx_road_renderer_id=0x43335253u; /* C3RS: bounded stream, not tiles. */
 volatile uint32_t fzx_road_stream_status,fzx_road_stream_busy;
@@ -413,7 +424,7 @@ bool fzx_road_stream_native(vdp1_cmdt_t *commands,unsigned capacity,const fzx_vi
 #else
        !fzx_view16_from_source_center(&center,view,eye)||
 #endif
-       !fzx_road_stream_draw_vdp1_guarded(work,&center,plan,pa,pb,0,&emit,budget,&n,&info,&fzx_road_stream_stats)){
+       !fzx_road_stream_draw_vdp1_guarded(work,&center,plan,pa,pb,RS_CULL_FLAGS,&emit,budget,&n,&info,&fzx_road_stream_stats)){
         fzx_road_stream_status=4;fzx_road_stream_busy=0;return false;
     }
     emitted=n;
@@ -432,9 +443,9 @@ bool fzx_road_stream_native(vdp1_cmdt_t *commands,unsigned capacity,const fzx_vi
           shades,FZX_ROAD_STREAM_SHADE_BYTES)||
 #if FZX_ROAD_STREAM_CAMERA30
        !fzx_road_stream_camera_view(&center,&fzx_source_camera,view)||
-       !fzx_road_stream_draw_vdp1_center(work,&center,plan,pa,pb,0,&emit,capacity-1,&n,&fzx_road_stream_stats)){
+       !fzx_road_stream_draw_vdp1_center(work,&center,plan,pa,pb,RS_CULL_FLAGS,&emit,capacity-1,&n,&fzx_road_stream_stats)){
 #else
-       !fzx_road_stream_draw_vdp1(work,view,eye,plan,pa,pb,0,&emit,capacity-1,&n,&fzx_road_stream_stats)){
+       !fzx_road_stream_draw_vdp1(work,view,eye,plan,pa,pb,RS_CULL_FLAGS,&emit,capacity-1,&n,&fzx_road_stream_stats)){
 #endif
         fzx_road_stream_status=4;fzx_road_stream_busy=0;return false;
     }

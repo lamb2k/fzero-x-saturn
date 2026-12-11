@@ -32,7 +32,10 @@ enum {
      * extent (along which the texture periods lie) instead of the quad's
      * largest corner distance, so thin far quads are not cut into sub-pixel
      * period pieces. Default draws never set it. */
-    FZX_RS_COARSE=4
+    FZX_RS_COARSE=4,
+    /* With FZX_ROAD_STREAM_PIECE_CULL compiled in: cull the fan pieces wholly outside the picture (an exact cut: the
+     * picture is the same either way). Without the flag the test is not run. */
+    FZX_RS_PIECE_CULL=8
 };
 enum {
     FZX_RS_INVALID=1,FZX_RS_GATHER,FZX_RS_PROJECT,FZX_RS_CLIP,

@@ -238,11 +238,15 @@ ENG_ATK_DEFER ?= 1
 #   0 default: P1 FAILED the powered outcome check (tools/attacks_lag_freeze2.md: 10 of 30 rows break, player damage and the place statistic); 1 builds the lagged arm (HOST: fzx-atk --order lag).
 ENG_ATK_LAG ?= 0
 # ENG_PIECE_CULL (lane claude/speed-6): the road's fan pieces wholly outside the picture are not emitted (src/fzx_road_stream_draw.c,
-# FZX_ROAD_STREAM_PIECE_CULL; same commands for every other piece, so the picture is the same). On by default in every engine image
-# (it was inside the ENG_ATTACKS block); 0 is the measurement and identity control only.
-ENG_PIECE_CULL ?= 1
-ifeq ($(filter 0 1,$(ENG_PIECE_CULL)),)
-$(error ENG_PIECE_CULL must be 0 or 1)
+# FZX_ROAD_STREAM_PIECE_CULL; same commands for every other piece, so the picture is the same). It costs the slave a test per piece
+# and saves VDP1 time (up to 2.6 ms of draw at Devil's Forest 1), which only matters where VDP1 is the long pole. 2 (default): on while
+# the last VDP1 draw ran past ENG_PIECE_CULL_ON percent of a field, off below ENG_PIECE_CULL_OFF percent (needs ENG_PACE); 1 always on
+# (the 2026-12-10 behaviour of the attacks images); 0 never (measurement and identity control).
+ENG_PIECE_CULL ?= 2
+ENG_PIECE_CULL_ON ?= 85
+ENG_PIECE_CULL_OFF ?= 70
+ifeq ($(filter 0 1 2,$(ENG_PIECE_CULL)),)
+$(error ENG_PIECE_CULL must be 0, 1 or 2)
 endif
 ENG_ATTACKS ?= $(if $(filter-out 0,$(E1_FIELD)),$(if $(and $(filter 1,$(E2_PACK)),$(filter 1,$(E2_FASTPOSE))),1,0),0)
 # ENG_PACE: frame pacing. 0 as built (a frame as soon as it is ready); 1 adaptive (a two-field gap
@@ -548,7 +552,7 @@ SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 0,$(E0_PRELUDE_WINDOW)),-pw0,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 0,$(E0_PRELUDE_DIV)),-pd0,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_CDDA)),-cdda$(ENG_CDDA_MUSIC)$(if $(filter-out 0,$(ENG_CDDA_LOOPTEST)),-lt$(ENG_CDDA_LOOPTEST),),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_SND)),-snd$(ENG_SND_MUSIC)$(if $(filter-out 0,$(ENG_SND_FADETEST)),-ft$(ENG_SND_FADETEST),),)
-SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 0,$(ENG_PIECE_CULL)),-pc0,)
+SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 2,$(ENG_PIECE_CULL)),-pc$(ENG_PIECE_CULL),)$(if $(filter-out 85:70,$(ENG_PIECE_CULL_ON):$(ENG_PIECE_CULL_OFF)),-pco$(ENG_PIECE_CULL_ON)-$(ENG_PIECE_CULL_OFF),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_ATTACKS)),-atk$(if $(filter 0,$(ENG_ATK_DEFER)),0,),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(and $(filter 1,$(ENG_ATTACKS)),$(filter 0,$(ENG_ATK_LAG))),-lag0,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_RIVAL_RECHARGE)),-rch,)
@@ -650,7 +654,7 @@ IMAGE_DIRECTORY := $(SH_OUTPUT_DIR)/cd
 IMAGE_1ST_READ_BIN := A.BIN
 
 include $(YAUL_INSTALL_ROOT)/share/build.pre.mk
-SH_CFLAGS += -DFZX_ROAD_STREAM_PIECE_CULL=$(ENG_PIECE_CULL)
+SH_CFLAGS += -DFZX_ROAD_STREAM_PIECE_CULL=$(if $(filter 0,$(ENG_PIECE_CULL)),0,1) -DENG_PIECE_CULL=$(ENG_PIECE_CULL) -DENG_PIECE_CULL_ON=$(ENG_PIECE_CULL_ON) -DENG_PIECE_CULL_OFF=$(ENG_PIECE_CULL_OFF)
 
 ifneq ($(FZX_CD_TRACE),0)
 SH_CFLAGS += -DFZX_CD_TRACE=$(FZX_CD_TRACE)

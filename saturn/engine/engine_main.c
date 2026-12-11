@@ -376,6 +376,15 @@ static void hw_count(void) {
 #ifndef ENG_PACE
 #define ENG_PACE 0
 #endif
+#ifndef ENG_PIECE_CULL
+#define ENG_PIECE_CULL 1
+#endif
+#ifndef ENG_PIECE_CULL_ON
+#define ENG_PIECE_CULL_ON 85
+#endif
+#ifndef ENG_PIECE_CULL_OFF
+#define ENG_PIECE_CULL_OFF 70
+#endif
 #if ENG_PACE
 /* ENG_PACE: 1 adaptive (when the last presented frame's VDP1 draw ran past fzx_pace_limit FRT
  * ticks, 0 = one field, the next build waits for a two-field gap since the previous build);
@@ -1015,6 +1024,15 @@ static void kick(const fzx_engine_cam_t *cam, uint32_t tick) {
     fzx_engine_view(&fzx_native_view, cam, k);
 #if ENG_PICK_AHEAD
     fzx_slave_road_pick_wait(); /* an early pick still reads job_cam, job_tick and job_outer */
+#endif
+#if ENG_PIECE_CULL == 2 && ENG_PACE
+    {   /* The road's piece cull is exact and costs the slave a test per fan piece; it is switched on while the last VDP1 draw ran past
+         * ENG_PIECE_CULL_ON percent of a field and off again below ENG_PIECE_CULL_OFF percent (the draw is longer without it). */
+        extern volatile uint32_t fzx_road_cull_on;
+        const uint32_t draw = fzx_pace_last_draw * 100u, field = (uint32_t)field_frt;
+        if (field && draw > field * ENG_PIECE_CULL_ON) fzx_road_cull_on = 1u;
+        else if (field && draw < field * ENG_PIECE_CULL_OFF) fzx_road_cull_on = 0u;
+    }
 #endif
     job_cam = cam; job_tick = tick;
 #if FZX_PHYS_TUBES

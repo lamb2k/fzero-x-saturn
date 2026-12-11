@@ -560,7 +560,7 @@ static bool piece(draw_t *d,const vref_t v[4],unsigned quad,unsigned piece_id,
              if(!area(fan,4))continue;}
 #endif
 #if FZX_ROAD_STREAM_PIECE_CULL
-            if(fan_outside(d,corners[0],corners[first],corners[first+1],corners[first+2<count?first+2:count-1]))continue;
+            if((d->flags&FZX_RS_PIECE_CULL)&&fan_outside(d,corners[0],corners[first],corners[first+1],corners[first+2<count?first+2:count-1]))continue;
 #endif
             const uint32_t at=d->stats->commands;
 #if FZX_ROAD_STREAM_BUDGET
@@ -595,7 +595,7 @@ static bool piece(draw_t *d,const vref_t v[4],unsigned quad,unsigned piece_id,
 #else
     for(unsigned first=1;first+1<count;first+=2){
 #if FZX_ROAD_STREAM_PIECE_CULL
-        if(fan_outside(d,corners[0],corners[first],corners[first+1],corners[first+2<count?first+2:count-1]))continue;
+        if((d->flags&FZX_RS_PIECE_CULL)&&fan_outside(d,corners[0],corners[first],corners[first+1],corners[first+2<count?first+2:count-1]))continue;
 #endif
 #if FZX_ROAD_STREAM_BUDGET
         FZX_RS_KEEP()

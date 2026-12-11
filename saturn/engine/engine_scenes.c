@@ -1571,8 +1571,25 @@ static void name_tick(void) {
     }
 }
 
+#if ENG_MODES
+static bool cup_clear_due, cup_clear_judged;
+static uint8_t cup_clear_idle;
+static fzx_cup_t cup_clear_cup;   /* the cup as it stood when the final round was judged (its difficulty, cup and machine) */
+/* The clear's backup-RAM write blocks its caller for about 11 ms: RESULTS does it on an idle frame, or on leaving if the player was quicker. */
+static void cup_clear_commit(void) {
+    cup_clear_judged = false; cup_clear_idle = 0u;
+    if (cup_clear_due) (void)fzx_records_cup_clear(cup_clear_cup.difficulty, cup_clear_cup.cup, cup_clear_cup.entrants.e[0].machine_id);
+#if ENG_GATE_DRV_POKE
+    fzx_gate_cup = 1u | (cup_clear_due ? 2u : 0u) | (fzx_records_clears() << 8);
+#endif
+    cup_clear_due = false;
+}
+#endif
 static void results_release(void *u, uint32_t s) {
     (void)u; (void)s;
+#if ENG_MODES
+    if (cup_clear_judged) cup_clear_commit();
+#endif
     /* The retained backdrop goes back with RESULTS: VDP2 to the baseline. */
     if (backdrop) { backdrop = false; *vdp2_regs_get() = baseline_regs; }
     dbgio_printf("\x1b[H\x1b[2J");
@@ -1722,11 +1739,6 @@ static void gp_draw(const fzx_cup_t *cup) {
                  : "NEXT COURSE");
 }
 
-#if ENG_MODES
-static bool cup_clear_due, cup_clear_judged;
-static uint8_t cup_clear_idle;
-static fzx_cup_t cup_clear_cup;   /* the cup as it stood when the final round was judged (its difficulty, cup and machine) */
-#endif
 static bool results_enter(void *u, uint32_t s) {
     (void)u; (void)s;
     results = sh2z_arena_alloc(&menu_arena, sizeof(*results), 16u);
@@ -1763,14 +1775,7 @@ static void results_tick(void *u, uint32_t s) {
     }
 #endif
 #if ENG_MODES
-    if (cup_clear_judged && !text_dirty && ++cup_clear_idle >= 20u) {   /* an idle frame: the page is drawn */
-        cup_clear_judged = false; cup_clear_idle = 0u;
-        if (cup_clear_due) (void)fzx_records_cup_clear(cup_clear_cup.difficulty, cup_clear_cup.cup, cup_clear_cup.entrants.e[0].machine_id);
-#if ENG_GATE_DRV_POKE
-        fzx_gate_cup = 1u | (cup_clear_due ? 2u : 0u) | (fzx_records_clears() << 8);
-#endif
-        cup_clear_due = false;
-    }
+    if (cup_clear_judged && !text_dirty && ++cup_clear_idle >= 20u) cup_clear_commit();   /* an idle frame: the page is drawn */
 #endif
     if (results->editing) { name_tick(); return; }
     if ((input.edges & PAD_C) && (results->save == FZX_REC_FULL || results->save == FZX_REC_FAILED)) {

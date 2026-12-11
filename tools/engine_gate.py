@@ -283,10 +283,12 @@ def error_text(run_dir):
 
 
 def host_ref(path):
-    chk, achk, final, finish, retire = [], [], None, None, None
+    chk, achk, final, finish, retire, pl = [], [], None, None, None, None
     for line in Path(path).read_text().splitlines():
         p = line.split()
-        if p and p[0] == 'chk':
+        if p and p[0] == 'pl' and len(p) == 7:   # fzx-atk (--gate 1): "pl side A spin B hits H", the player's own attacks
+            pl = dict(side=int(p[2]), spin=int(p[4]), hits=int(p[6]))
+        elif p and p[0] == 'chk':
             chk.append((int(p[1]), p[2]))
         elif p and p[0] == 'achk':   # fzx-atk (--gate 1): the attack and field words, as fzx_atk_chk
             achk.append((int(p[1]), p[2]))
@@ -295,7 +297,7 @@ def host_ref(path):
         elif p and p[0] == 'finish_ms':
             finish = None if p[1] == '-' else int(p[1])
             retire = None if p[3] == '-' else int(p[3])
-    return dict(chk=chk, achk=achk, final=final, finish_ms=finish, retire_tick=retire)
+    return dict(chk=chk, achk=achk, final=final, finish_ms=finish, retire_tick=retire, pl=pl)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -550,7 +552,7 @@ class Gate:
             # The course's own driver, as the fzx-phys references have it (matrix host_driver / host_ahead / host_ticks): '-' is "none".
             c = {x.get('row', x['slug']): x for x in self.m['courses']}.get(slug, {})   # slug may be a row name (a second driver on one course)
             self.stage_cmd('hostatk', self.stage, wslpath(hdir), self.head['sha'][:12], c.get('slug', slug), c.get('host_driver', '0.004,2.5'),
-                           str(c.get('host_ahead') or '-'), str(c.get('host_ticks') or '-'), str(first or '-'), slug, 'practice' if practice else '-')
+                           str(c.get('host_ahead') or '-'), str(c.get('host_ticks') or '-'), str(first or '-'), slug, 'practice' if practice else '-', c.get('host_args', '-'))
             self.hosts_atk[key] = host_ref(hdir / ('%s-atk%s%s.txt' % (slug, 'pr' if practice else '', '' if not first else '-f%d' % first)))
         return self.hosts_atk[key]
 
@@ -564,7 +566,7 @@ class Gate:
             return self.host_atk(slug, 0)   # canonical order: the frame grouping (--first) only matters to an ENG_ATK_LAG=1 image
         return hosts.get(slug)
 
-    def script_for(self, name, course_index=None, record_ms=None):
+    def script_for(self, name, course_index=None, record_ms=None, play=None):
         text = (GATE / 'scripts' / name).read_text()
         # The shipping front end (codex/original-front-end): START leaves the title for the mode board, then the cup board, the
         # machine grid and the machine's settings; the scripts written for the placeholder SELECT take that route to the same screen.
@@ -572,6 +574,8 @@ class Gate:
         text = parts[0] + ''.join((FRONT_ROUTE + FRONT_FIRST_SKIN if i == 1 else FRONT_ROUTE) + part for i, part in enumerate(parts[1:], 1))
         if course_index is not None:
             text = text.replace('COURSE', '%02x' % course_index)
+        if play is not None:   # the scripted player (fzx_atk_play_from / fzx_atk_play_kind): race tick it takes over, 0 off, 1 side, 2 spin
+            text = text.replace('PLAYFROM', '0x%x' % play[0]).replace('PLAYKIND', '0x%x' % play[1])
         if 'RECORD_MS' in text:
             if record_ms is None:
                 raise SystemExit('%s waits for RECORD_MS: no record given' % name)
@@ -579,7 +583,7 @@ class Gate:
         if not self.a.clips:
             text = '\n'.join(l for l in text.splitlines() if not l.startswith('clip ')) + '\n'
         # The record is in the file name: ctl-record's loop.txt (RECORD_MS + 1) must not overwrite the loop's.
-        p = self.ev / 'scripts' / ('%s-%s%s' % (course_index if course_index is not None else 'x',
+        p = self.ev / 'scripts' / ('%s-%s%s%s' % (course_index if course_index is not None else 'x', 'p%d-%d-' % tuple(play) if play is not None else '',
                                                 'r%d-' % record_ms if record_ms is not None else '', name))
         p.parent.mkdir(exist_ok=True)
         p.write_text(text)
@@ -684,6 +688,19 @@ class Gate:
             asame = sum(1 for t, h in wrote if ha.get(t) == h)
             ok = ok and len(wrote) > 0 and asame == len(wrote)
             label += '; attack words %d/%d equal' % (asame, len(wrote))
+        if mem is not None and mem.has('fzx_atk_play_kind') and host.get('pl') is not None:
+            # The scripted player (fzx_atk_play_kind, engine_attacks.c): the kind the image was poked with must be the kind HOST's player attacked
+            # with (HOST began attacks of that kind only), and the row must not be vacuous: the player's attacks touched a rival in HOST and in
+            # the image (fzx_atk_report[12], the player's attacks that hit). Without a scripted player on either side the row says nothing.
+            kind = mem.words('fzx_atk_play_kind', 1)[0]
+            hp = host['pl']
+            want = 1 if hp['side'] and not hp['spin'] else 2 if hp['spin'] and not hp['side'] else 0
+            hits = mem.words('fzx_atk_report', 16)[12] if mem.has('fzx_atk_report') else 0
+            if kind or hp['side'] or hp['spin']:
+                pok = kind == want and hp['hits'] > 0 and hits > 0
+                self.add('playerattack', name, pok, 'image kind %d (HOST %s: %d side, %d spin starts), hits image %d, HOST %d' % (
+                    kind, 'side' if want == 1 else 'spin' if want == 2 else 'none or mixed', hp['side'], hp['spin'], hits, hp['hits']),
+                    'the player attacks a rival with the kind HOST attacked with, and the attack touches it (fzx_atk_report[12] > 0)', sink=sink)
         self.add('host', name, ok, label, '; '.join(notes), sink=sink)
 
     def memory_checks(self, name, mem, kv, sink=None, prefix=''):
@@ -888,9 +905,11 @@ class Gate:
         elif kind == 'course':
             if 'results' in mk:
                 mkv, mchk = result_kv(lines, 'results')
-                if host is not None:
-                    self.host_check(name, mkv, mchk, host, full_final=False, sink=sink, against=host_label)
                 mem = Mem(run_dir, 'results', sym)
+                # A scripted-player row (the course entry's "play": atkplay-* and its controls) is also judged on the attack words and the player's attacks.
+                scripted = any(c.get('row', c['slug']) == run.get('course') and c.get('play') for c in self.m['courses'])
+                if host is not None:
+                    self.host_check(name, mkv, mchk, host, full_final=False, sink=sink, against=host_label, mem=mem if scripted else None)
                 self.cadence_checks(name, frame_rows(mem, self.lim['race_window_tick']), sink)
                 self.memory_checks(name, mem, mkv, sink)
                 self.fx_check(name, mem, sink)
@@ -1504,10 +1523,12 @@ class Gate:
                 continue
             if r['kind'] in ('course', 'practice'):
                 for c in courses:
-                    if isinstance(r.get('courses'), list) and c['slug'] not in r['courses']:
+                    if isinstance(r.get('courses'), list) and c.get('row', c['slug']) not in r['courses'] and c['slug'] not in r['courses']:
                         continue   # a row that names its courses (the Practice rows: the Jack Cup, whose HOST rows are frozen)
+                    if c.get('only_run', r['name']) != r['name']:
+                        continue   # a row that belongs to one run (the scripted player's rows: atkplay-*)
                     rr = dict(r, name='%s-%s' % (r['kind'], c.get('row', c['slug'])), course=c.get('row', c['slug']), image=c.get('image', r['image']))
-                    jobs.append((rr, 'script', self.script_for(r['script'], c['index'])))
+                    jobs.append((rr, 'script', self.script_for(r['script'], c['index'], play=c.get('play'))))
             elif r['kind'] == 'race':
                 jobs.append((r, 'race', '-'))
                 if r.get('determinism'):
@@ -1683,10 +1704,10 @@ class Gate:
             if c['kind'] == 'race':
                 jobs.append((r, 'race', '-'))
             else:
-                idx = next((x['index'] for x in self.m['courses'] if x['slug'] == c.get('course')), None) if c['kind'] in ('course', 'practice') else None
+                idx = next((x['index'] for x in self.m['courses'] if x.get('row', x['slug']) == c.get('course')), None) if c['kind'] in ('course', 'practice') else None
                 bd = self.ctl_builds[c['name']]['dir'] if c.get('vars') else builds[c['image']]['dir']
                 rec = self.record_ms(hosts, bd, c.get('record_offset', 0)) if c['kind'] == 'loop' else None
-                jobs.append((r, 'script', self.script_for(c['script'], idx, rec)))
+                jobs.append((r, 'script', self.script_for(c['script'], idx, rec, play=c.get('play'))))
         return jobs
 
     def score_controls(self, builds, hosts):

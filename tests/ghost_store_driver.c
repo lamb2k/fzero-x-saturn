@@ -14,7 +14,7 @@
 #include "engine_records.h"
 
 #define NFILES 80
-static struct { char name[16]; uint8_t data[FZX_GHOST_HEAD_BYTES + FZX_GHOST_STREAM_MAX + 64]; uint32_t size; int used; } files[NFILES];
+static struct { char name[16], comment[16]; uint8_t data[FZX_GHOST_HEAD_BYTES + FZX_GHOST_STREAM_MAX + 64]; uint32_t size; int used; } files[NFILES];
 static uint32_t write_log[64][2]; static int n_writes;   /* [0] data size, [1] 1 if the file is a slot's head (no digit suffix) */
 void bup_init(bup_t *b, bup_devices_t *d) { (void)b; (void)d; }
 bup_status_t bup_read(int dev, const char *name, void *buf) {
@@ -25,7 +25,7 @@ bup_status_t bup_read(int dev, const char *name, void *buf) {
 int bup_dir(int dev, const char *name, int n, bup_directory_t *d) {
     (void)dev; (void)n;
     /* The backup library lists by the beginning of a name (BUP_Dir): the first file whose name begins with `name`, in write order. */
-    for (int i = 0; i < NFILES; ++i) if (files[i].used && !strncmp(files[i].name, name, strlen(name))) { d->data_size = files[i].size; return 1; }
+    for (int i = 0; i < NFILES; ++i) if (files[i].used && !strncmp(files[i].name, name, strlen(name))) { memcpy(d->comment, files[i].comment, sizeof(d->comment)); d->data_size = files[i].size; return 1; }
     return 0;
 }
 bup_status_t bup_write(int dev, const bup_directory_t *dir, const void *buf, int mode) {
@@ -33,7 +33,7 @@ bup_status_t bup_write(int dev, const bup_directory_t *dir, const void *buf, int
     if (dir->data_size > sizeof(files[0].data)) return BUP_FAILED;
     for (int i = 0; i < NFILES; ++i)
         if (!files[i].used || !strcmp(files[i].name, dir->filename)) {
-            files[i].used = 1; strcpy(files[i].name, dir->filename); files[i].size = dir->data_size; memcpy(files[i].data, buf, dir->data_size);
+            memcpy(files[i].comment, dir->comment, sizeof(dir->comment)); files[i].used = 1; strcpy(files[i].name, dir->filename); files[i].size = dir->data_size; memcpy(files[i].data, buf, dir->data_size);
             if (n_writes < 64) { write_log[n_writes][0] = dir->data_size; write_log[n_writes][1] = strlen(dir->filename) == 8; ++n_writes; }
             return BUP_OK;
         }
@@ -94,7 +94,7 @@ int main(void) {
     check(fzx_records_ghost_load(&got) && got.generation == 3u && fzx_ghost_store[2] == 1u, "third save: slot A again, generation 3");
 
     /* Power cut after k writes of a save of g2 over [A=g1 gen 3, B=g2 gen 2]: the load must give gen 3 (g1) until the head lands. */
-    static struct { char name[16]; uint8_t data[FZX_GHOST_HEAD_BYTES + FZX_GHOST_STREAM_MAX + 64]; uint32_t size; int used; } snap[NFILES];
+    static struct { char name[16], comment[16]; uint8_t data[FZX_GHOST_HEAD_BYTES + FZX_GHOST_STREAM_MAX + 64]; uint32_t size; int used; } snap[NFILES];
     memcpy(snap, files, sizeof(files));
     const uint32_t size2 = FZX_GHOST_FILE_BYTES(&g2);
     const int chunks2 = (int)((size2 + 1023u) / 1024u);
@@ -163,5 +163,13 @@ int main(void) {
         files[0].used = 1; strcpy(files[0].name, "FZXGHO_B"); files[0].size = FZX_GHOST_FILE_BYTES(&old); memcpy(files[0].data, &old, files[0].size);
         ok_ = fzx_records_ghost_load(&got) && got.generation == 5u && fzx_ghost_store[2] == 2u;
     });
+    for (int machine = 33; machine <= 34; ++machine) {
+        (void)fzx_records_ghost_save_machine(&g1, machine);
+        while (fzx_records_ghost_pending()) (void)fzx_records_ghost_pump();
+        check(fzx_records_ghost_load(&got) && fzx_records_ghost_machine(got.course) == machine &&
+              fzx_records_ghost_machine(got.course + 1) == -1, "saved guest label follows valid ghost and course");
+    }
+    save_all(&g2, &pumps);
+    check(fzx_records_ghost_load(&got) && fzx_records_ghost_machine(got.course) == -1, "legacy ghost has unknown machine");
     return bad;
 }

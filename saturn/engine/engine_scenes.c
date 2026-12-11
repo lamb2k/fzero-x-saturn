@@ -30,7 +30,12 @@
 #include "cards.h"
 #include "menu_pages.h"
 #include "cup_ui.h"
+#define FZX_GRID_GUEST_BINDING 1
 #include "machine_grid.h"
+#include "guest_grid.h"
+#ifndef GRID_COMPACT_PATCHES
+#define GRID_COMPACT_PATCHES 0
+#endif
 #include "machine_settings.h"
 #include <fiber.h>
 #ifndef ENG_SND
@@ -904,12 +909,16 @@ static unsigned cups_span(vdp1_cmdt_t *span, unsigned capacity) {
 /* The stationary C8 grid is shared. Each selection adds only the source
  * pixels that differ (portrait, miniature highlight, grades and name). */
 _Static_assert(GRID_BYTES <= PAGES_UI_BYTES, "machine grid exceeds the shared cartridge bank");
-_Static_assert(GRID_MAX_SPRITES + 1 <= FZX_SCN_MENU_SPAN, "machine grid exceeds the menu list");
+_Static_assert(GRID_MAX_SPRITES + 2 <= FZX_SCN_MENU_SPAN, "machine grid exceeds the menu list");
 static uint8_t grid_slot, grid_pick;
+static unsigned grid_entry = 26u;
+#if GRID_SLOT_COUNT == 32
+_Static_assert(SETTINGS_BANK_COUNT == 32u, "rebake both guest menu banks");
+#endif
 static bool from_grid, grid_uploaded;
 static void grid_home(void) {
     grid_slot = 0;
-    for (unsigned i = 0; i < 30; ++i)
+    for (unsigned i = 0; i < sizeof(grid_identity); ++i)
         if (grid_identity[i] == fzx_session.machine_id) grid_slot = i;
 }
 static unsigned grid_run_at, grid_pixels;
@@ -918,10 +927,15 @@ _Static_assert(sizeof(grid_patch_t) == 8, "grid descriptor layout");
 _Static_assert(SETTINGS_MAX_COMMANDS <= FZX_SCN_MENU_SPAN, "settings command budget");
 _Static_assert(SETTINGS_MAX_BYTES <= PAGES_UI_BYTES, "settings exceed the shared cartridge bank");
 static uint8_t cached_settings_id;
-static bool stock_settings(void) { return from_grid && grid_pick < 30u; }
+static unsigned settings_index(void) {
+    return grid_pick >= 33u ? 30u + grid_pick - 33u : grid_pick;
+}
+static bool native_settings(void) {
+    return from_grid && settings_index() < sizeof(settings_banks)/sizeof(settings_banks[0]);
+}
 static bool settings_preload(uint32_t budget) {
-    if (!stock_settings()) return select_preload(budget);
-    const settings_bank_t *bank = &settings_banks[grid_pick];
+    if (!native_settings()) return select_preload(budget);
+    const settings_bank_t *bank = &settings_banks[settings_index()];
     if (loaded_bank != BANK_SETTINGS || cached_settings_id != grid_pick) {
         if (!bank_step("SETTINGS.PAK", SETTINGS_FILE_BYTES, bank->offset, bank->bytes, bank->hash, true))
             return false;
@@ -931,8 +945,8 @@ static bool settings_preload(uint32_t budget) {
     return art_preload(budget, pages_base(), bank->descriptors);
 }
 static unsigned settings_span(vdp1_cmdt_t *span, unsigned capacity) {
-    if (!stock_settings()) return select_span(span, capacity);
-    const settings_bank_t *bank = &settings_banks[grid_pick];
+    if (!native_settings()) return select_span(span, capacity);
+    const settings_bank_t *bank = &settings_banks[settings_index()];
     const unsigned first = bank->first[select_skin], end = bank->first[select_skin+1];
     if (capacity < 2u + end - first) return 0;
     sprite(span, 0, 320, 224, 0, 0);
@@ -971,38 +985,56 @@ static bool grid_preload(uint32_t budget) {
 }
 
 static unsigned grid_span(vdp1_cmdt_t *span, unsigned capacity) {
+    const unsigned scrolled = grid_slot >= 30u;
+    const unsigned layers = 1u + scrolled;
     unsigned first = grid_first[grid_slot], end = grid_first[grid_slot+1];
-    if (end - first + 1 > capacity) return 0;
+    if (end - first + layers > capacity) return 0;
     sprite(span, GRID_ART_BYTES, 320, 224, 0, 0);
+    if (scrolled) {
+        sprite(span+1, GRID_ART_BYTES + 640u*63u, 320, 136, 0, 29);
+    }
+#if GRID_COMPACT_PATCHES
+    typedef struct { uint16_t lut8, texture8; uint8_t x, y, width8, height; } grid_lut_patch_t;
+    _Static_assert(sizeof(grid_lut_patch_t) == 8, "compact grid descriptor layout");
+#else
     typedef struct { uint16_t lut8, texture8, x, y; uint8_t width8, height; } grid_lut_patch_t;
     _Static_assert(sizeof(grid_lut_patch_t) == 10, "grid LUT descriptor layout");
+#endif
     const grid_lut_patch_t *patches = (const void *)(pages_base() + GRID_ART_BYTES);
     const vdp1_cmdt_draw_mode_t mode = {.end_code_disable=1, .color_mode=VDP1_CMDT_CM_CLUT_16};
     for (unsigned i = first; i < end; ++i) {
         const grid_lut_patch_t *p = &patches[i];
-        vdp1_cmdt_t *cmd = &span[1+i-first];
-        sprite(cmd, p->texture8*8u, p->width8*8u, p->height, p->x, p->y);
+        vdp1_cmdt_t *cmd = &span[layers+i-first];
+        sprite(cmd, p->texture8*8u, p->width8*8u, p->height, GRID_COMPACT_PATCHES ? 8u*p->x : p->x, p->y);
+        if (p->lut8 == UINT16_MAX) continue;
         vdp1_cmdt_draw_mode_set(cmd, mode);
         cmd->cmd_colr = ((title_vram + p->lut8*8u) & 0x7ffffu) >> 3;
     }
-    return 1 + end - first;
+    return layers + end - first;
 }
 static const fzx_scn_menu_hooks_t grid_hooks = {grid_preload, grid_cancel, grid_span};
 static void grid_tick(void *u, uint32_t scene) {
     (void)u; (void)scene;
     if (input.edges & PAD_B) { if (request(board_direct(mode_cursor) ? FZX_SCN_MODES : FZX_SCN_CUPS, RANK_GOTO)) MENU_SE(16u); return; }
-    unsigned row = grid_slot / 6, col = grid_slot % 6;
-    if (input.repeat & PAD_LEFT) col = (col + 5) % 6;
-    else if (input.repeat & PAD_RIGHT) col = (col + 1) % 6;
-    if (input.repeat & PAD_UP) row = (row + 4) % 5;
-    else if (input.repeat & PAD_DOWN) row = (row + 1) % 5;
-    if (grid_slot != row*6 + col) MENU_SE(30u);
-    grid_slot = row*6 + col;
+    const unsigned previous = grid_slot;
+    const bool guest_cells = sizeof(grid_identity) > 30u;
+    if (input.repeat & (PAD_LEFT | PAD_RIGHT))
+        grid_slot = guest_grid_move(grid_slot, input.repeat & PAD_LEFT ? GRID_LEFT : GRID_RIGHT,
+                                    guest_cells, &grid_entry);
+    if (input.repeat & (PAD_UP | PAD_DOWN))
+        grid_slot = guest_grid_move(grid_slot, input.repeat & PAD_UP ? GRID_UP : GRID_DOWN,
+                                    guest_cells, &grid_entry);
+    if (previous != grid_slot) { MENU_SE(30u); text_dirty = true; }
     uint8_t pick = grid_identity[grid_slot];
     if (input.edges & PAD_Y) {
         if (machine_allowed(33)) pick = 33;
         else if (machine_allowed(34)) pick = 34;
         else { MENU_SE(32u); return; }
+        if (guest_cells) {
+            if (grid_slot < 30u) grid_entry = grid_slot;
+            grid_slot = 30u + pick - 33u;
+            text_dirty = true;
+        }
     } else if (!(input.edges & (PAD_A | PAD_C | PAD_START))) return;
     if (!machine_allowed(pick)) { MENU_SE(32u); return; }
     if (request(FZX_SCN_SELECT, RANK_GOTO)) { MENU_SE(33u); grid_pick = pick; from_grid = true; picked_mode = true; }
@@ -1072,8 +1104,8 @@ static bool select_enter(void *u, uint32_t s) {
     (void)sh2z_arena_alloc(&menu_arena, 1024u, 16u);
 #ifndef FZX_P3_BASELINE
     cursor = from_grid ? grid_pick : (machine_allowed(fzx_session.machine_id) ? fzx_session.machine_id : 0);
-    select_skin = stock_settings() ? 0u : 1u;
-    if (stock_settings() && fzx_session.confirmed && fzx_session.machine_id == cursor)
+    select_skin = native_settings() ? 0u : 1u;
+    if (native_settings() && cursor < 30u && fzx_session.confirmed && fzx_session.machine_id == cursor)
         select_skin = fzx_session.skin & 3u;
     memcpy(&select_balance, &fzx_session.slider_bits, sizeof(select_balance));
 #else
@@ -1206,7 +1238,7 @@ static void select_tick(void *u, uint32_t s) {
         POKED(fzx_scn_probe) = 0;
     }
 #ifndef FZX_P3_BASELINE
-    if (from_grid && cursor >= 33u && (input.repeat & (PAD_UP | PAD_DOWN))) {
+    if (from_grid && !native_settings() && cursor >= 33u && (input.repeat & (PAD_UP | PAD_DOWN))) {
         unsigned other = cursor == 33u ? 34u : 33u;
         if (machine_allowed(other)) { cursor = other; MENU_SE(30u); }
         text_dirty = true;
@@ -1217,16 +1249,21 @@ static void select_tick(void *u, uint32_t s) {
         text_dirty = true;
         MENU_SE(30u);
     }
-    if (stock_settings()) {
+    #ifdef SETTINGS_BANK_COUNT
+    const unsigned paints = native_settings() ? settings_paint_count[settings_index()] : 0u;
+#else
+    const unsigned paints = native_settings() ? 4u : 0u;
+#endif
+    if (paints > 1u) {
         if (input.edges & (PAD_R | PAD_L)) MENU_SE(30u);
-        if (input.edges & PAD_R) select_skin = (select_skin + 1u) & 3u;
-        else if (input.edges & PAD_L) select_skin = (select_skin + 3u) & 3u;
+        if (input.edges & PAD_R) select_skin = (select_skin + 1u) % paints;
+        else if (input.edges & PAD_L) select_skin = (select_skin + paints - 1u) % paints;
     }
     float previous = select_balance;
     if (input.edges & PAD_X) select_balance = 0;
     else if (input.edges & PAD_Z) select_balance = 1;
-    else if (input.held & (stock_settings() ? PAD_LEFT : PAD_L)) select_balance -= 1.f/128.f;
-    else if (input.held & (stock_settings() ? PAD_RIGHT : PAD_R)) select_balance += 1.f/128.f;
+    else if (input.held & (native_settings() ? PAD_LEFT : PAD_L)) select_balance -= 1.f/128.f;
+    else if (input.held & (native_settings() ? PAD_RIGHT : PAD_R)) select_balance += 1.f/128.f;
     if (select_balance < 0) select_balance = 0;
     if (select_balance > 1) select_balance = 1;
 #if ENG_SND_MENU
@@ -1266,7 +1303,7 @@ static void select_draw(void) {
     if (!text_dirty) return;
     text_dirty = false;
 #ifndef FZX_P3_BASELINE
-    if (stock_settings()) { dbgio_printf("\x1b[H\x1b[2J"); return; }
+    if (native_settings()) { dbgio_printf("\x1b[H\x1b[2J"); return; }
     if (from_grid) {
         const fzx_machine_grade_t g = fzx_machine_grade(cursor);
         dbgio_printf("\x1b[H\x1b[2J\n\n   MACHINE SETTINGS\x1b[12;4H%s\n", machine_name(cursor));
@@ -1388,6 +1425,10 @@ static void records_draw(void) {
             dbgio_printf(" MAX %lu KM/H   %s\n", (unsigned long)row->max_speed,
                          machine_name(row->max_speed_machine_id));
         else dbgio_printf(" MAX SPEED  --\n");
+#if ENG_GHOST
+        const int ghost_machine = fzx_records_ghost_machine(course);
+        if (ghost_machine >= 0) dbgio_printf(" GHOST  %s\n", machine_name((unsigned)ghost_machine));
+#endif
     } else {
         dbgio_printf(" BEST TIME\n ");
 #if ENG_MODES
@@ -2436,7 +2477,12 @@ static void draw_current(void) {
     case FZX_SCN_MACHINE_GRID:
         if (text_dirty) {
             dbgio_printf("\x1b[H\x1b[2J");
-            if (machine_allowed(33) || machine_allowed(34)) dbgio_printf("\x1b[28;2HY: GUESTS");
+            if (sizeof(grid_identity) > 30u && grid_slot >= 30u && !machine_allowed(grid_identity[grid_slot]))
+                dbgio_printf("\x1b[28;2HLOCKED");
+            else if (sizeof(grid_identity) > 30u && grid_slot < 30u)
+                dbgio_printf("\x1b[28;2H%s: GUESTS", "DOWN");
+            else if (sizeof(grid_identity) == 30u && (machine_allowed(33) || machine_allowed(34)))
+                dbgio_printf("\x1b[28;2HY: GUESTS");
             text_dirty = false;
         }
         break;

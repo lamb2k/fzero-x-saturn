@@ -83,5 +83,5 @@ fzx_rec_result_t fzx_ghost_race_save(const fzx_run_result_t *run) {
     fzx_ghost_report[8] = rec_g.bytes;
     fzx_ghost_report[5] = 0u; fzx_ghost_report[6] = 0u;
     save_queued = true;
-    return fzx_records_ghost_save_begin(&rec_g);
+    return fzx_records_ghost_save_machine(&rec_g, run->machine_id);
 }

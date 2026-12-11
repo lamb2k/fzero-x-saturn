@@ -1,0 +1,91 @@
+# The unlock flow on a fresh save (the scenes-fresh image: FZX_MENU_UNLOCK_ALL off), common.c func_8007E2B4 and machine.c sMachinesUnlocked:
+# the Joker Cup is locked and so are machines 6 and up; clearing Jack, Queen and King twice each (the capture probe 0x4000 | cup << 4 | class,
+# class 1 = Standard, cleared 2) opens the Joker Cup (unlock level 1) and 18 machines ((6 / 3) * 6 + 6). Probes: 0x100 | machine (report[15] =
+# the machine can be taken), 0x8000 | course (report[14] bit 0 = the course can be confirmed), 0x4000 | ... (report[14] = clear result | level << 8).
+until 1 1 3000
+wait 4
+mark title
+wait 220
+pad 0800 2
+until 7 1 1200
+wait 20
+pad 4000 2
+wait 8
+mark board_gp
+pad 0400 2
+until 10 1 1600
+wait 20
+mark cups
+pad 8000 2
+wait 8
+pad 8000 2
+wait 8
+pad 8000 2
+wait 8
+mark joker_cup
+pad 0400 2
+wait 60
+mark joker_refused
+pad 4000 2
+wait 8
+pad 4000 2
+wait 8
+pad 4000 2
+wait 8
+pad 0400 2
+until 11 1 1600
+wait 20
+mark grid
+pad 0400 2
+until 2 1 1600
+wait 4
+mark select
+poke _fzx_scn_probe 0x105
+wait 4
+mark machine5_open
+poke _fzx_scn_probe 0x106
+wait 4
+mark machine6_locked
+poke _fzx_scn_probe 0x8012
+wait 4
+mark course18_locked
+poke _fzx_scn_probe 0x4001
+wait 4
+mark clear_jack
+poke _fzx_scn_probe 0x4011
+wait 4
+mark clear_queen
+poke _fzx_scn_probe 0x8012
+wait 4
+mark course18_still_locked
+# King clear left out (control)
+wait 4
+mark clear_king
+poke _fzx_scn_probe 0x8012
+wait 4
+mark course18_open
+poke _fzx_scn_probe 0x106
+wait 4
+mark machine6_open
+poke _fzx_scn_probe 0x111
+wait 4
+mark machine17_open
+poke _fzx_scn_probe 0x112
+wait 4
+mark machine18_locked
+pad 0100 2
+until 11 1 1600
+wait 20
+pad 0100 2
+until 10 1 1600
+wait 20
+pad 8000 2
+wait 8
+pad 8000 2
+wait 8
+pad 8000 2
+wait 8
+pad 0400 2
+until 11 1 1600
+wait 20
+mark joker_grid

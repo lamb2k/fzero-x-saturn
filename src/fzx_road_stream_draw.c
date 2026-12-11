@@ -318,6 +318,15 @@ static bool fail(draw_t *d,unsigned fault){d->stats->fault=fault;return false;}
 #ifndef FZX_ROAD_STREAM_GUARD_MARGIN
 #define FZX_ROAD_STREAM_GUARD_MARGIN 0
 #endif
+/* FZX_ROAD_STREAM_PIECE_CULL (default 0): a clipped polygon's fan pieces that lie wholly beyond one side of the view's clip
+ * rectangle (every corner past the same edge, with two pixels to spare for the line walker's overshoot) draw nothing inside
+ * the window, so they are not emitted. The band clip keeps the geometry of a near piece, which can put whole fan pieces in
+ * the band outside the picture; VDP1 walks every pixel of those (the cost of a command is its edge steps times its line
+ * length, clipped or not), up to a third of a frame's draw time at the Devil's Forest 1 curve. The other pieces' commands
+ * are the same bytes, so the picture is the same. */
+#ifndef FZX_ROAD_STREAM_PIECE_CULL
+#define FZX_ROAD_STREAM_PIECE_CULL 0
+#endif
 #if FZX_ROAD_STREAM_GUARD_MARGIN
 static int16_t rs_guard[4]; /* set per frame from the view's clip rectangle */
 #define RS_GX0 rs_guard[0]
@@ -390,6 +399,14 @@ static unsigned corners_of(fzx_road_stream_hot_t *h,const vref_t v[4],bool safe,
     for(int i=0;i<n;++i)out[i]=&h->clip_out[i].v;
     return (unsigned)n;
 }
+#if FZX_ROAD_STREAM_PIECE_CULL
+static inline bool fan_outside(const draw_t *d,const sh2z_view_vertex_t *a,const sh2z_view_vertex_t *b,
+    const sh2z_view_vertex_t *c,const sh2z_view_vertex_t *e){
+    const int32_t x0=d->view.view.clip[0]-2,y0=d->view.view.clip[1]-2,x1=d->view.view.clip[2]+1,y1=d->view.view.clip[3]+1;
+    return (a->sx<x0&&b->sx<x0&&c->sx<x0&&e->sx<x0)||(a->sx>x1&&b->sx>x1&&c->sx>x1&&e->sx>x1)||
+           (a->sy<y0&&b->sy<y0&&c->sy<y0&&e->sy<y0)||(a->sy>y1&&b->sy>y1&&c->sy>y1&&e->sy>y1);
+}
+#endif
 static void clip_input(fzx_road_stream_hot_t *h,const vref_t v[4]){
     for(unsigned i=0;i<4;++i)h->clip_in[i].v=*v[i];
 }
@@ -542,6 +559,9 @@ static bool piece(draw_t *d,const vref_t v[4],unsigned quad,unsigned piece_id,
             {const vref_t fan[4]={corners[0],corners[first],corners[first+1],corners[first+2<count?first+2:count-1]};
              if(!area(fan,4))continue;}
 #endif
+#if FZX_ROAD_STREAM_PIECE_CULL
+            if(fan_outside(d,corners[0],corners[first],corners[first+1],corners[first+2<count?first+2:count-1]))continue;
+#endif
             const uint32_t at=d->stats->commands;
 #if FZX_ROAD_STREAM_BUDGET
             FZX_RS_KEEP()
@@ -574,6 +594,9 @@ static bool piece(draw_t *d,const vref_t v[4],unsigned quad,unsigned piece_id,
     (void)quad;(void)piece_id;(void)tier;
 #else
     for(unsigned first=1;first+1<count;first+=2){
+#if FZX_ROAD_STREAM_PIECE_CULL
+        if(fan_outside(d,corners[0],corners[first],corners[first+1],corners[first+2<count?first+2:count-1]))continue;
+#endif
 #if FZX_ROAD_STREAM_BUDGET
         FZX_RS_KEEP()
 #else

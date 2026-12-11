@@ -62,7 +62,11 @@ void fzx_drive_step(uint32_t ticks);
 #if ENG_PHYS_AHEAD
 /* ENG_PHYS_AHEAD: compute the next `ticks` ticks on a copy of the state, for the next fzx_drive_step to take. */
 void fzx_drive_ahead_prepare(uint32_t ticks);
+#if defined(ENG_ATTACKS) && ENG_ATTACKS
+extern volatile uint32_t fzx_e1_ahead[12]; /* [8], [9]: the contact run ahead after the picture (engine_drive.c) */
+#else
 extern volatile uint32_t fzx_e1_ahead[8];
+#endif
 #endif
 /* ENG_PICK_AHEAD (claude/speed-6, needs ENG_PHYS_AHEAD and the drive): the slave picks the next frame's track in the master's
  * idle time too, from the camera of the state the prediction ends in. */
@@ -85,6 +89,10 @@ bool fzx_drive_camera_ahead(fzx_engine_cam_t *cam, const fzx_engine_cam_t *lens)
  * field steps here instead, after the slave's kick (the field reads the player and
  * never writes it). Same ticks, same order of field inputs. */
 void fzx_drive_field_run(void);
+#if defined(ENG_ATTACKS) && ENG_ATTACKS && defined(ENG_ATK_DEFER) && ENG_ATK_DEFER
+/* ENG_ATK_DEFER: the next tick's contact, after the field ticks and before the master waits for the track. */
+void fzx_drive_contact_ahead(void);
+#endif
 #endif
 uint32_t fzx_drive_tick(void);
 /* The chase camera for the current state; focal and tan_half from `lens`. */

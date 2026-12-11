@@ -10,6 +10,7 @@
 #include "engine_ghost.h"
 #endif
 #include "engine_drive.h"
+#include "engine_atk_prof.h"
 #ifndef ENG_COUNTDOWN
 #define ENG_COUNTDOWN 0
 #endif
@@ -51,6 +52,16 @@
 #if E1_FIELD
 #include "engine_field.h"
 #endif
+#ifndef ENG_ATTACKS
+#define ENG_ATTACKS 0
+#endif
+#if ENG_ATTACKS
+#include "engine_attacks.h"
+#endif
+#if ENG_ATK_PROF
+__attribute__((section(".bss.lowcold.atk_prof"))) uint16_t fzx_atk_prof[FZX_ATK_PROF_ROWS][FZX_ATK_PROF_COLS];   /* low work RAM: the diagnostic table does not fit above the heap */
+uint32_t fzx_atk_prof_row = FZX_ATK_PROF_ROWS;
+#endif
 #ifndef ENG_FX
 #define ENG_FX 0
 #endif
@@ -58,6 +69,18 @@
 #include "engine_fx.h"
 #endif
 
+#ifndef ENG_ATK_DEFER
+#define ENG_ATK_DEFER 0
+#endif
+/* ENG_ATK_LAG (approximation P1, claude/attacks-cost-3; needs ENG_ATK_DEFER): a second tick of a frame whose contact fzx_atk_player_clear
+ * cannot clear waits behind the queued field tick like a cleared one, and the player's share of that contact (push, damage, regain, hit)
+ * reaches the player one tick later, in the next step's contact. Every rival's side of the contact is exact and in the original order. */
+#ifndef ENG_ATK_LAG
+#define ENG_ATK_LAG 0
+#endif
+#if ENG_ATK_LAG && !(ENG_ATK_DEFER && ENG_ATTACKS && E1_FIELD && ENG_BAL_EARLY)
+#error ENG_ATK_LAG needs ENG_ATTACKS, ENG_ATK_DEFER and the field queue (E1_FIELD, ENG_BAL_EARLY)
+#endif
 #ifndef E1_DRIVER
 #define E1_DRIVER 0
 #endif
@@ -131,7 +154,6 @@ static signed char driver_stick_of(const sh2z_vd_body_t *b) {
     return (signed char)(steer >= 0.0f ? (int)(steer * 63.0f + 0.5f) : -(int)(-steer * 63.0f + 0.5f));
 }
 static signed char driver_stick(void) { return driver_stick_of(&body); }
-
 #else
 static signed char driver_stick(void) {
     const float lateral = (float)(sh2z_vd_body_lateral(&body) / 65536.0);
@@ -141,8 +163,17 @@ static signed char driver_stick(void) {
     if (steer < -1.0f) steer = -1.0f;
     return (signed char)(steer >= 0.0f ? (int)(steer * 63.0f + 0.5f) : -(int)(-steer * 63.0f + 0.5f));
 }
-
 #endif
+#if ENG_ATTACKS
+/* Run-time driver 2 is the scripted hunter (engine_attacks.c) in every image but the R03 look-ahead ones, where it is the
+ * look-ahead driver (E1_DRIVER == 2 builds; the hunter would override its steering and buttons). */
+#if E1_DRIVER == 2
+#define ATK_HUNTER_ON() (0)
+#else
+#define ATK_HUNTER_ON() (fzx_e1_driver == 2u)
+#endif
+#endif
+
 #if E1_FIELD
 /* Close-up 3D-N: the rival field steps after the player, every tick (FRT time summed for the frame row). */
 volatile uint32_t fzx_field_sim_ticks;
@@ -153,14 +184,70 @@ volatile uint32_t fzx_field_sim_ticks;
 enum { FIELD_PENDING_MAX = 8u };
 static sh2z_vd_body_t field_bodies[FIELD_PENDING_MAX];
 static unsigned field_pending;
+#if ENG_ATTACKS
+/* With attacks, a tick's contact can wait in the same queue (field_contact[k]: the entry is that
+ * tick's contact on the player's state before its step, not a field tick) when it provably gives
+ * the player nothing (fzx_atk_player_clear): the field tick before it and the contact then run
+ * after the slave's kick, in the original order. field_contacts counts the contacts queued. */
+static uint8_t field_contact[FIELD_PENDING_MAX];
+static unsigned field_contacts;
+#if ENG_ATK_DEFER
+/* [0] contacts deferred, [1] live, [2] deferred with a player output (must stay 0), [3] deferral tests,
+ * [4] contacts run ahead, [5] ahead contacts taken, [6] ahead contact found with a queue (must stay 0), [7] lagged (ENG_ATK_LAG),
+ * [8] lag shares applied, [10] live contacts whose rest part waited behind the kick (field_contact 3). */
+volatile uint32_t fzx_atk_defer_report[12];
+/* The next tick's contact, run after this frame's field ticks while the slave builds the track
+ * (fzx_drive_contact_ahead): it reads only the field after its last tick and the player's state now,
+ * which nothing changes before the next step_once takes it. */
+static sh2z_vd_contact_t ahead_contact;
+static uint8_t ahead_ok;
+#if ENG_ATK_LAG
+/* The player's share of a lagged contact (field_contact[k] == 2), held until the next step. */
+static sh2z_vd_contact_t lag_share;
+static uint8_t lag_have;
+#endif
+#endif
+#endif
 void fzx_drive_field_run(void) {
     for (unsigned k = 0; k < field_pending; ++k) {
         const uint16_t f0 = cpu_frt_count_get();
+#if ENG_ATTACKS
+        if (field_contact[k] == 3u) {
+            fzx_atk_contact_rest(&field_bodies[k]);   /* the rest of a contact whose player part has run (step_once) */
+        } else if (field_contact[k]) {
+            sh2z_vd_contact_t c;
+            fzx_atk_contact(&field_bodies[k], &c);
+#if ENG_ATK_LAG
+            if (field_contact[k] == 2u) {
+                lag_share = c;
+                lag_have = 1u;
+            } else
+#endif
+#if ENG_ATK_DEFER
+            if (c.push[0] | c.push[1] | c.push[2] | c.damage | c.hit | c.regain) ++fzx_atk_defer_report[2];
+#endif
+        } else
+#endif
         fzx_field_tick(&field_bodies[k]);
         fzx_field_sim_ticks += (uint16_t)(cpu_frt_count_get() - f0);
     }
     field_pending = 0;
+#if ENG_ATTACKS
+    field_contacts = 0;
+#endif
 }
+#if ENG_ATTACKS && ENG_ATK_DEFER
+void fzx_drive_contact_ahead(void) {
+    if (ahead_ok || field_pending) return;
+    if (fzx_e1_driver && ticks >= RACE_END_TICK) return;
+    if (ATK_HUNTER_ON()) return;   /* the scripted hunter reads the attack state before the next contact */
+    fzx_atk_hold_hooks(true);
+    fzx_atk_contact(&body, &ahead_contact);
+    fzx_atk_hold_hooks(false);
+    ahead_ok = 1;
+    ++fzx_atk_defer_report[4];
+}
+#endif
 #elif ENG_BAL_EARLY
 void fzx_drive_field_run(void) {}
 #endif
@@ -170,7 +257,68 @@ void fzx_drive_field_run(void) {}
 void (*volatile fzx_drive_finish_hook)(uint32_t timer, uint32_t tick);
 static uint32_t finish_timer;
 #endif
-#if ENG_PHYS_AHEAD
+#if ENG_ATTACKS
+/* fzx_phys_step with contact: the tube tick on tube courses (vehicle-dynamics-3 sh2z_vd_step2_contact). */
+static inline void phys_step_contact(const FzxPhysCourse *c, sh2z_vd_body_t *b, const sh2z_vd_rules_t *r,
+                                     const sh2z_vd_input_t *in, const sh2z_vd_contact_t *k) {
+#if FZX_PHYS_TUBES
+    sh2z_vd_step2_contact(b, &c->track2, &c->vehicle, r, in, k);
+#else
+    sh2z_vd_step_contact(b, &c->track, &c->vehicle, r, in, k);
+#endif
+}
+#endif
+#if ENG_PHYS_AHEAD && ENG_ATTACKS
+/* ENG_PHYS_AHEAD (claude/speed-5, with attacks claude/attacks-cost-2): the next frame's physics ticks are computed in the
+ * master's idle time at the end of this frame (fzx_drive_ahead_prepare, called by the loop while VDP1's previous frame is
+ * still being drawn) on a copy of the player's state, assuming no contact on the player, and the next fzx_drive_step takes
+ * them instead of stepping, tick by tick: the player's state, the tick count, the sound's read, the field's copy, the finish
+ * hook and the checkpoints all happen there, in the same order and on the same states as before. With ENG_ATTACKS each taken
+ * tick still runs its field tick and its racer-racer contact (or defers them, as without the prediction); the tick is taken
+ * only when the contact this step would give the player is zero (push, damage, regain and hit all 0: the deferred contact
+ * of fzx_atk_player_clear, the contact run ahead, or the live one), where sh2z_vd_step_contact is sh2z_vd_step bit for bit.
+ * A tick with a contact for the player discards the rest of the prediction and steps as before. A step that finds the
+ * prediction wrong (another tick count, the race restarted, another pad word) throws it away; the pad is read again at
+ * the step, so a held button is never older than before. The scripted hunter is never predicted. */
+enum { AHEAD_MAX = 2u };
+static struct {
+    uint32_t valid, req, n, cursor, from_ticks;
+    uint16_t pad;
+    sh2z_vd_body_t after[AHEAD_MAX];
+    /* The test driver's input of each predicted tick (E1_DRIVER): the live step reuses it while the prediction still holds (the
+     * input is a function of the state before the tick, which is the prediction's), so the driver runs once a tick, not twice. */
+    sh2z_vd_input_t in[AHEAD_MAX];
+    uint16_t btn[AHEAD_MAX];
+#if ENG_PICK_AHEAD
+    /* ENG_PICK_AHEAD (claude/speed-6): the camera of the state the prediction ends in (computed with the lens and orbit named here),
+     * the tick and outer bit the next frame will show; view = a camera was computed, kept = the steps took the whole prediction
+     * (every one of its ticks; a tick that took a contact for the player drops the rest and leaves kept clear, so the early pick is undone). */
+    fzx_engine_cam_t cam;
+    uint32_t view, kept, limited, orbit_key, tick_after, outer_after;
+    int32_t lens_key[3];
+#endif
+} ahead;
+/* [0] prepared, [1] ticks taken, [2] pad word differed, [3] tick count or start differed, [4] master FRT units spent preparing,
+ * [5] the longest prepare (FRT units), [6] frames the loop did not prepare (VDP1 idle), [10] ticks stepped because the contact
+ * gave the player something (the prediction dropped from there; [7] counts early picks with ENG_PICK_AHEAD), [8] master FRT units spent on the contact run ahead after the
+ * picture (ENG_ATTACKS), [9] the longest, [11] ticks whose driver input came from the prediction (E1_DRIVER). */
+volatile uint32_t fzx_e1_ahead[12];
+static inline bool ahead_take(bool contact_zero) {
+    if (!ahead.valid) return false;
+    if (ahead.cursor < ahead.n && contact_zero) {
+        body = ahead.after[ahead.cursor++];
+        ++fzx_e1_ahead[1];
+#if ENG_PICK_AHEAD
+        if (ahead.cursor == ahead.n) ahead.kept = 1;   /* only the full n-tick take keeps the early pick */
+#endif
+        return true;
+    }
+    ahead.valid = 0;
+    if (!contact_zero) ++fzx_e1_ahead[10];
+    return false;
+}
+#endif
+#if ENG_PHYS_AHEAD && !ENG_ATTACKS
 /* Everything after the physics of one tick: the sound's read, the field's copy, the count, the finish hook and the checkpoint. */
 #if ENG_FX
 #define AFTER_PARAM bool accel
@@ -225,15 +373,99 @@ static void step_once(sh2z_vd_input_t *in) {
     fzx_phys_step(&course, &body, &fzx_phys_rules, in);
     after_step(AFTER_ARG((in->pressed & SH2Z_VD_BTN_ACCEL) != 0u));
 }
-
 #else
 static void step_once(sh2z_vd_input_t *in) {
+#if ENG_ATTACKS
+    sh2z_vd_contact_t contact;
+#if E1_FIELD && ENG_BAL_EARLY
+    /* Contact needs every rival at this tick: step the field's pending ticks first (the last tick of a
+     * frame still steps after the kick). With ENG_ATK_DEFER, this tick's contact instead waits behind
+     * the one field tick still queued when it provably gives the player nothing
+     * (fzx_atk_player_clear); both then run after the slave's kick, in the original order. */
+    bool deferred = false;
+#if ENG_ATK_DEFER
+    if (ahead_ok) {
+        ahead_ok = 0;
+        if (field_pending) ++fzx_atk_defer_report[6];
+        contact = ahead_contact;
+        fzx_atk_release_hooks();
+        deferred = true;
+        ++fzx_atk_defer_report[5];
+    } else if (field_pending == 1u && !field_contacts) {
+        ++fzx_atk_defer_report[3];
+        int32_t pd, pl;
+        APROF_T(ct);
+        fzx_field_player_line(&body, &pd, &pl);
+        const bool clear_now = fzx_atk_player_clear(&body, pd, pl, true);
+        APROF(12, ct);
+        if (clear_now) {
+            field_bodies[field_pending] = body; field_contact[field_pending] = 1u; ++field_pending; ++field_contacts;
+            memset(&contact, 0, sizeof(contact));
+            deferred = true;
+            ++fzx_atk_defer_report[0];
+        }
+#if ENG_ATK_LAG
+        else {
+            /* P1: not provably clear. The contact still waits behind the field tick (rivals exact); the player's share lags one tick. */
+            field_bodies[field_pending] = body; field_contact[field_pending] = 2u; ++field_pending; ++field_contacts;
+            memset(&contact, 0, sizeof(contact));
+            deferred = true;
+            ++fzx_atk_defer_report[7];
+        }
+#endif
+    }
+#endif
+    if (!deferred) {
+        APROF_T(fr);
+        fzx_drive_field_run();
+        APROF(10, fr);
+#if ENG_ATK_DEFER
+        ++fzx_atk_defer_report[1];
+        if (!ATK_HUNTER_ON()) {
+            /* The field ticks before this contact have run. The player's step needs only the player's part of the contact (its pairs with the rivals
+             * in reach); every other pair, the rivals' pushes, damage and credits wait behind the slave's kick, in the queue, before the next field tick
+             * (the contact is the two parts, engine_attacks.c: the same result in the same order of effects on the rivals). */
+            APROF_T(ft);
+            fzx_atk_contact_player(&body, &contact);
+            APROF(13, ft);
+            field_bodies[field_pending] = body; field_contact[field_pending] = 3u; ++field_pending; ++field_contacts;
+            ++fzx_atk_defer_report[10];
+        } else
+#endif
+        /* Every racer-racer contact first (engine_attacks.c), then the player's step with its share. */
+        fzx_atk_contact(&body, &contact);
+    }
+#else
+    fzx_atk_contact(&body, &contact);
+#endif
+#if ENG_ATK_LAG
+    if (lag_have) {   /* the player's share of the lagged contact of the tick before (P1) */
+        lag_have = 0u;
+        if (lag_share.push[0] | lag_share.push[1] | lag_share.push[2] | lag_share.damage | lag_share.hit | lag_share.regain) {
+            for (unsigned c = 0; c < 3u; ++c) contact.push[c] += lag_share.push[c];
+            contact.damage += lag_share.damage; contact.regain += lag_share.regain; contact.hit |= lag_share.hit;
+            ++fzx_atk_defer_report[8];
+        }
+    }
+#endif
+#if ENG_PHYS_AHEAD
+    if (!ahead_take(!(contact.push[0] | contact.push[1] | contact.push[2] | contact.damage | contact.hit | contact.regain)))
+#endif
+    {
+        APROF_T(ps);
+        phys_step_contact(&course, &body, &fzx_phys_rules, in, &contact);
+        APROF(5, ps);
+    }
+#else
+    APROF_T(ps);
     fzx_phys_step(&course, &body, &fzx_phys_rules, in);
+    APROF(5, ps);
+#endif
 #if ENG_GHOST
-    fzx_ghost_tick(&body);
+    fzx_ghost_tick(&body);   /* modes: after each committed tick (the step, taken or stepped) */
 #endif
 #if ENG_FX
-    fzx_fx_tick(&body, course.vehicle.max_energy, (in->pressed & SH2Z_VD_BTN_ACCEL) != 0u); /* race effects: read only */
+    fzx_fx_tick(&body, course.vehicle.max_energy, (in->pressed & SH2Z_VD_BTN_ACCEL) != 0u); /* race effects: read only (after the step, taken or stepped) */
 #endif
 #if ENG_SND
     engine_snd_tick(&body, &course.vehicle, course.track.laps); /* reads the state only */
@@ -241,6 +473,9 @@ static void step_once(sh2z_vd_input_t *in) {
 #if E1_FIELD && ENG_BAL_EARLY
     /* The field steps after the kick (fzx_drive_field_run) on this tick's player state. */
     if (field_pending >= FIELD_PENDING_MAX) fzx_drive_field_run();
+#if ENG_ATTACKS
+    field_contact[field_pending] = 0;
+#endif
     field_bodies[field_pending++] = body;
 #elif E1_FIELD
     {
@@ -270,9 +505,85 @@ static void step_once(sh2z_vd_input_t *in) {
         fzx_e1_report[8] = ticks / CHECKPOINT_EVERY;
     }
 }
-
 #endif
-#if ENG_PHYS_AHEAD
+
+#if ENG_PHYS_AHEAD && ENG_ATTACKS
+/* The pad word of this frame (the override the scripts poke, else the Saturn pad). */
+static uint16_t pad_read(void) {
+    uint16_t pad = 0;
+    const uint32_t o = fzx_e1_pad_override;
+    if (o & 0x10000u) pad = (uint16_t)o;
+    else {
+        smpc_peripheral_digital_t d = {0};
+        smpc_peripheral_process();
+        smpc_peripheral_digital_port(1, &d);
+        if (d.connected) pad = d.pressed.raw; /* Yaul: "pressed" is the current state */
+    }
+    return pad;
+}
+#if ENG_ATTACKS
+/* The prediction steps with the contact entry and a zero contact (the same call as a deferred tick's), never a second
+ * physics entry: the zero contact is passed through an opaque pointer so the compiler does not clone the step for a constant
+ * (a plain-step clone costs 30 KB of code, which the scenes image does not have). */
+static const sh2z_vd_contact_t ahead_zero_contact;
+static inline void ahead_step(sh2z_vd_body_t *b, const sh2z_vd_input_t *in) {
+    const sh2z_vd_contact_t *z = &ahead_zero_contact;
+    __asm__ volatile("" : "+r"(z));
+    phys_step_contact(&course, b, &fzx_phys_rules, in, z);
+}
+#else
+static inline void ahead_step(sh2z_vd_body_t *b, const sh2z_vd_input_t *in) { fzx_phys_step(&course, b, &fzx_phys_rules, in); }
+#endif
+void fzx_drive_ahead_prepare(uint32_t req) {
+    ahead.valid = 0;
+#if ENG_PICK_AHEAD
+    ahead.view = 0; ahead.kept = 0;
+#endif
+    if (!req || req > AHEAD_MAX) return;
+#if ENG_ATTACKS
+    if (ATK_HUNTER_ON()) return;   /* the scripted hunter reads the field and the attack state: never predicted */
+#endif
+    sh2z_vd_body_t b = body;
+    uint16_t pv = prev_n64;
+    uint32_t k = 0, t = ticks;
+    if (fzx_e1_driver) {
+        for (; k < req && t < RACE_END_TICK; ++k, ++t) {
+            uint16_t button = t >= RACE_START_TICK ? N64_A : 0u;
+            signed char sx = 0;
+            if (b.intro == 0) {
+#if E1_DRIVER == 2
+                sx = fzx_e1_driver == 2u ? fzx_drive_ahead(&course.track, &b, 0.1f, &button) : driver_stick_of(&b);
+#else
+                sx = driver_stick_of(&b);
+#endif
+                if (E1_DRIVER_BOOST > 0 && t % E1_DRIVER_BOOST == 0u) button |= N64_B;
+            }
+            sh2z_vd_input_t in;
+            in.held = fzx_phys_buttons_n64(button);
+            in.pressed = fzx_phys_buttons_n64((uint16_t)((pv ^ button) & button));
+            in.released = fzx_phys_buttons_n64((uint16_t)((pv ^ button) & pv));
+            in.stick_x = sx; in.stick_y = 0;
+            pv = button;
+            ahead.in[k] = in; ahead.btn[k] = button;
+            ahead_step(&b, &in);
+            ahead.after[k] = b;
+        }
+    } else {
+        FzxPadState ps = pad_state;
+        sh2z_vd_input_t in;
+        ahead.pad = pad_read();
+        fzx_phys_pad(&ps, ahead.pad, &in);
+        for (; k < req; ++k) {
+            ahead_step(&b, &in);
+            ahead.after[k] = b;
+            in.pressed = 0; in.released = 0;
+        }
+    }
+    ahead.req = req; ahead.n = k; ahead.cursor = 0; ahead.from_ticks = ticks; ahead.valid = 1;
+    ++fzx_e1_ahead[0];
+}
+#endif
+#if ENG_PHYS_AHEAD && !ENG_ATTACKS
 /* The pad word of this frame (the override the scripts poke, else the Saturn pad). */
 static uint16_t pad_read(void) {
     uint16_t pad = 0;
@@ -287,7 +598,6 @@ static uint16_t pad_read(void) {
     return pad;
 }
 
-#if ENG_PHYS_AHEAD
 /* ENG_PHYS_AHEAD (claude/speed-5): the next frame's physics ticks are computed in the master's idle time at the end of
  * this frame (fzx_drive_ahead_prepare, called by the loop while VDP1's previous frame is still being drawn) on a copy of the
  * player's state, and the next fzx_drive_step takes them instead of stepping: the player's state, the tick count, the sound's
@@ -369,6 +679,7 @@ void fzx_drive_ahead_prepare(uint32_t req) {
 }
 #endif
 
+#if ENG_PHYS_AHEAD && !ENG_ATTACKS
 void fzx_drive_step(uint32_t n) {
 #if ENG_PHYS_AHEAD
     bool taken = false;
@@ -434,8 +745,26 @@ void fzx_drive_step(uint32_t n) {
     }
 #else
 void fzx_drive_step(uint32_t n) {
+#if ENG_PHYS_AHEAD
+    if (ahead.valid && !(ahead.from_ticks == ticks && ahead.req == n)) { ahead.valid = 0; ++fzx_e1_ahead[3]; }
+#endif
     if (fzx_e1_driver) {
         for (uint32_t k = 0; k < n && ticks < RACE_END_TICK; ++k) {
+#if ENG_PHYS_AHEAD && ENG_ATTACKS
+            if (ahead.valid && ahead.cursor == k && k < ahead.n && ticks == ahead.from_ticks + k) {
+                /* The prediction still holds for this tick (every tick before it was taken, so the state is the one it stepped from): its
+                 * driver input is this tick's input (the driver reads only the state and the tick count). */
+                sh2z_vd_input_t in = ahead.in[k];
+                prev_n64 = ahead.btn[k];
+                ++fzx_e1_ahead[11];
+                step_once(&in);
+                if (ticks == RACE_END_TICK) {
+                    const uint64_t h = fnv64_body(&body);
+                    fzx_e1_report[5] = ticks; fzx_e1_report[6] = (uint32_t)(h >> 32); fzx_e1_report[7] = (uint32_t)h;
+                }
+                continue;
+            }
+#endif
             uint16_t button = ticks >= RACE_START_TICK ? N64_A : 0u;
             signed char sx = 0;
             if (body.intro == 0) {
@@ -446,6 +775,18 @@ void fzx_drive_step(uint32_t n) {
 #endif
                 if (E1_DRIVER_BOOST > 0 && ticks % E1_DRIVER_BOOST == 0u) button |= N64_B;
             }
+#if ENG_ATTACKS
+            /* fzx_e1_driver 2: the scripted hunter (engine_attacks.c), the 5-KO scenario. */
+            if (ATK_HUNTER_ON() && body.intro == 0) {
+                uint16_t hb; int8_t hs;
+#if E1_FIELD && ENG_BAL_EARLY
+                fzx_drive_field_run(); /* the hunter reads the field: step it to this tick first */
+#endif
+                (void)fzx_atk_hunter(&body, &hb, &hs);
+                if (ticks >= RACE_START_TICK) button = hb;
+                sx = hs;
+            }
+#endif
             sh2z_vd_input_t in;
             in.held = fzx_phys_buttons_n64(button);
             in.pressed = fzx_phys_buttons_n64((uint16_t)((prev_n64 ^ button) & button));
@@ -459,6 +800,10 @@ void fzx_drive_step(uint32_t n) {
             }
         }
     } else if (n) {
+#if ENG_PHYS_AHEAD
+        const uint16_t pad = pad_read();
+        if (ahead.valid && pad != ahead.pad) { ahead.valid = 0; ++fzx_e1_ahead[2]; }
+#else
         uint16_t pad = 0;
         const uint32_t o = fzx_e1_pad_override;
         if (o & 0x10000u) pad = (uint16_t)o;
@@ -468,6 +813,7 @@ void fzx_drive_step(uint32_t n) {
             smpc_peripheral_digital_port(1, &d);
             if (d.connected) pad = d.pressed.raw; /* Yaul: "pressed" is the current state */
         }
+#endif
         sh2z_vd_input_t in;
         fzx_phys_pad(&pad_state, pad, &in);
         for (uint32_t k = 0; k < n; ++k) {
@@ -475,6 +821,9 @@ void fzx_drive_step(uint32_t n) {
             in.pressed = 0; in.released = 0; /* one edge per press: the later ticks hold */
         }
     }
+#if ENG_PHYS_AHEAD
+    ahead.valid = 0;
+#endif
 #endif
     fzx_e1_report[0] = ticks; fzx_e1_report[1] = (uint32_t)body.laps_done; fzx_e1_report[2] = (uint32_t)body.race_time;
     fzx_e1_report[3] = (body.flags & SH2Z_VD_FINISHED) ? 1u : 0u; fzx_e1_report[4] = (uint32_t)body.speed;
@@ -868,6 +1217,15 @@ void fzx_drive_reset(void) {
 #endif
 #if E1_FIELD && ENG_BAL_EARLY
     field_pending = 0; /* player states a left race never handed to the field */
+#if ENG_ATTACKS
+    field_contacts = 0;
+#if ENG_ATK_DEFER
+    ahead_ok = 0; /* a contact run ahead for a tick the left race never took (its held hooks are dropped) */
+#if ENG_ATK_LAG
+    lag_have = 0;
+#endif
+#endif
+#endif
 #endif
 #if E1_FIELD
     /* The rival field back to its grid (the pack is resident; no CD read) and the per-car draw state. */

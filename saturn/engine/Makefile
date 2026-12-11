@@ -95,6 +95,13 @@ FZX_CUP_DIAG_CATALOG ?= 0
 # Engine gate control (tools/engine_gate.py ctl-menus): 1 links a probe that holds one menu frame for 3 fields
 # when fzx_scn_stall_ctl is written. Diagnostic only; 0 (default) compiles nothing.
 ENG_SCN_STALL_CONTROL ?= 0
+# ENG_GATE_COURSE (engine gate and test builds only; claude/attacks-6): 1 links a probe word (fzx_scn_gp_course, 0x100 | course) that sets the
+# course LOAD takes in a Grand Prix, so any course runs as a GP race with rivals (the cup decides the course otherwise). Needs ENG_SCENES=1
+# and ENG_ATTACKS=1 (the attacks gate is its only user); 0 (default) compiles nothing, and ENG_ATTACKS=0 forces it off.
+ENG_GATE_COURSE ?= 0
+ifeq ($(filter 0 1,$(ENG_GATE_COURSE)),)
+$(error ENG_GATE_COURSE must be 0 or 1)
+endif
 # ENG_MODES (scenes image; claude/modes, plan P3 item 3): the race modes (engine_modes.c): Time Attack alone, Practice and
 # Death Race without a lap-count finish, Death Race's rivals at half energy, Grand Prix and Practice keeping no times, and
 # the SELECT placeholder's mode walk (C) and the harness probe 0x400. On by default in every scenes image (the owner's mode
@@ -217,6 +224,17 @@ E2_EMIT_LINK ?= $(if $(filter 1,$(E2_EARLY)),$(E2_EMIT_EXACT),0)
 E2_EMIT_CULL ?= $(if $(filter 1,$(E2_CULL)),$(E2_EMIT_EXACT),0)
 # E2_EMIT_YAW (exact; needs E2_EMIT_POSE=1): the yaw bin climbed from each car's last bin (convex bins only).
 E2_EMIT_YAW ?= $(if $(filter 1,$(E2_EMIT_POSE)),$(E2_EMIT_EXACT),0)
+# ENG_ATTACKS (lane claude/attacks, generated/ATTACKS-PLAN.md): racer-racer contact, side and spin attacks,
+#   damage, spin-out, retirement and KO credit for the player and the field (engine_attacks.c, SH2ZAM
+#   body-contact-1 and vehicle-dynamics-3). Needs E1_FIELD with E2_PACK and E2_FASTPOSE, the attack
+#   tables (tools/attacks_tables.py, local) and an SH2ZAM checkout with body-contact-1. Default 1 on every image that has
+#   the field (owner, 2026-11-22: "close enough"); 0 is the identity arm (the images without attacks, as before this switch).
+ENG_ATK_DEFER ?= 1
+# ENG_ATK_LAG (approximation P1, lane claude/attacks-cost-3; needs ENG_ATTACKS=1, ENG_ATK_DEFER=1 and ENG_BAL_EARLY=1, the field queue it uses): a second tick whose contact is not provably clear
+#   waits behind the field tick too, and the player's share of it (push, damage, regain, hit) reaches the player one tick later. Rivals exact.
+#   0 default: P1 FAILED the powered outcome check (tools/attacks_lag_freeze2.md: 10 of 30 rows break, player damage and the place statistic); 1 builds the lagged arm (HOST: fzx-atk --order lag).
+ENG_ATK_LAG ?= 0
+ENG_ATTACKS ?= $(if $(filter-out 0,$(E1_FIELD)),$(if $(and $(filter 1,$(E2_PACK)),$(filter 1,$(E2_FASTPOSE))),1,0),0)
 # ENG_PACE: frame pacing. 0 as built (a frame as soon as it is ready); 1 adaptive (a two-field gap
 #   after a VDP1 draw longer than a field); 2 the 30 fps lock (presents never one field apart);
 #   3 probe (Yaul's fixed interval ENG_VDP1_INTERVAL); 4 the pipelined 30 fps lock (frame N+1 is
@@ -382,6 +400,14 @@ ENG_RIVAL_BEHAVE ?= 1
 ifeq ($(filter 0 1,$(ENG_RIVAL_BEHAVE)),)
 $(error ENG_RIVAL_BEHAVE must be 0 or 1)
 endif
+# ENG_RIVAL_RECHARGE (field images with ENG_RIVAL_SURFACE=1; SH2ZAM line-field-15): a rival on a recharge strip refills by 0.008 of its own
+# maximum energy a tick (racer.c 5458-5467, energyIncrease), not while in the air, falling, crashed or spinning out; a rival driven by the
+# attacks takes the same rule (sh2z_field_recharge). The pit matters once the attacks hurt the rivals. Default: on when the pin has
+# line-field-15, off before it (the field's one flat rate, as before); only with ENG_ATTACKS=1 (an image without the attacks is the base).
+ENG_RIVAL_RECHARGE ?= $(if $(and $(filter-out 0,$(E1_FIELD)),$(filter 1,$(ENG_ATTACKS)),$(filter 1,$(E2_PACK)),$(filter 1,$(ENG_RIVAL_SURFACE)),$(shell grep -l 'line-field-15' $(SH2ZAM_ROOT)/saturn/include/sh2zam/line_field_experimental.h 2>/dev/null)),1,0)
+ifeq ($(filter 0 1,$(ENG_RIVAL_RECHARGE)),)
+$(error ENG_RIVAL_RECHARGE must be 0 or 1)
+endif
 # ENG_RIVAL_CLASS (field images, E2_PACK=1; line-field-5 (d)): the rivals race the class's own rows (C-097: the
 # source's target tables are course * 4 + difficulty): generated/.../rivals/rivals_field_class.h (tools/rivals_field_header.py
 # --classes, four reference GP reports) and, in the one-disc image, generated/courses/select/course_class.c
@@ -439,6 +465,14 @@ endif
 ifneq ($(E1_FIELD),0)
 ifneq ($(E1_CLOSEUP):$(E1_CLOSEUP_EARLY),1:1)
 $(error E1_FIELD needs E1_CLOSEUP=1 E1_CLOSEUP_EARLY=1)
+endif
+endif
+ifeq ($(filter 0 1,$(ENG_ATTACKS)),)
+$(error ENG_ATTACKS must be 0 or 1)
+endif
+ifeq ($(ENG_ATTACKS),1)
+ifneq ($(if $(filter-out 0,$(E1_FIELD)),1,0):$(E2_PACK):$(E2_FASTPOSE),1:1:1)
+$(error ENG_ATTACKS=1 needs E1_FIELD with E2_PACK=1 E2_FASTPOSE=1)
 endif
 endif
 # The racer sprite set the player is drawn from.
@@ -504,6 +538,9 @@ SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 0,$(E0_PRELUDE_WINDOW)),-pw0,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 0,$(E0_PRELUDE_DIV)),-pd0,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_CDDA)),-cdda$(ENG_CDDA_MUSIC)$(if $(filter-out 0,$(ENG_CDDA_LOOPTEST)),-lt$(ENG_CDDA_LOOPTEST),),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_SND)),-snd$(ENG_SND_MUSIC)$(if $(filter-out 0,$(ENG_SND_FADETEST)),-ft$(ENG_SND_FADETEST),),)
+SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_ATTACKS)),-atk$(if $(filter 0,$(ENG_ATK_DEFER)),0,),)
+SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(and $(filter 1,$(ENG_ATTACKS)),$(filter 0,$(ENG_ATK_LAG))),-lag0,)
+SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_RIVAL_RECHARGE)),-rch,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(ENG_SND_MENU_TEST)),-smt$(ENG_SND_MENU_TEST),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_SND)),$(if $(filter-out 0,$(ENG_SND_RACE_TEST)),-srt$(ENG_SND_RACE_TEST),),)
 # Master/slave balance (claude/balance); each 0 = the frame split as it was.
@@ -578,6 +615,7 @@ SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_RIVAL_CLASS)),-cls,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_MODES)),-modes,)$(if $(filter 1,$(ENG_GHOST)),-ghost,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_CADENCE_STALL_CONTROL)),-cadstall,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_SCN_STALL_CONTROL)),-stallctl,)
+SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(and $(filter 1,$(ENG_GATE_COURSE)),$(filter 1,$(ENG_ATTACKS)),$(filter 1,$(ENG_SCENES))),-gatecourse,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(ENG_SMPC_OVERLAP_CONTROL)),-smpcctl$(ENG_SMPC_OVERLAP_CONTROL),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_LOW_HOT_CONTROL)),-hotctl,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(FZX_CD_TRACE)),-cdtrace$(FZX_CD_TRACE),)
@@ -666,6 +704,7 @@ SH2ZAM_UNITS := sh2zam.c sh2zam_angles.c sh2zam_batch_sh2.c sh2zam_box2.c sh2zam
     $(if $(filter-out 0,$(E1_FIELD)),$(if $(filter 1,$(E2_EMIT_CMD) $(E2_EMIT_POSE) $(E2_EMIT_YAW)),sh2zam_rotation_sprite3.c,),) \
     $(if $(filter 1,$(E1_CLOSEUP)),sh2zam_vehicle.c sh2zam_view_indexed.c sh2zam_pose.c,) \
     $(if $(filter-out 0,$(E1_FIELD)),sh2zam_line_follower.c sh2zam_line_field.c $(if $(filter 1,$(E2_PACK)),$(if $(filter 1,$(ENG_RIVAL_SURFACE)),sh2zam_trig12.c,),),) \
+    $(if $(filter 1,$(ENG_ATTACKS)),sh2zam_body_contact.c sh2zam_vehicle_contact.c $(if $(filter 1,$(ENG_TUBES)),sh2zam_vehicle_contact2.c,),) \
     $(if $(filter 1,$(ENG_SCENES)),sh2zam_scene.c,)     $(if $(filter 2,$(ENG_BAL_CLOUDS)),sh2zam_dual_claim.c,) \
     $(if $(filter 1,$(ENG_FX)),sh2zam_effect_pool.c $(if $(filter 2,$(ENG_BAL_CLOUDS)),,sh2zam_dual_claim.c),)
 
@@ -678,7 +717,7 @@ SH_SRCS := engine_main.c engine_scene.c engine_path.c \
     $(GC)/course_record.c \
     $(if $(filter 1,$(FZX_E1_DRIVE)),engine_drive.c ../physics_native.c,) \
     $(if $(filter 1,$(E1_CLOSEUP)),engine_closeup.c ../../src/fzx_vehicle.c ../../src/fzx_vehicle_draw.c,) \
-    $(if $(filter-out 0,$(E1_FIELD)),engine_field.c,) $(if $(filter 1,$(ENG_FX)),engine_fx.c,) \
+    $(if $(filter-out 0,$(E1_FIELD)),engine_field.c,) $(if $(filter 1,$(ENG_ATTACKS)),engine_attacks.c,) $(if $(filter 1,$(ENG_FX)),engine_fx.c,) \
     $(if $(filter 1,$(ENG_SCENES)),engine_scenes.c engine_records.c engine_load_fast.c engine_cup.c $(if $(filter 1,$(ENG_MODES)),engine_modes.c engine_mode_entry.c,) $(if $(filter 1,$(ENG_GHOST)),engine_ghost.c engine_ghost_race.c,),) $(if $(filter 1,$(ENG_ROSTER)),engine_roster.c,) \
     $(addprefix $(SH2ZAM_ROOT)/saturn/src/,$(sort $(SH2ZAM_UNITS)))
 ifeq ($(ENG_COUNTDOWN),1)
@@ -705,6 +744,19 @@ endif
 SH_CFLAGS += -DENG_DSP_BANDS=$(ENG_DSP_BANDS) -DENG_DSP_BANDS_CHECK=$(ENG_DSP_BANDS_CHECK) -DENG_DSP_BANDS_CORRUPT=$(ENG_DSP_BANDS_CORRUPT)
 endif
 
+# ENG_ATK_PROF (diagnostic, drive images; changes timing slightly): attack and contact sub-steps per
+# frame row in fzx_atk_prof (engine_atk_prof.h). Default 0.
+ENG_ATK_PROF ?= 0
+ifeq ($(ENG_ATK_PROF),1)
+SH_CFLAGS += -DENG_ATK_PROF=1
+endif
+# ENG_ATK_DEFER (with ENG_ATTACKS=1; lane claude/attacks-5): a tick's contact that provably cannot reach
+# the player waits, with the field tick before it, until after the slave's kick (same results). 1 default;
+# 0 is the control (contact before every step, as attacks-4).
+ifeq ($(ENG_ATTACKS),1)
+SH_CFLAGS += -DENG_ATK_DEFER=$(ENG_ATK_DEFER)
+SH_CFLAGS += -DENG_ATK_LAG=$(ENG_ATK_LAG)
+endif
 SH_CFLAGS += -DENG_BAL_CLOUDS=$(ENG_BAL_CLOUDS) -DENG_BAL_EARLY=$(ENG_BAL_EARLY) -DENG_BAL_FORCE=$(ENG_BAL_FORCE) -DENG_BAL_HASH=$(ENG_BAL_HASH) -DENG_BAL_PREWARM=$(ENG_BAL_PREWARM) -DENG_BAL_SPLIT=$(ENG_BAL_SPLIT) -DENG_PHYS_AHEAD=$(ENG_PHYS_AHEAD) -DENG_PICK_AHEAD=$(ENG_PICK_AHEAD) -DENG_PICK_AHEAD_CONTROL=$(ENG_PICK_AHEAD_CONTROL)
 SH_CFLAGS += -DENG_CADENCE_STALL_CONTROL=$(ENG_CADENCE_STALL_CONTROL)
 SH_CFLAGS += -DENG_PACE=$(ENG_PACE) $(if $(filter 3,$(ENG_PACE)),-DENG_VDP1_INTERVAL=$(ENG_VDP1_INTERVAL),) $(if $(filter 4,$(ENG_PACE)),-DENG_PACE_LEAD=$(ENG_PACE_LEAD) -DENG_PACE_EARLY_CONTROL=$(ENG_PACE_EARLY_CONTROL) -DENG_PACE_HUD_LEAD=$(ENG_PACE_HUD_LEAD),) -DFZX_ENGINE=1 -DFZX_FRAME_PROFILE=1 -DFZX_VDP1_DBANK=$(FZX_VDP1_DBANK) \
@@ -766,7 +818,7 @@ endif
 ifneq ($(E1_FIELD),0)
 # FZX_CLOSEUP_CARS: 3D slots (engine_field.h FZX_FIELD_K_MAX).
 SH_CFLAGS += -DE1_FIELD=$(E1_FIELD) -DFZX_CLOSEUP_CARS=6
-SH_CFLAGS += -DENG_RIVAL_SURFACE=$(ENG_RIVAL_SURFACE) -DENG_RIVAL_BEHAVE=$(ENG_RIVAL_BEHAVE) -DENG_RIVAL_CLASS=$(ENG_RIVAL_CLASS) -DE2_PACK=$(E2_PACK) -DE2_FASTPOSE=$(E2_FASTPOSE) -DE2_CULL=$(E2_CULL) -DE2_LOD=$(E2_LOD) -DE2_LOD_NEAR=$(E2_LOD_NEAR) -DE2_EARLY=$(E2_EARLY) -DE2_PROF=$(E2_PROF) -DE2_FASTSPRITE=$(E2_FASTSPRITE) -DE2_ROSTER=$(E2_ROSTER)
+SH_CFLAGS += -DENG_RIVAL_SURFACE=$(ENG_RIVAL_SURFACE) -DENG_RIVAL_BEHAVE=$(ENG_RIVAL_BEHAVE) -DENG_RIVAL_RECHARGE=$(ENG_RIVAL_RECHARGE) -DENG_RIVAL_CLASS=$(ENG_RIVAL_CLASS) -DE2_PACK=$(E2_PACK) -DE2_FASTPOSE=$(E2_FASTPOSE) -DE2_CULL=$(E2_CULL) -DE2_LOD=$(E2_LOD) -DE2_LOD_NEAR=$(E2_LOD_NEAR) -DE2_EARLY=$(E2_EARLY) -DE2_PROF=$(E2_PROF) -DE2_FASTSPRITE=$(E2_FASTSPRITE) -DE2_ROSTER=$(E2_ROSTER)
 SH_CFLAGS += -DE2_EMIT_PROF=$(E2_EMIT_PROF) -DE2_EMIT_HINT=$(E2_EMIT_HINT) -DE2_EMIT_CMD=$(E2_EMIT_CMD) -DE2_EMIT_SHADOW=$(E2_EMIT_SHADOW) -DE2_EMIT_POSE=$(E2_EMIT_POSE) -DE2_EMIT_SETUP=$(E2_EMIT_SETUP) -DE2_EMIT_LINK=$(E2_EMIT_LINK) -DE2_EMIT_CULL=$(E2_EMIT_CULL) -DE2_EMIT_YAW=$(E2_EMIT_YAW)
 ifeq ($(E2_EMIT_YAW):$(E2_EMIT_POSE),1:0)
 $(error E2_EMIT_YAW needs E2_EMIT_POSE=1)
@@ -782,6 +834,23 @@ $(error E2_EMIT_POSE needs E2_CULL=1)
 endif
 ifeq ($(E2_PACK),1)
 SH_CFLAGS += -I$(GC)/rivals
+ifeq ($(ENG_ATTACKS),1)
+ifeq ($(wildcard $(SH2ZAM_ROOT)/saturn/include/sh2zam/body_contact_experimental.h),)
+$(error ENG_ATTACKS=1 needs an SH2ZAM checkout with body-contact-1 (claude/body-contact))
+endif
+ifeq ($(shell grep -l 'body-contact-2' $(SH2ZAM_ROOT)/saturn/include/sh2zam/body_contact_experimental.h 2>/dev/null),)
+$(error ENG_ATTACKS=1 needs an SH2ZAM checkout with body-contact-2 (the sorted sweep and the pair list))
+endif
+ATK_RECEIPT_CHECK := $(shell sh ../../tools/check_receipt.sh $(G)/attacks/attacks.receipt >/dev/null 2>&1 || echo attacks)
+ifneq ($(strip $(ATK_RECEIPT_CHECK)),)
+$(error Missing or stale attack tables; run tools/attacks_tables.py DECOMP generated/attacks)
+endif
+SH_CFLAGS += -DENG_ATTACKS=1 -I$(G)/attacks
+SH_CFLAGS += -DFZX_ROAD_STREAM_PIECE_CULL=1   # the road's fan pieces wholly outside the picture are not emitted (src/fzx_road_stream_draw.c)
+ifeq ($(ENG_GATE_COURSE),1)
+SH_CFLAGS += -DENG_GATE_COURSE=1   # gate and test builds only: the GP course probe word (engine_scenes.c)
+endif
+endif
 ifeq ($(ENG_FX),1)
 ifeq ($(wildcard $(SH2ZAM_ROOT)/saturn/include/sh2zam/effect_pool_experimental.h),)
 $(error ENG_FX=1 needs an SH2ZAM checkout with effect-pool-1)

@@ -657,7 +657,12 @@
    "image": "scenes-drv",
    "kind": "course",
    "script": "course_play.txt",
-   "courses": "all",
+   "courses": [
+    "mute-city-1-aside",
+    "mute-city-1-aspin",
+    "sand-ocean-1-aside",
+    "sand-ocean-1-aspin"
+   ],
    "modes": [
     "full"
    ]

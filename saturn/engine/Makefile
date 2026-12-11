@@ -81,6 +81,14 @@ ENG_P3_UI ?= $(ENG_SCENES)
 # Roster LOAD phase (scenes, with E2_ROSTER): the field's sets from ROSTERZ.PAK, compressed and read
 # selectively (tools/racer_stream.py pack + tools/roster_select_identity.py into generated/roster, local only).
 ENG_ROSTER ?= 0
+# ENG_GUEST_RIVAL (gate and measurement only, default 0; needs ENG_ROSTER=1): draw rival id ENG_GUEST_R from Dr. Robotnik's roster
+# sets (family 33, keys grobos0) and rival id ENG_GUEST_M from Metal Sonic's (family 34, gmetals0). Sprites only: the rival's machine,
+# physics, tuning and attacks are the row's own. 0 leaves the image as it was.
+ENG_GUEST_RIVAL ?= 0
+# ENG_ROSTER_CHECK: 1 (default) keeps the scenes image's 60 KiB inflate-and-hash roster self-check; 0 drops it (needed for the roster to link in the scenes image).
+ENG_ROSTER_CHECK ?= 1
+ENG_GUEST_R ?= 0
+ENG_GUEST_M ?= 0
 # Original front-end test mode. Release defaults to fresh-save access.
 FZX_MENU_UNLOCK_ALL ?= 0
 # Guest pack bits 33 (Robotnik) and 34 (Metal Sonic).
@@ -496,7 +504,7 @@ OUTDIR_E1FIELD := $(OUTDIR_E1FIELD)$(if $(filter 1,$(ENG_FX)),-fx$(if $(filter-o
 OUTDIR_E1SCN := -scn$(if $(filter 1,$(FZX_CUP_DIAG_CATALOG)),-gpdiag,)
 OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter 1,$(FZX_MENU_UNLOCK_ALL)),-open,)
 OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter-out 0,$(FZX_GUEST_MASK)),-gm$(FZX_GUEST_MASK),)
-OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter 1,$(ENG_ROSTER)),-ro,)
+OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter 1,$(ENG_ROSTER)),-ro$(if $(filter 0,$(ENG_ROSTER_CHECK)),n,),)$(if $(filter 1,$(ENG_GUEST_RIVAL)),-gr$(ENG_GUEST_R)x$(ENG_GUEST_M),)
 OUTDIR_E1CLOSE := -ab$(E1_CLOSEUP)
 OUTDIR_E1CLOSE := $(OUTDIR_E1CLOSE)$(if $(filter 1,$(E1_CLOSEUP_EARLY)),e,)
 OUTDIR_E1CLOSE := $(OUTDIR_E1CLOSE)$(if $(filter-out 0,$(E1_FIELD)),$(OUTDIR_E1FIELD),)
@@ -883,6 +891,12 @@ ifeq ($(wildcard $(G)/roster/roster_identity.h),)
 $(error E2_ROSTER needs generated/roster/roster_identity.h (tools/roster_identity.py ROSTER.PAK SHA256 OUT))
 endif
 SH_CFLAGS += -I$(G)/roster
+endif
+ifeq ($(ENG_ROSTER_CHECK),0)
+SH_CFLAGS += -DENG_ROSTER_CHECK=0
+endif
+ifeq ($(ENG_GUEST_RIVAL),1)
+SH_CFLAGS += -DENG_GUEST_RIVAL=1 -DENG_GUEST_R=$(ENG_GUEST_R) -DENG_GUEST_M=$(ENG_GUEST_M)
 endif
 endif
 endif

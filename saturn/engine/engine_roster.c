@@ -4,6 +4,9 @@
 #include "engine_roster.h"
 #include "texture_cd.h"
 #include "rosterz_identity.h"
+#ifndef ENG_GUEST_RIVAL
+#define ENG_GUEST_RIVAL 0
+#endif
 
 volatile uint32_t fzx_roster_report[16];
 
@@ -15,7 +18,15 @@ static const uint8_t *block_at[FZX_RZ_SETS]; /* loaded block of each set, NULL i
 
 static int find(uint32_t family, unsigned prof) {
     static const char names[2][4] = { { 'n', 'e', 'a', 'r' }, { 'f', 'a', 'r', 0 } };
+#if ENG_GUEST_RIVAL
+    /* The guests' sets (families 33 and 34, ENG_GUEST_RIVAL builds): Dr. Robotnik grobos0, Metal Sonic gmetals0. */
+    static const char guest_key[2][8] = { { 'g', 'r', 'o', 'b', 'o', 's', '0', 0 }, { 'g', 'm', 'e', 't', 'a', 'l', 's', '0' } };
+    const char key_g[8] = { 'c', (char)('0' + family / 10u), (char)('0' + family % 10u), 's', '1', 0, 0, 0 };
+    const char *const keyp = (family == 33u || family == 34u) ? guest_key[family - 33u] : key_g;
+    const char *const key = keyp;
+#else
     const char key[8] = { 'c', (char)('0' + family / 10u), (char)('0' + family % 10u), 's', '1', 0, 0, 0 };
+#endif
     for (unsigned i = 0; i < FZX_RZ_SETS; ++i)
         if (!memcmp(fzx_rz_sets[i].key, key, 8) && !memcmp(fzx_rz_sets[i].prof, names[prof & 1u], 4)) return (int)i;
     return -1;

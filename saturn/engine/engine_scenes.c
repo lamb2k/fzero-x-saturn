@@ -68,6 +68,12 @@ _Static_assert(FZX_MODE_REC_TA == FZX_REC_TA && FZX_MODE_REC_DEATH == FZX_REC_DE
  * rivals; this measures the E2 field's load). [0] fields, [1] raw FNV of the inflated
  * check set (family 0 near), [2] its expected FNV, [3] check result (1 equal). */
 volatile uint32_t fzx_scn_roster[8];
+/* ENG_ROSTER_CHECK (default 1): the 60 KiB inflate-and-hash self-check of the first loaded set. 0 drops it (and its buffer) from the
+ * image: the scenes image's work RAM does not hold the roster with it (ee14a85: over by 45,584 B). */
+#ifndef ENG_ROSTER_CHECK
+#define ENG_ROSTER_CHECK 1
+#endif
+#if ENG_ROSTER_CHECK
 static uint8_t roster_check[60u * 1024u] __attribute__((aligned(4)));
 static void nibble_mirror(uint8_t *row, uint32_t bytes) {
     for (uint32_t i = 0, j = bytes - 1u; i < j; ++i, --j) {
@@ -102,6 +108,7 @@ static uint32_t roster_inflate_fnv(uint32_t family, unsigned prof) {
     for (uint32_t i = 0; i < set->bytes; ++i) h = (h ^ roster_check[i]) * 16777619u;
     return h;
 }
+#endif
 #endif
 #include "engine_drive.h"
 #ifndef ENG_FX
@@ -2083,6 +2090,7 @@ static void load_tick(void *u, uint32_t s) {
         {   /* The roster: fzx_race_load has loaded the field's families selectively
              * (fzx_drive_roster_load, fzx_scn_roster[0] its fields). Check: the first
              * loaded family's near set, inflated back to RSP1 1.1, against its raw FNV. */
+#if ENG_ROSTER_CHECK
             uint32_t fam = 0;
             while (fam < 30u && !fzx_roster_set(fam, FZX_ROSTER_NEAR)) ++fam;
             const char key[5] = { 'c', (char)('0' + fam / 10u), (char)('0' + fam % 10u), 's', '1' };
@@ -2093,6 +2101,7 @@ static void load_tick(void *u, uint32_t s) {
                     fzx_scn_roster[2] = fzx_rz_sets[i].raw_fnv;
             fzx_scn_roster[3] = fzx_scn_roster[1] && fzx_scn_roster[1] == fzx_scn_roster[2];
             fzx_scn_roster[4] = fam;
+#endif
             fzx_scn_stamp(7);
         }
 #endif

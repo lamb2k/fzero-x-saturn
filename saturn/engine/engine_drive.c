@@ -1616,6 +1616,9 @@ static bool sprite_camera_memo(const fzx_view_t *view, const fzx_engine_cam_t *c
 fzx_emit_seg_t fzx_emit_segs[2u * FZX_FIELD_K_MAX + 2u];
 unsigned fzx_emit_nsegs;
 #endif
+#ifndef ENG_GUEST_RIVAL
+#define ENG_GUEST_RIVAL 0
+#endif
 #if E2_ROSTER
 /* ---- E2_ROSTER: each rival from its own machine's sets ------------------------------
  * The private roster pack (directory of 32-byte entries, sets 2,048-aligned) goes whole into
@@ -1651,6 +1654,27 @@ static const sh2z_rspr_set_t *roster_find(const uint8_t *pak, const char key[8],
     }
     return 0;
 }
+/* ENG_GUEST_RIVAL (gate and measurement builds only, default 0; needs ENG_ROSTER=1): the sprite family of a rival id.
+ * The row's machine (physics, tuning, attacks, the Practice fixture) is never changed: only which roster sets the
+ * rival is drawn from. ENG_GUEST_R and ENG_GUEST_M are the rival ids drawn as Dr. Robotnik (family 33, roster keys
+ * grobos0) and Metal Sonic (family 34, gmetals0); 0 leaves a guest out. */
+#if ENG_GUEST_RIVAL
+#if !ENG_ROSTER
+#error "ENG_GUEST_RIVAL needs ENG_ROSTER=1"
+#endif
+static int32_t rival_family(uint32_t id) {
+    if (ENG_GUEST_R && id == (uint32_t)ENG_GUEST_R) return 33;
+    if (ENG_GUEST_M && id == (uint32_t)ENG_GUEST_M) return 34;
+    return CSEL(field,fzx_rivals_field)[id][5];
+}
+#define RIVAL_FAMILY(id) rival_family(id)
+#define RIVAL_MACHINE(id, fam) ((int32_t)CSEL(field,fzx_rivals_field)[id][5])
+#define RIVAL_FAMILY_BAD(f) ((f) < 0 || ((f) > 29 && (f) != 33 && (f) != 34))
+#else
+#define RIVAL_FAMILY(id) (CSEL(field,fzx_rivals_field)[id][5])
+#define RIVAL_MACHINE(id, fam) (fam)
+#define RIVAL_FAMILY_BAD(f) ((f) < 0 || (f) > 29)
+#endif
 bool fzx_drive_roster_load(void *scratch, uint32_t scratch_bytes, uintptr_t cart_limit) {
     const uintptr_t base = (set_cart + FZX_RACER_SPRITE_BYTES + 2047u) & ~(uintptr_t)2047u;
 #if ENG_ROSTER
@@ -1658,8 +1682,8 @@ bool fzx_drive_roster_load(void *scratch, uint32_t scratch_bytes, uintptr_t cart
     {
         uint8_t fams[FZX_FIELD_CARS]; unsigned nf = 0;
         for (uint32_t id = 1; id < FZX_FIELD_CARS; ++id) {
-            const int32_t fam = CSEL(field,fzx_rivals_field)[id][5];
-            if (fam < 0 || fam > 29) { fzx_e2_roster[0] = 3; return false; }
+            const int32_t fam = RIVAL_FAMILY(id);
+            if (RIVAL_FAMILY_BAD(fam)) { fzx_e2_roster[0] = 3; return false; }
             bool seen = false;
             for (unsigned j = 0; j < nf; ++j) if (fams[j] == (uint8_t)fam) seen = true;
             if (!seen) fams[nf++] = (uint8_t)fam;
@@ -1682,8 +1706,8 @@ bool fzx_drive_roster_load(void *scratch, uint32_t scratch_bytes, uintptr_t cart
     volatile uint8_t *const clut_cpu = (volatile uint8_t *)(VDP1_VRAM_BASE + clut_vram);
     static const char prof[2][4] = { { 'n', 'e', 'a', 'r' }, { 'f', 'a', 'r', 0 } };
     for (uint32_t id = 1; id < FZX_FIELD_CARS; ++id) {
-        const int32_t fam = CSEL(field,fzx_rivals_field)[id][5];
-        if (fam < 0 || fam > 29) { fzx_e2_roster[0] = 3; return false; }
+        const int32_t fam = RIVAL_FAMILY(id);
+        if (RIVAL_FAMILY_BAD(fam)) { fzx_e2_roster[0] = 3; return false; }
         const char key[8] = { 'c', (char)('0' + fam / 10), (char)('0' + fam % 10), 's', '1', 0, 0, 0 };
         for (unsigned k = 0; k < 2u; ++k) {
 #if ENG_ROSTER
@@ -1699,7 +1723,7 @@ bool fzx_drive_roster_load(void *scratch, uint32_t scratch_bytes, uintptr_t cart
                 *(volatile uint16_t *)(clut_cpu + next * 32u + b) = (uint16_t)((src[b] << 8) | src[b + 1]);
             roster[id][k].set = set; roster[id][k].clut = (uint16_t)next; roster[id][k].scale_num = 0;
 #if FZX_FIELD_IDENT
-            if (k == 0u) { fzx_e2_roster_machine[id] = (uint8_t)fam; fzx_e2_roster_set[id] = (uint32_t)(uintptr_t)set; }
+            if (k == 0u) { fzx_e2_roster_machine[id] = (uint8_t)RIVAL_MACHINE(id, fam); fzx_e2_roster_set[id] = (uint32_t)(uintptr_t)set; }
 #endif
 #if E2_EMIT_YAW
             roster[id][k].convex = sh2z_rspr_yaw_convex(set) ? 1u : 0u;

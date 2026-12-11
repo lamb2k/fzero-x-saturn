@@ -100,6 +100,15 @@ enum { RACE_START_TICK = 460u, RACE_END_TICK = 460u + E1_RACE_TICKS, CHECKPOINT_
 #define N64_B 0x4000u
 
 volatile uint32_t fzx_e1_driver = E1_DRIVER;
+#ifndef ENG_GATE_DRV_POKE
+#define ENG_GATE_DRV_POKE 0
+#endif
+#if ENG_GATE_DRV_POKE
+/* A script poke lands in memory, not in the cache: the gate build reads the driver word and the gains cache-through. */
+#define DRV_MODE (*(volatile uint32_t *)((uintptr_t)&fzx_e1_driver | 0x20000000u))
+#else
+#define DRV_MODE fzx_e1_driver
+#endif
 volatile uint32_t fzx_e1_pad_override;
 volatile uint32_t fzx_e1_report[16];
 /* FNV-1a 64 of the body alone after every CHECKPOINT_EVERY-th step (hi, lo):
@@ -144,16 +153,13 @@ static double dot30(const int32_t a[3], const int32_t b[3]) {
 #ifndef E1_DRIVER_TARGET
 #define E1_DRIVER_TARGET 0.0f
 #endif
-#ifndef ENG_GATE_DRV_POKE
-#define ENG_GATE_DRV_POKE 0
-#endif
 #if ENG_GATE_DRV_POKE
 /* Gate and test builds only (ENG_GATE_DRV_POKE=1, the Grand Prix cup rows): the R01 driver's gains and lateral target are words a gate script pokes
  * between rounds (a cup races six courses, each with its own documented driver, COURSES.md), starting at the build's constants. */
 volatile float fzx_gate_drv[3] = { E1_DRIVER_KL, E1_DRIVER_KH, E1_DRIVER_TARGET };
-#define DRV_KL (*(volatile float *)&fzx_gate_drv[0])
-#define DRV_KH (*(volatile float *)&fzx_gate_drv[1])
-#define DRV_TARGET (*(volatile float *)&fzx_gate_drv[2])
+#define DRV_KL (*(volatile float *)((uintptr_t)&fzx_gate_drv[0] | 0x20000000u))
+#define DRV_KH (*(volatile float *)((uintptr_t)&fzx_gate_drv[1] | 0x20000000u))
+#define DRV_TARGET (*(volatile float *)((uintptr_t)&fzx_gate_drv[2] | 0x20000000u))
 #else
 #define DRV_KL E1_DRIVER_KL
 #define DRV_KH E1_DRIVER_KH
@@ -185,7 +191,7 @@ static signed char driver_stick(void) {
 #if E1_DRIVER == 2
 #define ATK_HUNTER_ON() (0)
 #else
-#define ATK_HUNTER_ON() (fzx_e1_driver == 2u)
+#define ATK_HUNTER_ON() (DRV_MODE == 2u)
 #endif
 #endif
 
@@ -254,7 +260,7 @@ void fzx_drive_field_run(void) {
 #if ENG_ATTACKS && ENG_ATK_DEFER
 void fzx_drive_contact_ahead(void) {
     if (ahead_ok || field_pending) return;
-    if (fzx_e1_driver && ticks >= RACE_END_TICK) return;
+    if (DRV_MODE && ticks >= RACE_END_TICK) return;
     if (ATK_HUNTER_ON()) return;   /* the scripted hunter reads the attack state before the next contact */
     fzx_atk_hold_hooks(true);
     fzx_atk_contact(&body, &ahead_contact);
@@ -561,13 +567,13 @@ void fzx_drive_ahead_prepare(uint32_t req) {
     sh2z_vd_body_t b = body;
     uint16_t pv = prev_n64;
     uint32_t k = 0, t = ticks;
-    if (fzx_e1_driver) {
+    if (DRV_MODE) {
         for (; k < req && t < RACE_END_TICK; ++k, ++t) {
             uint16_t button = t >= RACE_START_TICK ? N64_A : 0u;
             signed char sx = 0;
             if (b.intro == 0) {
 #if E1_DRIVER == 2
-                sx = fzx_e1_driver == 2u ? fzx_drive_ahead(&course.track, &b, 0.1f, &button) : driver_stick_of(&b);
+                sx = DRV_MODE == 2u ? fzx_drive_ahead(&course.track, &b, 0.1f, &button) : driver_stick_of(&b);
 #else
                 sx = driver_stick_of(&b);
 #endif
@@ -650,13 +656,13 @@ void fzx_drive_ahead_prepare(uint32_t req) {
     sh2z_vd_body_t b = body;
     uint16_t pv = prev_n64;
     uint32_t k = 0, t = ticks;
-    if (fzx_e1_driver) {
+    if (DRV_MODE) {
         for (; k < req && t < RACE_END_TICK; ++k, ++t) {
             uint16_t button = t >= RACE_START_TICK ? N64_A : 0u;
             signed char sx = 0;
             if (b.intro == 0) {
 #if E1_DRIVER == 2
-                sx = fzx_e1_driver == 2u ? fzx_drive_ahead(&course.track, &b, 0.1f, &button) : driver_stick_of(&b);
+                sx = DRV_MODE == 2u ? fzx_drive_ahead(&course.track, &b, 0.1f, &button) : driver_stick_of(&b);
 #else
                 sx = driver_stick_of(&b);
 #endif
@@ -702,14 +708,14 @@ void fzx_drive_step(uint32_t n) {
         const bool same = ahead.from_ticks == ticks && ahead.req == n;
         ahead.valid = 0;
         if (!same) ++fzx_e1_ahead[3];
-        else if (!fzx_e1_driver && pad_read() != ahead.pad) ++fzx_e1_ahead[2];
+        else if (!DRV_MODE && pad_read() != ahead.pad) ++fzx_e1_ahead[2];
         else {
-            if (!fzx_e1_driver) pad_state = ahead.pad_after;
+            if (!DRV_MODE) pad_state = ahead.pad_after;
             for (uint32_t k = 0; k < ahead.n; ++k) {
                 body = ahead.after[k];
-                if (fzx_e1_driver) prev_n64 = ahead.prev_after[k];
+                if (DRV_MODE) prev_n64 = ahead.prev_after[k];
                 after_step(AFTER_ARG(ahead.accel[k] != 0u));
-                if (fzx_e1_driver && ticks == RACE_END_TICK) {
+                if (DRV_MODE && ticks == RACE_END_TICK) {
                     const uint64_t h = fnv64_body(&body);
                     fzx_e1_report[5] = ticks; fzx_e1_report[6] = (uint32_t)(h >> 32); fzx_e1_report[7] = (uint32_t)h;
                 }
@@ -724,13 +730,13 @@ void fzx_drive_step(uint32_t n) {
     if (!taken)
 #endif
     {
-    if (fzx_e1_driver) {
+    if (DRV_MODE) {
         for (uint32_t k = 0; k < n && ticks < RACE_END_TICK; ++k) {
             uint16_t button = ticks >= RACE_START_TICK ? N64_A : 0u;
             signed char sx = 0;
             if (body.intro == 0) {
 #if E1_DRIVER == 2
-                sx = fzx_e1_driver == 2u ? fzx_drive_ahead(&course.track, &body, 0.1f, &button) : driver_stick();
+                sx = DRV_MODE == 2u ? fzx_drive_ahead(&course.track, &body, 0.1f, &button) : driver_stick();
 #else
                 sx = driver_stick();
 #endif
@@ -763,7 +769,7 @@ void fzx_drive_step(uint32_t n) {
 #if ENG_PHYS_AHEAD
     if (ahead.valid && !(ahead.from_ticks == ticks && ahead.req == n)) { ahead.valid = 0; ++fzx_e1_ahead[3]; }
 #endif
-    if (fzx_e1_driver) {
+    if (DRV_MODE) {
         for (uint32_t k = 0; k < n && ticks < RACE_END_TICK; ++k) {
 #if ENG_PHYS_AHEAD && ENG_ATTACKS
             if (ahead.valid && ahead.cursor == k && k < ahead.n && ticks == ahead.from_ticks + k) {
@@ -784,14 +790,14 @@ void fzx_drive_step(uint32_t n) {
             signed char sx = 0;
             if (body.intro == 0) {
 #if E1_DRIVER == 2
-                sx = fzx_e1_driver == 2u ? fzx_drive_ahead(&course.track, &body, 0.1f, &button) : driver_stick();
+                sx = DRV_MODE == 2u ? fzx_drive_ahead(&course.track, &body, 0.1f, &button) : driver_stick();
 #else
                 sx = driver_stick();
 #endif
                 if (E1_DRIVER_BOOST > 0 && ticks % E1_DRIVER_BOOST == 0u) button |= N64_B;
             }
 #if ENG_ATTACKS
-            /* fzx_e1_driver 2: the scripted hunter (engine_attacks.c), the 5-KO scenario. */
+            /* DRV_MODE 2: the scripted hunter (engine_attacks.c), the 5-KO scenario. */
             if (ATK_HUNTER_ON() && body.intro == 0) {
                 uint16_t hb; int8_t hs;
 #if E1_FIELD && ENG_BAL_EARLY

@@ -1722,6 +1722,10 @@ static void gp_draw(const fzx_cup_t *cup) {
                  : "NEXT COURSE");
 }
 
+#if ENG_MODES
+static bool cup_clear_due, cup_clear_judged;
+static fzx_cup_t cup_clear_cup;   /* the cup as it stood when the final round was judged (its difficulty, cup and machine) */
+#endif
 static bool results_enter(void *u, uint32_t s) {
     (void)u; (void)s;
     results = sh2z_arena_alloc(&menu_arena, sizeof(*results), 16u);
@@ -1735,10 +1739,8 @@ static bool results_enter(void *u, uint32_t s) {
             const fzx_cup_t *cup = fzx_cup();
             bool first = true;
             for (unsigned i = 1; i < cup->entrants.count; ++i) first &= !gp_ahead(cup, i, 0u);
-            if (first) (void)fzx_records_cup_clear(cup->difficulty, cup->cup, cup->entrants.e[0].machine_id);
-#if ENG_GATE_DRV_POKE
-            fzx_gate_cup = 1u | (first ? 2u : 0u) | (fzx_records_clears() << 8);
-#endif
+            /* The clear's backup-RAM write blocks the caller for about 11 ms: it waits for RESULTS' first tick instead of stretching the transition frame. */
+            cup_clear_due = first; cup_clear_cup = *cup; cup_clear_judged = true;
         }
 #endif
         text_dirty = true;
@@ -1757,6 +1759,16 @@ static void results_tick(void *u, uint32_t s) {
     {   /* the queued ghost save: one backup-RAM file a manager frame (not one per catch-up step: a write that holds the frame would book more) */
         static uint32_t pumped_at = 0xFFFFFFFFu;
         if (frame_fields != pumped_at) { pumped_at = frame_fields; fzx_ghost_race_pump(); }
+    }
+#endif
+#if ENG_MODES
+    if (cup_clear_judged) {
+        cup_clear_judged = false;
+        if (cup_clear_due) (void)fzx_records_cup_clear(cup_clear_cup.difficulty, cup_clear_cup.cup, cup_clear_cup.entrants.e[0].machine_id);
+#if ENG_GATE_DRV_POKE
+        fzx_gate_cup = 1u | (cup_clear_due ? 2u : 0u) | (fzx_records_clears() << 8);
+#endif
+        cup_clear_due = false;
     }
 #endif
     if (results->editing) { name_tick(); return; }
@@ -2285,6 +2297,9 @@ static bool race_enter(void *u, uint32_t s) {
 #endif
     fzx_race_begin();
     end_reason = FZX_END_NONE; end_wait = 0; max_kmh = 0;
+#if ENG_GATE_DRV_POKE
+    POKED(fzx_gate_place) = 0u; /* a poke that came after its race ended must not end the next one */
+#endif
     ++run_counter;
     fzx_scn_report[12] = (fzx_records_boot_id() << 16) | (run_counter & 0xFFFFu);
     race_run_id = fzx_scn_report[12];
@@ -2386,7 +2401,7 @@ static void race_tick(void *u, uint32_t s) {
         if (forced) { end_reason = forced & 3u; POKED(fzx_scn_force_end) = 0; end_wait = 30u; }
         else if (b->flags & SH2Z_VD_FINISHED) { end_reason = FZX_END_FINISH; end_wait = 120u; }
 #if ENG_GATE_DRV_POKE
-        else if (POKED(fzx_gate_place) && cls_armed && !cls_done && fzx_cup()->state == FZX_CUP_RACING) {
+        else if (POKED(fzx_gate_place) && cls_armed && !cls_done && fzx_cup()->state == FZX_CUP_RACING && fzx_drive_tick() >= 480u) {
             gate_place_want = POKED(fzx_gate_place); POKED(fzx_gate_place) = 0u;
             end_reason = FZX_END_FINISH; end_wait = 120u;
             race_finish_hook(FZX_FINISH_TRIGGER_TICKS, fzx_drive_tick());

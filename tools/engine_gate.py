@@ -1347,7 +1347,11 @@ class Gate:
                 continue
             mkv, _ = result_kv(lines, m)
             mem = Mem(run_dir, m, sym)
-            self.cadence_checks('%s round %d' % (name, rd), frame_rows(mem, self.lim['race_window_tick']), sink)
+            # A poked round (fzx_gate_place) is the start-grid crowd for a few hundred ticks, not the 3600-interval window the margin row is defined on:
+            # its cadence stays gated, its p99 margin is reported (INFO); the driven round keeps the full margin check.
+            pl = (run.get('places') or '').split(',')
+            poked = rd <= len(pl) and pl[rd - 1] not in ('', 'x', '0')
+            self.cadence_checks('%s round %d' % (name, rd), frame_rows(mem, self.lim['race_window_tick']), sink, margin=not poked)
             self.memory_checks('%s round %d' % (name, rd), mem, mkv, sink)
 
     def score_death(self, run, run_dir, build_dir, lines, mk, sym, sink):

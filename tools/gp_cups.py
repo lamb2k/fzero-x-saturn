@@ -27,7 +27,7 @@ PLACES = {
     'joker': [None, 3, 1, 1, 1, 2],
     'notfirst': [None, 8, 12, 5, 20, 9],     # a Jack Cup the player does not win: its cup clear must not be marked
 }
-WAIT = 1200
+WAIT = 700   # fields after the start mark; the poke then waits for drive tick 480 (the field is racing) in the engine
 # course index -> (kl, kh, target) of the R01 driver; absent: the R03 look-ahead driver (finishes Jack, White Land 1 and Mute City 3 in a cup).
 R01 = {
     12: (0.006, 3.0, -120.0),    # Fire Field (in a cup the nominal gains fall off at tick 3600: this finishes at tick 6900)

@@ -56,7 +56,7 @@ poke _fzx_gate_drv+4 0x40200000
 poke _fzx_gate_drv+8 0x00000000
 until 4 1 4000
 mark round2_start
-wait 1200
+wait 700
 poke _fzx_gate_place 1
 until 5 1 16000
 wait 6
@@ -73,7 +73,7 @@ poke _fzx_gate_drv+4 0x40200000
 poke _fzx_gate_drv+8 0x00000000
 until 4 1 4000
 mark round3_start
-wait 1200
+wait 700
 poke _fzx_gate_place 1
 until 5 1 16000
 wait 6
@@ -90,7 +90,7 @@ poke _fzx_gate_drv+4 0x40600000
 poke _fzx_gate_drv+8 0xc1f00000
 until 4 1 4000
 mark round4_start
-wait 1200
+wait 700
 poke _fzx_gate_place 2
 until 5 1 16000
 wait 6
@@ -107,7 +107,7 @@ poke _fzx_gate_drv+4 0x40200000
 poke _fzx_gate_drv+8 0x00000000
 until 4 1 4000
 mark round5_start
-wait 1200
+wait 700
 poke _fzx_gate_place 1
 until 5 1 16000
 wait 6
@@ -121,7 +121,7 @@ mark round6_load
 poke _fzx_e1_driver 2
 until 4 1 4000
 mark round6_start
-wait 1200
+wait 700
 poke _fzx_gate_place 3
 until 5 1 16000
 wait 6

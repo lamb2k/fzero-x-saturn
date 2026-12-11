@@ -460,8 +460,9 @@ static void step_once(sh2z_vd_input_t *in) {
     APROF_T(ps);
     fzx_phys_step(&course, &body, &fzx_phys_rules, in);
     APROF(5, ps);
+#endif
 #if ENG_GHOST
-    fzx_ghost_tick(&body);
+    fzx_ghost_tick(&body);   /* modes: after each committed tick (the step, taken or stepped) */
 #endif
 #if ENG_FX
     fzx_fx_tick(&body, course.vehicle.max_energy, (in->pressed & SH2Z_VD_BTN_ACCEL) != 0u); /* race effects: read only (after the step, taken or stepped) */

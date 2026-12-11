@@ -59,6 +59,14 @@ def aligned_diff(a, b, tick=12, span=8):
     exp = int(round((fb - fa) * spf))
     best = min((float(np.abs(a['x'][lo:hi] - b['x'][lo + s:hi + s]).mean()), s) for s in range(exp - 40, exp + 41))
     s = best[1]
+    if s < 0:
+        # b's race starts earlier than a's (the load of b took a field less): the first -s samples of a have no counterpart, a zero prefix keeps the
+        # difference counted from the start of a's own run, as the callers read it. (A negative slice start wrapped from the end of b.)
+        m = min(len(a['x']), len(b['x']) - s)
+        d = np.zeros((m, a['x'].shape[1]), dtype=a['x'].dtype)
+        hi = min(m, len(b['x']) - s)
+        d[-s:hi] = b['x'][:hi + s] - a['x'][-s:hi]
+        return d, best, fa
     n = min(len(a['x']), len(b['x']) - s)
     return b['x'][s:s + n] - a['x'][:n], best, fa
 

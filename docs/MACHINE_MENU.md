@@ -210,3 +210,38 @@ in the reference. The original take at 4dace88 is the failing control.
 The VDP1 LUT base must be 32-byte aligned. Texture addresses use 8-byte units.
 
 Owner and test discs set `FZX_MENU_UNLOCK_ALL=1` to open the 30 stock machines and all four bundled cups (24 courses). The default fresh-save menu admits the first six stock machines and Jack, Queen and King. The switch also defaults the guest pack mask to Robotnik and Metal Sonic. A fresh build defaults to neither guest. Explicit guest masks still support individual controls. Availability still requires the course data and, for GP, a full field. This setting never writes the save.
+
+### Guest grid and tuning banks
+
+Use the same private C8 captures and native machine-menu packs as the stock baker.
+Pass the private hybrid-guests directory to both bakers. Its ui directory supplies
+the pilot illustrations and its blender-chest-o172/renders directory supplies the
+approved machines. Both outputs fit the existing menu cartridge reservation.
+
+```sh
+python tools/engine_machine_grid.py "$captures/all30-2" "$generated/machine_grid" \
+  --guests "$guest_art" --reference-dir "$evidence/guest-refs"
+python tools/engine_machine_settings.py "$captures" "$generated/machine_settings" \
+  --models "$generated/machine_menu_models" --native "$generated/machine_menu" \
+  --guests "$guest_art" --reference-dir "$evidence/guest-refs"
+```
+
+The owner approved the sixth row and one signature paint per guest on 2026-12-11. Slots 30 and 31 map to machine IDs 33 and 34.
+Both banks use the same IDs in the same order. The settings table records one
+paint for each guest and four for each stock machine. A settings read fetches
+only that machine's bank. Cursor movement on the grid needs no disc reads.
+
+With the scenes binding, the base board draws first. On guest focus, the second
+sprite draws scanlines 63 through 198 of that board at y=29. Compact patches then restore
+the fixed UI and draw the selected guest. Patch x is in units of eight pixels;
+LUT value 0xffff selects direct RGB555. Older 30-slot banks use the original
+descriptor format.
+
+For the sixth-row picture check, generate a pad script with
+`tools/guest_pages_score.py script SYMBOLS OUTPUT --emulator mednafen` (or
+`ymir`). Score native stills with `check RUN C8_SNAPSHOTS GUEST_REFS`. Use
+`--locked` on both commands for a fresh-save disc. The unlocked route visits
+all stock cells, both guest cells, the signature paint and both slider limits.
+The test compares all 224 lines on settings and the 216 lines above the
+navigation prompt on the grid. Pair the picture check with the menu-audio
+scorer and a matched race on the same base.

@@ -113,6 +113,8 @@ bool fzx_records_ghost_load(fzx_ghost_t *dst);
  * (true while more is queued, the head file last: the commit), pending says whether any is queued. The ghost is saved once the
  * last pump returned false and fzx_ghost_store[5] is FZX_REC_OK. */
 fzx_rec_result_t fzx_records_ghost_save_begin(const fzx_ghost_t *g);
+fzx_rec_result_t fzx_records_ghost_save_machine(const fzx_ghost_t *g, int machine);
+int fzx_records_ghost_machine(unsigned course); /* -1 for unknown identity */
 bool fzx_records_ghost_pump(void);
 bool fzx_records_ghost_pending(void);
 extern volatile uint32_t fzx_ghost_fault, fzx_ghost_store[16];

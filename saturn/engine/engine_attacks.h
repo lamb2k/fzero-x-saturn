@@ -60,6 +60,8 @@ typedef struct {
 extern volatile uint32_t fzx_atk_difficulty;  /* 0 NOVICE .. 3 MASTER */
 extern volatile uint32_t fzx_atk_vis_gate;    /* 1: only visible rivals can be knocked out (default) */
 extern volatile uint32_t fzx_atk_ai;          /* 1: CPU attacks on (default) */
+/* The scripted player: from race tick fzx_atk_play_from the player is the hunter; kind 1 side attacks, 2 spin attacks, 0 off. */
+extern volatile uint32_t fzx_atk_play_kind, fzx_atk_play_from;
 /* [0] contacts started, [1] pairs tested last tick, [2] pairs in reach last tick, [3] KOs (player),
  * [4] rivals spun out, [5] rivals retired by damage, [6] side attacks started by CPUs, [7] spin attacks
  * by CPUs, [8] attack hits, [9] damage held at 0.1 off screen, [10] player damage total Q8, [11] external

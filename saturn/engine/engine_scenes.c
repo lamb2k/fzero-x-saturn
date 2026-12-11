@@ -1516,6 +1516,10 @@ typedef struct {
     char name[4];
     bool editing, standings;
     unsigned first_row;
+#if ENG_MODES
+    uint8_t cc_due, cc_judged, cc_idle, cc_difficulty, cc_cup;   /* the cup clear of a won cup (written on an idle frame) */
+    uint16_t cc_machine;
+#endif
 } results_ui_t;
 static results_ui_t *results;
 
@@ -1572,24 +1576,21 @@ static void name_tick(void) {
 }
 
 #if ENG_MODES
-static bool cup_clear_due, cup_clear_judged;
-static uint8_t cup_clear_idle;
-static uint8_t cup_clear_difficulty, cup_clear_cup;   /* the cup as it stood when the final round was judged: its difficulty and cup, */
-static uint16_t cup_clear_machine;                    /* and the player's machine (three small words: a copy of the whole cup record moved .bss and with it the LOAD timing) */
-/* The clear's backup-RAM write blocks its caller for about 11 ms: RESULTS does it on an idle frame, or on leaving if the player was quicker. */
+/* The clear's backup-RAM write blocks its caller for about 11 ms: RESULTS does it on an idle frame, or on leaving if the player was quicker.
+ * Its state lives in the RESULTS arena (static words moved .bss and with it the LOAD timing of the no-cue race-audio images). */
 static void cup_clear_commit(void) {
-    cup_clear_judged = false; cup_clear_idle = 0u;
-    if (cup_clear_due) (void)fzx_records_cup_clear(cup_clear_difficulty, cup_clear_cup, cup_clear_machine);
+    results->cc_judged = 0u; results->cc_idle = 0u;
+    if (results->cc_due) (void)fzx_records_cup_clear(results->cc_difficulty, results->cc_cup, results->cc_machine);
 #if ENG_GATE_DRV_POKE
-    fzx_gate_cup = 1u | (cup_clear_due ? 2u : 0u) | (fzx_records_clears() << 8);
+    fzx_gate_cup = 1u | (results->cc_due ? 2u : 0u) | (fzx_records_clears() << 8);
 #endif
-    cup_clear_due = false;
+    results->cc_due = 0u;
 }
 #endif
 static void results_release(void *u, uint32_t s) {
     (void)u; (void)s;
 #if ENG_MODES
-    if (cup_clear_judged) cup_clear_commit();
+    if (results && results->cc_judged) cup_clear_commit();
 #endif
     /* The retained backdrop goes back with RESULTS: VDP2 to the baseline. */
     if (backdrop) { backdrop = false; *vdp2_regs_get() = baseline_regs; }
@@ -1754,7 +1755,7 @@ static bool results_enter(void *u, uint32_t s) {
             bool first = true;
             for (unsigned i = 1; i < cup->entrants.count; ++i) first &= !gp_ahead(cup, i, 0u);
             /* The clear's backup-RAM write blocks the caller for about 11 ms: it waits for an idle RESULTS frame instead of stretching a drawing frame. */
-            cup_clear_due = first; cup_clear_difficulty = cup->difficulty; cup_clear_cup = cup->cup; cup_clear_machine = cup->entrants.e[0].machine_id; cup_clear_judged = true;
+            results->cc_due = first; results->cc_difficulty = cup->difficulty; results->cc_cup = cup->cup; results->cc_machine = cup->entrants.e[0].machine_id; results->cc_judged = 1u;
         }
 #endif
         text_dirty = true;
@@ -1776,7 +1777,7 @@ static void results_tick(void *u, uint32_t s) {
     }
 #endif
 #if ENG_MODES
-    if (cup_clear_judged && !text_dirty && ++cup_clear_idle >= 20u) cup_clear_commit();   /* an idle frame: the page is drawn */
+    if (results->cc_judged && !text_dirty && ++results->cc_idle >= 20u) cup_clear_commit();   /* an idle frame: the page is drawn */
 #endif
     if (results->editing) { name_tick(); return; }
     if ((input.edges & PAD_C) && (results->save == FZX_REC_FULL || results->save == FZX_REC_FAILED)) {

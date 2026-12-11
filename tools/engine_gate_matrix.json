@@ -11,7 +11,7 @@
   "race_window_tick": 420,
   "countdown": {"drawn_min": 100, "commands_max": 30, "first_min": 458, "last_max": 3},
   "fx_colour": {"box": [112, 160, 208, 224], "width": 320, "tolerance": 12, "ramp_min": 24},
-  "root_entries": 384
+  "root_entries": 416
  },
  "practice": {
   "checkpoint_period": 256,

@@ -696,7 +696,7 @@ class Gate:
                                                                            summary=summary), indent=1) + '\n')
 
     def rootdir_check(self, name, mem, build_dir, sink=None):
-        """The image's root file list (texture_cd kept[]) holds every file on the disc and fits its 384 slots. The list once lost
+        """The image's root file list (texture_cd kept[]) holds every file on the disc and fits its slots. The list once lost
         the file whose directory record ended on a sector boundary (Sector Beta's RLOD14.PAK, 24 decal packs), and the
         decal rows cover only a prefix of the courses, so a course without a pack is silent: both are in the detail."""
         iso = Path(build_dir) / 'fzs-engine.iso'

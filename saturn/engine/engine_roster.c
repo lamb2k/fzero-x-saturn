@@ -27,6 +27,9 @@ __attribute__((section(".bss.lowcold.roster_lens"))) /* the load's code-length b
 #endif
 static uint8_t lens[FZX_RZ_LENS_BYTES] __attribute__((aligned(4)));
 static sh2z_cell4z_tables_t tables;
+#if ENG_LOW_COLD
+__attribute__((section(".bss.lowcold.roster_block_at"))) /* read once a slot fill (about one a picture): low work RAM keeps the master's stack headroom */
+#endif
 static const uint8_t *block_at[FZX_RZ_SETS]; /* loaded block of each set, NULL if not loaded */
 
 static int find(uint32_t family, unsigned prof) {

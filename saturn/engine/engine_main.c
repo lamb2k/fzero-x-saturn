@@ -764,6 +764,9 @@ volatile uint32_t fzx_bal_split[16];
 #endif
 /* Per frame row: slave cloud ticks in master FRT units, bit 15 set when the slave ran them. */
 enum { BAL_ROWS = 6144u };
+#if ENG_LOW_COLD
+__attribute__((section(".bss.lowcold.bal_rows"))) /* written once a picture by the master: low work RAM (the scenes image's master stack headroom) */
+#endif
 uint16_t fzx_bal_rows[BAL_ROWS];
 static uint32_t bal_row = BAL_ROWS, bal_ratio;
 

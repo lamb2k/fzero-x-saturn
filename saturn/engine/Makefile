@@ -250,6 +250,10 @@ ENG_PIECE_CULL ?= $(if $(filter 1,$(ENG_ATTACKS)),$(if $(filter 1,$(ENG_SCENES))
 # The default is what each image had before the flag: the attacks images always on and compiled unconditionally (1), the others none (0);
 # the scenes images with the field take ENG_PIECE_CULL_SCENES (2 adaptive; 1 is the identity control for the gate).
 ENG_PIECE_CULL_SCENES ?= 2
+# ENG_FILL_LATE (needs ENG_BAL_CLOUDS): the slave claims the clouds before its sprite fills instead of after them (default: the scenes images; 0 is
+# the identity control). Exact: the same work, the claim taken earlier, so the master prepares the clouds less often in the pictures where
+# the fills run long (the first seconds of a race).
+ENG_FILL_LATE ?= $(if $(filter 1,$(ENG_SCENES)),1,0)
 ENG_PIECE_CULL_ON ?= 85
 ENG_PIECE_CULL_OFF ?= 70
 ifeq ($(filter 0 1 2,$(ENG_PIECE_CULL)),)
@@ -562,7 +566,7 @@ SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 0,$(E0_PRELUDE_WINDOW)),-pw0,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 0,$(E0_PRELUDE_DIV)),-pd0,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_CDDA)),-cdda$(ENG_CDDA_MUSIC)$(if $(filter-out 0,$(ENG_CDDA_LOOPTEST)),-lt$(ENG_CDDA_LOOPTEST),),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_SND)),-snd$(ENG_SND_MUSIC)$(if $(filter-out 0,$(ENG_SND_FADETEST)),-ft$(ENG_SND_FADETEST),),)
-SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter command line environment,$(origin ENG_PIECE_CULL)),-pc$(ENG_PIECE_CULL),)$(if $(filter command line environment,$(origin ENG_PIECE_CULL_SCENES)),-pcs$(ENG_PIECE_CULL_SCENES),)$(if $(filter-out 85:70,$(ENG_PIECE_CULL_ON):$(ENG_PIECE_CULL_OFF)),-pco$(ENG_PIECE_CULL_ON)-$(ENG_PIECE_CULL_OFF),)
+SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter command line environment,$(origin ENG_PIECE_CULL)),-pc$(ENG_PIECE_CULL),)$(if $(filter command line environment,$(origin ENG_PIECE_CULL_SCENES)),-pcs$(ENG_PIECE_CULL_SCENES),)$(if $(filter command line environment,$(origin ENG_FILL_LATE)),-fl$(ENG_FILL_LATE),)$(if $(filter-out 85:70,$(ENG_PIECE_CULL_ON):$(ENG_PIECE_CULL_OFF)),-pco$(ENG_PIECE_CULL_ON)-$(ENG_PIECE_CULL_OFF),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_ATTACKS)),-atk$(if $(filter 0,$(ENG_ATK_DEFER)),0,),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(and $(filter 1,$(ENG_ATTACKS)),$(filter 0,$(ENG_ATK_LAG))),-lag0,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_RIVAL_RECHARGE)),-rch,)
@@ -664,7 +668,7 @@ IMAGE_DIRECTORY := $(SH_OUTPUT_DIR)/cd
 IMAGE_1ST_READ_BIN := A.BIN
 
 include $(YAUL_INSTALL_ROOT)/share/build.pre.mk
-SH_CFLAGS += -DFZX_ROAD_STREAM_PIECE_CULL=$(ENG_PIECE_CULL) -DENG_PIECE_CULL=$(ENG_PIECE_CULL) -DENG_PIECE_CULL_ON=$(ENG_PIECE_CULL_ON) -DENG_PIECE_CULL_OFF=$(ENG_PIECE_CULL_OFF)
+SH_CFLAGS += -DENG_FILL_LATE=$(ENG_FILL_LATE) -DFZX_ROAD_STREAM_PIECE_CULL=$(ENG_PIECE_CULL) -DENG_PIECE_CULL=$(ENG_PIECE_CULL) -DENG_PIECE_CULL_ON=$(ENG_PIECE_CULL_ON) -DENG_PIECE_CULL_OFF=$(ENG_PIECE_CULL_OFF)
 
 ifneq ($(FZX_CD_TRACE),0)
 SH_CFLAGS += -DFZX_CD_TRACE=$(FZX_CD_TRACE)

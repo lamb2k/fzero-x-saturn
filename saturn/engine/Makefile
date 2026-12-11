@@ -80,7 +80,7 @@ ENG_SCENES ?= 0
 ENG_P3_UI ?= $(ENG_SCENES)
 # Roster LOAD phase (scenes, with E2_ROSTER): the field's sets from ROSTERZ.PAK, compressed and read
 # selectively (tools/racer_stream.py pack + tools/roster_select_identity.py into generated/roster, local only).
-ENG_ROSTER ?= 0
+ENG_ROSTER ?= $(if $(filter 1,$(ENG_SCENES)),$(E2_ROSTER),0)
 # ENG_ROSTER_CHECK (needs ENG_ROSTER=1): 1 keeps the LOAD-time self-check (the first loaded set inflated back and hashed against its pack
 # checksum; its 60 KiB buffer is low work RAM); 0 (shipping) drops the check and its buffer. The check-on image is the diagnostic.
 ENG_ROSTER_CHECK ?= 0
@@ -201,11 +201,12 @@ $(error ENG_FX=1 needs E1_FIELD with E2_PACK=1 E2_EARLY=1)
 endif
 endif
 # E2_FASTSPRITE (needs E2_CULL): rival sprite poses reuse the cull's camera-space terms; one division for the up vector.
-E2_FASTSPRITE ?= 0
+# On in the scenes image with the field (lane speed-6: each rival drawn from its own machine's sprite set).
+E2_FASTSPRITE ?= $(if $(filter 1,$(ENG_SCENES)),$(E2_FIELD_ON),0)
 # E2_ROSTER (needs E2_PACK, E2_CULL, E2_FASTSPRITE, E2_EARLY): each rival drawn from its own machine's
 #   near/far rotation-sprite sets in the private roster pack (generated/roster/ROSTER.PAK and
 #   roster_identity.h from tools/roster_identity.py, which refuses a pack with the wrong SHA-256).
-E2_ROSTER ?= 0
+E2_ROSTER ?= $(if $(filter 1,$(ENG_SCENES)),$(E2_FIELD_ON),0)
 # Sprite emit lane (claude/e2-emit, generated/E2-EMIT.md), field images; each 0 = the emit as it was.
 # E2_EMIT_EXACT: every exact switch below that the image allows (HINT CMD SHADOW POSE SETUP LINK CULL YAW).
 # Default 1 (coordinator 2026-11-19, generated/E2-EMIT.md); E2_EMIT_EXACT=0 is the emit as it was.

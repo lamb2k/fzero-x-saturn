@@ -3,6 +3,20 @@
  * file as is, next to the original functions it is compared with. MIT; see ../../LICENSE. */
 #include <string.h>
 #include "engine_cup.h"
+#ifndef ENG_GATE_COURSE
+#define ENG_GATE_COURSE 0
+#endif
+#if ENG_GATE_COURSE
+/* Gate and test builds only (ENG_GATE_COURSE=1, ENG_ATTACKS=1): 0x100 | course sets the course the cup's current round takes, so any course runs as a
+ * Grand Prix race with rivals. The word is poked by the gate script; read here so the cup's own checks (next course, accept) agree with LOAD. */
+volatile uint32_t fzx_scn_gp_course;
+static uint8_t cup_round_course(const fzx_cup_def_t *d, unsigned round) {
+    const uint32_t w = *(volatile uint32_t *)&fzx_scn_gp_course;
+    return (w & 0x100u) ? (uint8_t)(w & 0xFFu) : d->course[round];
+}
+#else
+#define cup_round_course(d, round) ((d)->course[(round)])
+#endif
 
 /* ---- Catalog ------------------------------------------------------------------------------
  * The courses lane's rows (claude/courses, claude/jack). One disc for every course
@@ -282,7 +296,7 @@ bool fzx_cup_accept(const fzx_classification_t *c) {
     const fzx_cup_def_t *d = fzx_cup_def(cup.cup);
     /* A finish carries every entrant; a retire, quit or pause retry is outcome-only (no rows). */
     const unsigned rows = c->outcome == FZX_OUT_FINISH ? cup.entrants.count : 0u;
-    if (c->cup != cup.cup || c->round != cup.round || c->course != d->course[cup.round] ||
+    if (c->cup != cup.cup || c->round != cup.round || c->course != cup_round_course(d, cup.round) ||
         c->count != rows || c->player_kos != cup.live.kos ||
         c->result_hash != fzx_classification_result_hash(c) || c->attempt_hash != fzx_classification_attempt_hash(c))
         return false;
@@ -351,5 +365,5 @@ bool fzx_cl_outcome_only(fzx_classification_t *out, const fzx_cl_key_t *key) {
 }
 uint8_t fzx_cup_next_course(void) {
     if (cup.state != FZX_CUP_READY) return FZX_COURSE_NONE;
-    return fzx_cup_def(cup.cup)->course[cup.round];
+    return cup_round_course(fzx_cup_def(cup.cup), cup.round);
 }

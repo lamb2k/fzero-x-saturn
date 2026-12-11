@@ -176,9 +176,6 @@ volatile uint32_t fzx_scn_probe;      /* captures: 0x100 | machine id, tried in 
  * does. [0] the tick that set the finish, [1] the finish timer, [2] the trigger frame,
  * [3] result hash, [4] attempt hash, [5] player place, [6] rows, [7] projected rows. */
 volatile uint32_t fzx_scn_gp_probe;
-#if ENG_GATE_COURSE
-volatile uint32_t fzx_scn_gp_course;  /* gate builds only: 0x100 | course sets the course LOAD takes in a Grand Prix */
-#endif
 volatile uint32_t fzx_scn_cls[8];
 static fzx_classification_t scn_cls;
 const fzx_classification_t *fzx_cup_classification(void) { return &scn_cls; }
@@ -1648,9 +1645,6 @@ static void load_tick(void *u, uint32_t s) {
                 fzx_cup_gp_ready(fzx_session.cup)) (void)fzx_cup_begin(fzx_session.cup, fzx_session.difficulty, &e);
         }
         load_course = fzx_cup_next_course();
-#if ENG_GATE_COURSE
-        if (POKED(fzx_scn_gp_course) & 0x100u) load_course = (uint8_t)(POKED(fzx_scn_gp_course) & 0xFFu);
-#endif
     }
 #if ENG_COURSE_SELECT
     if (course_ok(load_course, fzx_session.menu_mode) && !fzx_course_use(load_course)) { /* no packs for it on this disc: back to select */

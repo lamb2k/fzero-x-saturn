@@ -1455,12 +1455,13 @@ volatile uint32_t fzx_e2_emit_split[4];
  * [0] physics tick (low 16 bits), [1] setup (fill queue, cache frame, camera), [2] cull, [3] pose and
  * sort, [4] shadow pose, [5] shadow emit, [6] cache lookup and fill queue, [7] sprite emit, [8] 3D
  * copies, [9] the whole call; counts: [10] sprites posed, [11] shadows drawn, [12] rivals not drawn, never drawn before (entering), [13] rivals
- * not drawn that had a cell before (a flicker), [14] rivals drawn from their previous cell (a miss with the old cell still held), [15] refused. */
+ * not drawn that had a cell before (a flicker), [14] rivals drawn from their previous cell (a miss with the old cell still held), [15] refused,
+ * [16] flicker with the other set (near/far) than the last drawn cell's, [17] flicker with the same set (its cell not held), [18], [19] 0. */
 enum { EMIT_PROF_ROWS = 3000u };
 #if ENG_LOW_COLD
 __attribute__((section(".bss.lowcold.emit_prof"))) /* the scenes image's high work RAM does not hold it */
 #endif
-uint16_t fzx_emit_prof[EMIT_PROF_ROWS][16];
+uint16_t fzx_emit_prof[EMIT_PROF_ROWS][20];
 volatile uint32_t fzx_emit_prof_n;
 #define EP(k) do { const uint16_t now_ = cpu_frt_count_get(); ep_acc[k] += (uint16_t)(now_ - ep_t); ep_t = now_; } while (0)
 #else
@@ -2014,7 +2015,7 @@ unsigned fzx_drive_cars(vdp1_cmdt_t *commands, unsigned capacity, const fzx_view
 #if E2_EMIT_PROF
     const uint16_t ep_start = cpu_frt_count_get();
     uint16_t ep_t = ep_start;
-    uint32_t ep_acc[10] = {0}, ep_posed = 0, ep_cnt[4] = {0};
+    uint32_t ep_acc[10] = {0}, ep_posed = 0, ep_cnt[6] = {0};
 #endif
     fzx_e1_sprite_pos[0] = fzx_e1_sprite_pos[1] = (uint32_t)-32768;
     {
@@ -2326,6 +2327,7 @@ unsigned fzx_drive_cars(vdp1_cmdt_t *commands, unsigned capacity, const fzx_view
 #if E2_EMIT_PROF
             if (!draw) ++ep_cnt[car_has_cell[c->id] ? 1 : 0]; else if (r != SH2Z_SCACHE_HIT) ++ep_cnt[2];
             if (r == SH2Z_SCACHE_REFUSED) ++ep_cnt[3];
+            if (!draw && car_has_cell[c->id]) ++ep_cnt[car_prof[c->id] != items[i].prof ? 4 : 5];
 #endif
             EP(6);
             if (!draw) { ++fzx_field_draw[4]; continue; }
@@ -2412,6 +2414,7 @@ unsigned fzx_drive_cars(vdp1_cmdt_t *commands, unsigned capacity, const fzx_view
         row[9] = (uint16_t)(cpu_frt_count_get() - ep_start);
         row[10] = (uint16_t)ep_posed; row[11] = (uint16_t)shadows;
         row[12] = (uint16_t)ep_cnt[0]; row[13] = (uint16_t)ep_cnt[1]; row[14] = (uint16_t)ep_cnt[2]; row[15] = (uint16_t)ep_cnt[3];
+        row[16] = (uint16_t)ep_cnt[4]; row[17] = (uint16_t)ep_cnt[5]; row[18] = row[19] = 0;
     }
 #endif
     return out > 1u ? out : 0u;

@@ -65,6 +65,11 @@ receipts)
   done
   echo "receipts checked"
   ;;
+selhash)
+  # selhash STAGE: a hash of the course select bundle (generated/courses/select) and its course count, for the base-switch guard.
+  cd "$S/w/generated/courses/select"
+  echo "SELECT $(sha256sum course_ids.c course_ids.h files.txt | sha256sum | cut -d ' ' -f 1) $(sed -n 's/^#define FZX_COURSE_IDS_COUNT \([0-9]*\)u.*/\1/p' course_ids.h)"
+  ;;
 cdda)
   # cdda STAGE: print the image's compiled CD track table (generated/cdda/cdda_tracks.h) for the disc check.
   cat "$S/w/generated/cdda/cdda_tracks.h"
@@ -74,7 +79,9 @@ regen)
   receipt=${3:?}; shift 3
   cd "$S/w"
   if sh tools/check_receipt.sh "$receipt" >/dev/null 2>&1; then echo "REGEN $receipt current"; exit 0; fi
-  d=$(dirname "$receipt"); rm -rf /tmp/gate-regen-$stage; cp -a "$d" /tmp/gate-regen-$stage
+  d=$(dirname "$receipt"); rm -rf /tmp/gate-regen-$stage
+  # a stage seeded from an older baked stage may lack the folder altogether (generated/attacks on a stage baked before the attacks lane)
+  if [ -d "$d" ]; then cp -a "$d" /tmp/gate-regen-$stage; else mkdir -p "$d" /tmp/gate-regen-$stage; fi
   # The art tools write only into git-ignored folders (git check-ignore). w/ is a git archive, so the generator gets
   # an empty repository for the tree's .gitignore rules, removed again before anything is built.
   made_git=0; [ -e .git ] || { git init -q . && made_git=1; }

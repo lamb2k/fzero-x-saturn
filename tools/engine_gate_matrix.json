@@ -3,6 +3,7 @@
  "limits": {
   "over_two": 0,
   "critical_budget_ms": 33.3,
+  "critical_max_ms": 33.4,
   "critical_margin": 1.36,
   "master_stack_min": 20480,
   "slave_stack_min": 4096,
@@ -97,6 +98,123 @@
    ],
    "kind": "scenes",
    "note": "scenes, driver; sound on",
+   "sound": true
+  },
+  "fe-off": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
+    "E1_DRIVER=1",
+    "ENG_GATE_COURSE=1",
+    "ENG_MODES=0"
+   ],
+   "kind": "scenes",
+   "note": "scenes, driver, modes off: the front-end routes' control image (the confirm path must refuse the signs)",
+   "sound": false
+  },
+  "nomenu": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
+    "E1_DRIVER=1",
+    "ENG_GATE_COURSE=1",
+    "ENG_SND_MENU=0"
+   ],
+   "kind": "scenes",
+   "note": "scenes, driver, menu audio off: the menu-audio cadence control",
+   "sound": true
+  },
+  "menu-test": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
+    "E1_DRIVER=1",
+    "ENG_GATE_COURSE=1",
+    "ENG_SND_MENU_TEST=1"
+   ],
+   "kind": "scenes",
+   "note": "scenes, driver, capture-only menu-audio hooks (a disc read under a hold, probe words); never shipped",
+   "sound": true
+  },
+  "menu-test2": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
+    "E1_DRIVER=1",
+    "ENG_GATE_COURSE=1",
+    "ENG_SND_MENU_TEST=2"
+   ],
+   "kind": "scenes",
+   "note": "scenes, driver, menu-audio control: leaving does not stop the effects; never shipped",
+   "sound": true
+  },
+  "menu-test3": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
+    "E1_DRIVER=1",
+    "ENG_GATE_COURSE=1",
+    "ENG_SND_MENU_TEST=3"
+   ],
+   "kind": "scenes",
+   "note": "scenes, driver, menu-audio test: the effect pack fails to load; never shipped",
+   "sound": true
+  },
+  "menu-test4": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
+    "E1_DRIVER=1",
+    "ENG_GATE_COURSE=1",
+    "ENG_SND_MENU_TEST=4"
+   ],
+   "kind": "scenes",
+   "note": "scenes, driver, menu-audio test: no TOC; never shipped",
+   "sound": true
+  },
+  "rt1": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
+    "E1_DRIVER=1",
+    "ENG_GATE_COURSE=1",
+    "ENG_SND_RACE_TEST=1"
+   ],
+   "kind": "scenes",
+   "note": "scenes, driver, race audio test 1: no countdown cue posted (the base arm of the cue difference)",
+   "sound": true
+  },
+  "rt2": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
+    "E1_DRIVER=1",
+    "ENG_GATE_COURSE=1",
+    "ENG_SND_RACE_TEST=2"
+   ],
+   "kind": "scenes",
+   "note": "scenes, driver, race audio test 2: no course music at timer 1",
+   "sound": true
+  },
+  "rt3": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
+    "E1_DRIVER=1",
+    "ENG_GATE_COURSE=1",
+    "ENG_SND_RACE_TEST=3"
+   ],
+   "kind": "scenes",
+   "note": "scenes, driver, race audio test 3: cues 20 timer values late",
    "sound": true
   },
   "scenes-drv-r03": {
@@ -566,6 +684,231 @@
    "modes": [
     "full"
    ]
+  },
+  {
+   "name": "front-practice",
+   "image": "scenes-drv",
+   "kind": "front",
+   "script": "front-practice.txt",
+   "modes": [
+    "full"
+   ],
+   "cap": 20000
+  },
+  {
+   "name": "front-death",
+   "image": "scenes-drv",
+   "kind": "front",
+   "script": "front-death.txt",
+   "modes": [
+    "full"
+   ],
+   "cap": 20000
+  },
+  {
+   "name": "front-vs",
+   "image": "scenes-drv",
+   "kind": "front",
+   "script": "front-vs.txt",
+   "modes": [
+    "full"
+   ],
+   "cap": 20000
+  },
+  {
+   "name": "front-practice-off",
+   "must_fail": true,
+   "image": "fe-off",
+   "kind": "front",
+   "script": "front-practice.txt",
+   "modes": [
+    "full"
+   ],
+   "cap": 20000
+  },
+  {
+   "name": "front-death-off",
+   "must_fail": true,
+   "image": "fe-off",
+   "kind": "front",
+   "script": "front-death.txt",
+   "modes": [
+    "full"
+   ],
+   "cap": 20000
+  },
+  {
+   "name": "maudio-a",
+   "image": "menu-test",
+   "kind": "maudio",
+   "script": "menu-audio.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "maudio-fx",
+   "image": "menu-test",
+   "kind": "maudio",
+   "script": "menu-audio-fx.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "maudio-load",
+   "image": "menu-test",
+   "kind": "maudio",
+   "script": "menu-audio-load.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "maudio-cad-on",
+   "image": "scenes-drv",
+   "kind": "maudio",
+   "script": "menu-audio-cadence.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "maudio-cad-off",
+   "image": "nomenu",
+   "kind": "maudio",
+   "script": "menu-audio-cadence.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "maudio-fail-pack",
+   "image": "menu-test3",
+   "kind": "maudio",
+   "script": "menu-audio-fail.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "maudio-fail-toc",
+   "image": "menu-test4",
+   "kind": "maudio",
+   "script": "menu-audio-fail.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "maudio-ctl-read",
+   "image": "menu-test",
+   "kind": "maudio",
+   "script": "menu-audio-ctl-read.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "maudio-ctl-stuck",
+   "image": "menu-test",
+   "kind": "maudio",
+   "script": "menu-audio-ctl-stuck.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "maudio-ctl-fx",
+   "image": "menu-test",
+   "kind": "maudio",
+   "script": "menu-audio-ctl-fx.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "maudio-ctl-load",
+   "image": "menu-test2",
+   "kind": "maudio",
+   "script": "menu-audio-load.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "raudio-new-data",
+   "image": "scenes-drv",
+   "kind": "raudio",
+   "script": "race-start.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav",
+   "disc": "data"
+  },
+  {
+   "name": "raudio-new-ship",
+   "image": "scenes-drv",
+   "kind": "raudio",
+   "script": "race-start.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "raudio-base-data",
+   "image": "rt1",
+   "kind": "raudio",
+   "script": "race-start.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav",
+   "disc": "data"
+  },
+  {
+   "name": "raudio-base-ship",
+   "image": "rt1",
+   "kind": "raudio",
+   "script": "race-start.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "raudio-ctl2-ship",
+   "image": "rt2",
+   "kind": "raudio",
+   "script": "race-start.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "raudio-ctl3-data",
+   "image": "rt3",
+   "kind": "raudio",
+   "script": "race-start.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav",
+   "disc": "data"
   }
  ],
  "controls": [
@@ -771,6 +1114,123 @@
    "course": "silence-1",
    "host_course": "mute-city-1",
    "script": "course.txt"
+  },
+  {
+   "name": "ctl-wait",
+   "check": "critmax",
+   "how": "the 2026-12-10 wait word (65431) written into one row of the Sand Ocean 1 course run's results dump: the unsigned reader (before the fix) reads a 93.77 ms critical maximum and fails; the signed reader passes the same dump",
+   "image": "scenes-drv",
+   "kind": "course",
+   "course": "sand-ocean-1",
+   "reuse": "course-sand-ocean-1"
+  },
+  {
+   "name": "ctl-front-practice-as-death",
+   "check": "front",
+   "how": "the Practice route judged as Death Race",
+   "image": "scenes-drv",
+   "kind": "front",
+   "reuse": "front-practice",
+   "ctl": "practice-as-death"
+  },
+  {
+   "name": "ctl-front-death-as-practice",
+   "check": "front",
+   "how": "the Death Race route judged as Practice",
+   "image": "scenes-drv",
+   "kind": "front",
+   "reuse": "front-death",
+   "ctl": "death-as-practice"
+  },
+  {
+   "name": "ctl-front-practice-off",
+   "check": "front",
+   "how": "the Practice script on an ENG_MODES=0 image (the confirm path must refuse)",
+   "image": "scenes-drv",
+   "kind": "front",
+   "reuse": "front-practice-off",
+   "ctl": "practice-off"
+  },
+  {
+   "name": "ctl-front-death-off",
+   "check": "front",
+   "how": "the Death Race script on an ENG_MODES=0 image",
+   "image": "scenes-drv",
+   "kind": "front",
+   "reuse": "front-death-off",
+   "ctl": "death-off"
+  },
+  {
+   "name": "ctl-front-vs-as-entered",
+   "check": "front",
+   "how": "the VS Battle sign judged as a route that must enter a race",
+   "image": "scenes-drv",
+   "kind": "front",
+   "reuse": "front-vs",
+   "ctl": "vs-as-entered"
+  },
+  {
+   "name": "ctl-menu-disc",
+   "check": "menu-audio",
+   "how": "a disc read with no hold (the menu-test probe): the read-under-music check fails",
+   "image": "scenes-drv",
+   "kind": "menu-audio",
+   "reuse": "maudio-ctl-read",
+   "ctl": "ctl-disc"
+  },
+  {
+   "name": "ctl-menu-resume",
+   "check": "menu-audio",
+   "how": "the hold never released: the music does not resume, the resume check fails",
+   "image": "scenes-drv",
+   "kind": "menu-audio",
+   "reuse": "maudio-ctl-stuck",
+   "ctl": "ctl-resume"
+  },
+  {
+   "name": "ctl-menu-effects",
+   "check": "menu-audio",
+   "how": "the effects switched off: the effect peaks fail",
+   "image": "scenes-drv",
+   "kind": "menu-audio",
+   "reuse": "maudio-ctl-fx",
+   "ctl": "ctl-effects"
+  },
+  {
+   "name": "ctl-menu-load",
+   "check": "menu-audio",
+   "how": "ENG_SND_MENU_TEST=2: leaving does not stop the effects; the load check fails",
+   "image": "scenes-drv",
+   "kind": "menu-audio",
+   "reuse": "maudio-ctl-load",
+   "ctl": "ctl-load"
+  },
+  {
+   "name": "ctl-race-cue",
+   "check": "race-audio",
+   "how": "ENG_SND_RACE_TEST=1: no countdown cue posted; the four-bursts check fails",
+   "image": "scenes-drv",
+   "kind": "race-audio",
+   "reuse": "raudio-base-data",
+   "ctl": "ctl-cue"
+  },
+  {
+   "name": "ctl-race-late",
+   "check": "race-audio",
+   "how": "ENG_SND_RACE_TEST=3: cues 20 timer values late; the onset band fails",
+   "image": "scenes-drv",
+   "kind": "race-audio",
+   "reuse": "raudio-ctl3-data",
+   "ctl": "ctl-late"
+  },
+  {
+   "name": "ctl-race-music",
+   "check": "race-audio",
+   "how": "ENG_SND_RACE_TEST=2: no course music at timer 1; the music check fails",
+   "image": "scenes-drv",
+   "kind": "race-audio",
+   "reuse": "raudio-ctl2-ship",
+   "ctl": "ctl-music"
   },
   {
    "name": "ctl-disc",
@@ -1115,7 +1575,7 @@
   },
   {
    "receipt": "generated/courses/select/course_ids.receipt",
-   "cmd": "python3 tools/course_bundle.py",
+   "cmd": "sh {bundle_regen}",
    "rom": false
   },
   {

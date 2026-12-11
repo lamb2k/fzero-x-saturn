@@ -341,13 +341,29 @@ static const char *const ghost_file[2] = { "FZXGH_HA", "FZXGH_HB" };
 static const char *const ghost_legacy[2] = { "FZXGHO_A", "FZXGHO_B" };
 static fzx_ghost_t ghost_io;            /* one image; high work RAM, like `io` */
 static uint32_t ghost_gen[2];
+/* The head file commits the label with the stream. Older saves have a generic
+ * directory comment and continue to play with unknown machine identity. */
+static bool ghost_label_loaded;
+static int kept_machine = -1;
+static uint32_t kept_course;
+int fzx_records_ghost_machine(unsigned course) {
+    if (!ghost_label_loaded && !fzx_records_ghost_pending())
+        (void)fzx_records_ghost_load(NULL);
+    return course == kept_course ? kept_machine : -1;
+}
+static int ghost_comment_machine(const char *comment) {
+    if (memcmp(comment, "FZX GH ", 7) || comment[7] < '0' || comment[7] > '3' ||
+        comment[8] < '0' || comment[8] > '9') return -1;
+    const int id = (comment[7]-'0') * 10 + comment[8]-'0';
+    return id <= 34 ? id : -1;
+}
 volatile uint32_t fzx_ghost_fault;       /* captures: 1 = the next ghost write stores a wrong CRC; 2 = it stops half way (no head file) */
 /* [0] last load (1 found, 0 none), [1] generation loaded, [2] slot loaded (1 A, 2 B), [3] A valid, [4] B valid, [5] last save result,
  * [6] slot written, [7] bup status of the last write, [8] bytes of the last image, [9] free blocks after it, [10] FRT ticks the last chunk
  * write blocked (16 bits), [11] saves begun, [12] chunk files written, [13] saves completed, [14] chunks of the last image,
  * [15] most FRT ticks any chunk write blocked */
 volatile uint32_t fzx_ghost_store[16];
-static struct { bool active; unsigned slot, n, next; uint32_t gen, size; bool half, bad; } gw;   /* the queued save; next counts 1..n-1 then 0 (the head) */
+static struct { bool active; unsigned slot, n, next; uint32_t gen, size; int machine; bool half, bad; } gw;   /* the queued save; next counts 1..n-1 then 0 (the head) */
 
 static void ghost_name(char out[12], unsigned slot, unsigned k) {
     static const char hex[] = "0123456789abcdef";
@@ -355,7 +371,7 @@ static void ghost_name(char out[12], unsigned slot, unsigned k) {
     if (k) { out[6] = 'C'; out[8] = hex[(k >> 4) & 15u]; out[9] = hex[k & 15u]; out[10] = 0; }
 }
 
-static bool ghost_read_as(const char *hname, unsigned i, uint32_t *gen) {
+static bool ghost_read_as(const char *hname, unsigned i, uint32_t *gen, int *machine) {
     bup_directory_t d[1];
     memset(&d[0], 0, sizeof(d[0]));
     if (bup_dir(BUP_DEVICE_INTERNAL, hname, 1, d) <= 0 || d[0].data_size > sizeof(ghost_io) || d[0].data_size < FZX_GHOST_HEAD_BYTES) return false;
@@ -378,20 +394,31 @@ static bool ghost_read_as(const char *hname, unsigned i, uint32_t *gen) {
     } else if (head != total) return false;
     if (!fzx_ghost_valid(&ghost_io, total)) return false;
     *gen = ghost_io.generation;
+    *machine = ghost_comment_machine(d[0].comment);
     return true;
 }
-static bool ghost_read(unsigned i, uint32_t *gen) { return ghost_read_as(ghost_file[i], i, gen) || ghost_read_as(ghost_legacy[i], i, gen); }
+static bool ghost_read(unsigned i, uint32_t *gen, int *machine) {
+    return ghost_read_as(ghost_file[i], i, gen, machine) || ghost_read_as(ghost_legacy[i], i, gen, machine);
+}
 
 bool fzx_records_ghost_load(fzx_ghost_t *dst) {
     ensure_bup();
     ghost_gen[0] = ghost_gen[1] = 0;
+    ghost_label_loaded = true;
+    kept_machine = -1;
     unsigned best = 2u;
     for (unsigned i = 0; i < 2u; ++i) {
         uint32_t g;
-        if (ghost_read(i, &g)) {
+        int machine;
+        if (ghost_read(i, &g, &machine)) {
             ghost_gen[i] = g;
             fzx_ghost_store[3u + i] = 1u;
-            if (best == 2u || g > ghost_gen[best]) { best = i; memcpy(dst, &ghost_io, FZX_GHOST_FILE_BYTES(&ghost_io)); }
+            if (best == 2u || g > ghost_gen[best]) {
+                best = i;
+                if (dst) memcpy(dst, &ghost_io, FZX_GHOST_FILE_BYTES(&ghost_io));
+                kept_course = ghost_io.course;
+                kept_machine = machine;
+            }
         } else fzx_ghost_store[3u + i] = 0u;
     }
     fzx_ghost_store[0] = best < 2u; fzx_ghost_store[1] = best < 2u ? ghost_gen[best] : 0u; fzx_ghost_store[2] = best < 2u ? best + 1u : 0u;
@@ -400,10 +427,14 @@ bool fzx_records_ghost_load(fzx_ghost_t *dst) {
 
 /* Stamps the image and queues its files; nothing is written here. The queue holds one save (a second begin first finishes the first). */
 fzx_rec_result_t fzx_records_ghost_save_begin(const fzx_ghost_t *g) {
+    return fzx_records_ghost_save_machine(g, -1);
+}
+fzx_rec_result_t fzx_records_ghost_save_machine(const fzx_ghost_t *g, int machine) {
     ensure_bup();
     while (gw.active) (void)fzx_records_ghost_pump();
     gw.slot = ghost_gen[0] <= ghost_gen[1] ? 0u : 1u;
     gw.gen = (ghost_gen[0] > ghost_gen[1] ? ghost_gen[0] : ghost_gen[1]) + 1u;
+    gw.machine = machine;
     gw.size = FZX_GHOST_FILE_BYTES(g);
     memcpy(&ghost_io, g, gw.size);
     fzx_ghost_stamp(&ghost_io, gw.gen);
@@ -439,6 +470,11 @@ bool fzx_records_ghost_pump(void) {
     ghost_name(nm, gw.slot, k);
     strcpy(dir.filename, nm);
     strcpy(dir.comment, "FZX GHOST");
+    if (head && gw.machine >= 0 && gw.machine <= 34) {
+        strcpy(dir.comment, "FZX GH 00");
+        dir.comment[7] += gw.machine / 10;
+        dir.comment[8] += gw.machine % 10;
+    }
     dir.language = BUP_LANG_ENGLISH;
     const uint32_t off = head ? 0u : k * GH_CHUNK;
     const uint32_t len = gw.n == 1u ? gw.size : head ? GH_CHUNK : (gw.size - off < GH_CHUNK ? gw.size - off : GH_CHUNK);
@@ -466,6 +502,9 @@ bool fzx_records_ghost_pump(void) {
         gw.active = false;
         ++fzx_ghost_store[13];
         if (gw.bad) { fzx_ghost_store[5] = FZX_REC_FAILED; return false; }   /* control 1: the stored image is wrong; not a generation */
+        ghost_label_loaded = true;
+        kept_course = ghost_io.course;
+        kept_machine = gw.machine;
         ghost_gen[gw.slot] = gw.gen;
         fzx_ghost_store[5] = FZX_REC_OK;
         return false;

@@ -14,7 +14,7 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def bake(capture, output):
+def bake(capture, output, guests=None, reference_dir=None):
     qualification = (capture / "state-command-qualification.json").read_bytes()
     check = json.loads(qualification)
     if check["status"] != "PASS" or digest((capture / "receipt.json").read_bytes()) != check["capture_receipt_sha256"]:
@@ -48,15 +48,36 @@ def bake(capture, output):
     palettes, textures = {}, {}
     texture_data = bytearray()
     sprites, starts = [], []
-    for view in views:
+    backgrounds = [base] * len(views)
+    if guests:
+        from engine_guest_pages import grid_views
+        shifted, extra = grid_views(views, ids, base, guests, inputs)
+        if reference_dir:
+            from engine_guest_pages import rgb
+            reference_dir.mkdir(parents=True, exist_ok=True)
+            for index, picture in enumerate(extra):
+                rgb(picture).save(reference_dir / f"guest-{index}.png")
+        views.extend(extra)
+        ids.extend((33, 34))
+        backgrounds.extend([shifted] * len(extra))
+    for slot, (view, background) in enumerate(zip(views, backgrounds)):
         starts.append(len(sprites))
-        delta = np.where(view == base, 0, view)
-        replay = base.copy()
+        delta = np.where(view == background, 0, view)
+        replay = background.copy()
         def patch(x, y, w, h):
             block = delta[y:y+h, x:x+w]
             if not block.any():
                 return
             colors = np.unique(block[block != 0])
+            if slot >= 30 and len(colors) > 15 and w <= 40:
+                pixels = block.astype(">u2").tobytes()
+                if pixels not in textures:
+                    textures[pixels] = len(texture_data)
+                    texture_data.extend(pixels)
+                sprites.append((None, textures[pixels], x, y, w, h))
+                dest = replay[y:y+h, x:x+w]
+                dest[block != 0] = block[block != 0]
+                return
             if len(colors) > 15:
                 if w > 8:
                     cut = max(8, (w // 16) * 8)
@@ -104,31 +125,45 @@ def bake(capture, output):
     bank.extend(texture_data)
     art_bytes = len(bank)
     for lut, at, x, y, w, h in sprites:
-        bank.extend(struct.pack(">HHHHBB", lut * 4, (texture_at + at)//8, x, y, w//8, h))
+        palette = 0xffff if lut is None else lut * 4
+        if guests:
+            bank.extend(struct.pack(">HHBBBB", palette, (texture_at + at)//8, x//8, y, w//8, h))
+        else:
+            bank.extend(struct.pack(">HHHHBB", palette, (texture_at + at)//8, x, y, w//8, h))
     background_at = len(bank)
     for color, group in itertools.groupby(base.flat):
         count = sum(1 for _ in group)
         bank.extend(struct.pack(">HH", count, color))
     maximum = max(b-a for a,b in zip(starts, starts[1:]))
     header = (f"#pragma once\n#define GRID_BYTES {len(bank)}u\n#define GRID_HASH {fnv(bank)}u\n"
+              f"#define GRID_COMPACT_PATCHES {int(bool(guests))}u\n"
+              f"#define GRID_SLOT_COUNT {len(ids)}u\n"
               f"#define GRID_BACKGROUND_AT {background_at}u\n"
               f"#define GRID_ART_BYTES {art_bytes}u\n#define GRID_MAX_SPRITES {maximum}u\n"
               "static const uint16_t grid_first[] = {" + ",".join(map(str,starts)) + "};\n"
               "static const uint8_t grid_identity[] = {" + ",".join(map(str,ids)) + "};\n").encode()
+    if guests:
+        header += b'#ifndef FZX_GRID_GUEST_BINDING\n#error "Guest grid bank requires the guest scenes binding"\n#endif\n'
     output.mkdir(parents=True, exist_ok=True)
     outputs = {"MACHGRID.PAK": bank, "machine_grid.h": header}
     lines = ["# fzx generation receipt v1", f"generator {digest(Path(__file__).read_bytes())} engine_machine_grid.py"]
+    if guests:
+        helper = Path(__file__).with_name("engine_guest_pages.py")
+        lines.append(f"generator {digest(helper.read_bytes())} {helper.name}")
     lines.extend(f"input {digest(data)} {name}" for name,data in inputs.items())
     for name, data in outputs.items():
         (output / name).write_bytes(data)
         lines.append(f"output {digest(data)} {name}")
     (output / "machine_grid.receipt").write_bytes(("\n".join(lines)+"\n").encode())
-    print(f"30 boards, {len(bank)} cartridge bytes, {art_bytes + 143360} VRAM bytes, {maximum+1} commands")
+    commands = max(end-start+1+int(i >= 30) for i, (start, end) in enumerate(zip(starts, starts[1:])))
+    print(f"{len(ids)} boards, {len(bank)} cartridge bytes, {art_bytes + 143360} VRAM bytes, {commands} commands")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--guests", type=Path, help="private hybrid-guests art directory")
+    parser.add_argument("--reference-dir", type=Path, help="write native guest picture references")
     args = parser.parse_args()
-    bake(args.capture, args.output)
+    bake(args.capture, args.output, args.guests, args.reference_dir)

@@ -79,7 +79,9 @@ regen)
   receipt=${3:?}; shift 3
   cd "$S/w"
   if sh tools/check_receipt.sh "$receipt" >/dev/null 2>&1; then echo "REGEN $receipt current"; exit 0; fi
-  d=$(dirname "$receipt"); rm -rf /tmp/gate-regen-$stage; cp -a "$d" /tmp/gate-regen-$stage
+  d=$(dirname "$receipt"); rm -rf /tmp/gate-regen-$stage
+  # a stage seeded from an older baked stage may lack the folder altogether (generated/attacks on a stage baked before the attacks lane)
+  if [ -d "$d" ]; then cp -a "$d" /tmp/gate-regen-$stage; else mkdir -p "$d" /tmp/gate-regen-$stage; fi
   # The art tools write only into git-ignored folders (git check-ignore). w/ is a git archive, so the generator gets
   # an empty repository for the tree's .gitignore rules, removed again before anything is built.
   made_git=0; [ -e .git ] || { git init -q . && made_git=1; }

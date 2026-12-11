@@ -1457,7 +1457,7 @@ volatile uint32_t fzx_e2_emit_split[4];
  * copies, [9] the whole call; counts: [10] sprites posed, [11] shadows drawn, [12] rivals not drawn, never drawn before (entering), [13] rivals
  * not drawn that had a cell before (a flicker), [14] rivals drawn from their previous cell (a miss with the old cell still held), [15] refused,
  * [16] flicker with the other set (near/far) than the last drawn cell's, [17] flicker with the same set (its cell not held), [18], [19] 0. */
-enum { EMIT_PROF_ROWS = 3000u };
+enum { EMIT_PROF_ROWS = 2048u };
 #if ENG_LOW_COLD
 __attribute__((section(".bss.lowcold.emit_prof"))) /* the scenes image's high work RAM does not hold it */
 #endif

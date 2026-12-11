@@ -247,7 +247,7 @@ volatile uint32_t fzx_e0_hold_tick;
 /* Diagnostic (E2_PROF=1; changes timing slightly): the master's phases per frame row, FRT units:
  * [0] backdrop + skyline (VDP2 words), [1] present wait + sky lines, [2] clouds, [3] skyline draw,
  * [4] floor, [5] field poses and selection, [6] 3D cars, [7] sprite emit and sort. */
-enum { E2_PROF_ROWS = 6144u };
+enum { E2_PROF_ROWS = 2048u };
 #if ENG_LOW_COLD
 __attribute__((section(".bss.lowcold.e2_prof"))) /* the scenes image's high work RAM does not hold it */
 #endif

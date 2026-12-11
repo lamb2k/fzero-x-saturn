@@ -210,9 +210,22 @@ static sh2z_arena_t *const race_arenas[1] = { &race_arena };
 
 /* ---- session and identity ------------------------------------------------ */
 #ifndef FZX_P3_BASELINE
+/* What the saved cup clears open (common.c func_8007E2B4, machine.c sMachinesUnlocked): machines 0..(clears / 3) * 6 + 5, and the Joker Cup once
+ * Jack, Queen and King are each cleared twice (course_select.c: unlock level >= 1). FZX_MENU_UNLOCK_ALL opens everything. */
+#if ENG_MODES
+static unsigned machines_open(void) {
+    if (FZX_MENU_UNLOCK_ALL) return 30u;
+    const unsigned n = (fzx_records_clears() / 3u) * 6u + 6u;
+    return n > 30u ? 30u : n;
+}
+static bool joker_open(void) { return FZX_MENU_UNLOCK_ALL || fzx_records_unlock_level() >= 1u; }
+#else
+static unsigned machines_open(void) { return FZX_MENU_UNLOCK_ALL ? 30u : 6u; }
+static bool joker_open(void) { return FZX_MENU_UNLOCK_ALL; }
+#endif
 static bool machine_allowed(uint32_t id) {
     if (id == 33u || id == 34u) return ((FZX_GUEST_MASK >> id) & 1ull) != 0ull;
-    return id < (FZX_MENU_UNLOCK_ALL ? 30u : 6u);
+    return id < machines_open();
 #else
 typedef struct { uint16_t id; const char *name; } machine_t;
 /* C-069 test entrants, then the guests (each behind its FZX_GUEST_MASK bit). */
@@ -272,7 +285,7 @@ static uint8_t mode_avail(unsigned mode) { return mode == 0u ? FZX_AVAIL_GP : FZ
 static bool course_ok(uint32_t course, unsigned mode) {
     const fzx_course_row_t *row = course < 256u ? fzx_course_find((uint8_t)course) : NULL;
 #ifndef FZX_P3_BASELINE
-    if (!FZX_MENU_UNLOCK_ALL && course >= 18u) return false; /* Joker is locked on a fresh save. */
+    if (course >= 18u && course < 24u && !joker_open()) return false; /* Joker is locked until Jack, Queen and King are cleared twice. */
 #endif
     return row && (row->avail & mode_avail(mode)) != 0;
 }
@@ -733,6 +746,11 @@ static const char *course_name(uint8_t course) {
 #endif
 }
 
+static const char *cup_name(unsigned cup) {
+    static const char *const names[] = { "JACK CUP", "QUEEN CUP", "KING CUP", "JOKER CUP" };
+    return cup < 4u ? names[cup] : "CUP";
+}
+
 static bool jack_ready(void) {
     return E1_FIELD == 29 && fzx_cup_gp_ready(FZX_CUP_JACK);
 }
@@ -1055,7 +1073,7 @@ static void cups_tick(void *u, uint32_t scene) {
         text_dirty = true;
     }
     if (!(input.edges & (PAD_A | PAD_START))) return;
-    if (!FZX_MENU_UNLOCK_ALL && cup_cursor == 3u) { MENU_SE(32u); return; }
+    if (cup_cursor == 3u && !joker_open()) { MENU_SE(32u); return; }
     if (mode_cursor && !browsing_courses) {
         MENU_SE(33u);
         browsing_courses = true;
@@ -1074,7 +1092,7 @@ static void cups_draw(void) {
     dbgio_printf("\x1b[H\x1b[2J");
     if (browsing_courses) {
         if (!course_ok(cup_course(), board_mode(mode_cursor))) dbgio_printf("\x1b[27;15HUNAVAILABLE");
-    } else if ((!FZX_MENU_UNLOCK_ALL && cup_cursor == 3u) ||
+    } else if ((cup_cursor == 3u && !joker_open()) ||
                (!mode_cursor && !fzx_cup_gp_ready(cup_cursor))) dbgio_printf("\x1b[27;15HUNAVAILABLE");
 }
 static const fzx_scn_menu_hooks_t cups_hooks = {cups_preload, title_cancel, cups_span};
@@ -1315,7 +1333,7 @@ static void select_draw(void) {
     if (!fzx_mode_rules(select_mode)->cup)
         dbgio_printf("   %s\n   COURSE  < %s >\n", mode_name(select_mode), course_name(course_cursor));
     else
-        dbgio_printf("   %s   JACK CUP\n", mode_name(select_mode));
+        dbgio_printf("   %s   %s\n", mode_name(select_mode), cup_name(course_cursor / 6u));
     if (mode_picks_class(select_mode))
         dbgio_printf("   CLASS   < %s >%s\n", levels[select_difficulty], fzx_mode_rules(select_mode)->cup ? "" : "  START");
     else if (select_mode == FZX_MODE_GP)
@@ -1573,7 +1591,7 @@ static void ending_draw(void) {
     if (!text_dirty) return;
     text_dirty = false;
     const fzx_cup_t *cup = fzx_cup();
-    dbgio_printf("\x1b[H\x1b[2J\n   JACK CUP    FINAL CLASSIFICATION\n");
+    dbgio_printf("\x1b[H\x1b[2J\n   %s    FINAL CLASSIFICATION\n", cup_name(cup->cup));
     if (ending_place != 1u || !ending_page_ready) {
         unsigned podium[3] = {FZX_ENTRANTS_MAX, FZX_ENTRANTS_MAX, FZX_ENTRANTS_MAX};
         for (unsigned i = 0; i < cup->last.count; ++i) {
@@ -1612,7 +1630,7 @@ static void gp_draw(const fzx_cup_t *cup) {
     };
 #endif
     const fzx_classification_t *race = &cup->last;
-    dbgio_printf("\x1b[H\x1b[2J\n JACK CUP  %u/6   %s\n", cup->round + 1u, course_name(race->course));
+    dbgio_printf("\x1b[H\x1b[2J\n %s  %u/6   %s\n", cup_name(cup->cup), cup->round + 1u, course_name(race->course));
     if (race->outcome != FZX_OUT_FINISH) {
         dbgio_printf("\n %s\n", race->outcome == FZX_OUT_QUIT ? "QUIT" : "RETIRED");
         if (cup->state == FZX_CUP_RETIRED)

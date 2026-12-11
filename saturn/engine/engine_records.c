@@ -315,6 +315,11 @@ uint32_t fzx_records_unlock_level(void) {
     for (unsigned i = 0; i < 3u; ++i) three2 &= p->cup_cleared[i] >= 2u;
     return sum >= 16u ? 3u : all3 ? 2u : three2 ? 1u : 0u;
 }
+uint32_t fzx_records_clears(void) {
+    unsigned sum = 0;
+    for (unsigned i = 0; i < FZX_REC_CUPS; ++i) sum += table.progress.cup_cleared[i];
+    return sum;
+}
 bool fzx_records_class_open(uint32_t difficulty) { return difficulty < 3u || (difficulty == 3u && fzx_records_unlock_level() >= 2u); }
 bool fzx_records_credits_due(void) { return table.progress.credits_due != 0u; }
 fzx_rec_result_t fzx_records_credits_seen(void) {

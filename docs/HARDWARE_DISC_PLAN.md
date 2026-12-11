@@ -29,7 +29,7 @@ bash "$gate" receipts "$STAGE" > "$OUT/receipts.txt"
 if grep '^STALE ' "$OUT/receipts.txt"; then exit 1; fi
 
 player=(FZX_E1_DRIVE=1 ENG_SCENES=1 E1_DRIVER=0 ENG_P3_UI=1
-        ENG_COURSE_SELECT=1 FZX_CUP_DIAG_CATALOG=0 FZX_GUEST_MASK=25769803776
+        FZX_MENU_UNLOCK_ALL=1 ENG_COURSE_SELECT=1 FZX_CUP_DIAG_CATALOG=0
         ENG_LOW_COLD=1 ENG_SMPC_OVERLAP_CONTROL=0 ENG_RIVAL_BEHAVE=1 ENG_CDDA=0)
 disc() {
     local label=$1

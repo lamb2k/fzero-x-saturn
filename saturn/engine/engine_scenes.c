@@ -29,6 +29,10 @@
 #include "title_identity.h"
 #include "cards.h"
 #include "menu_pages.h"
+#include "cup_ui.h"
+#include "machine_grid.h"
+#include "machine_settings.h"
+#include <fiber.h>
 #ifndef ENG_SND
 #define ENG_SND 0
 #endif
@@ -111,8 +115,8 @@ static uint32_t roster_inflate_fnv(uint32_t family, unsigned prof) {
 #if ENG_SND
 #include "engine_snd.h"
 #if ENG_SND_MENU
-/* Reference binding of the menu audio contract (docs/MENU_AUDIO.md, claude/menu-audio): enough to prove the path
- * end to end; the front end's own binding replaces these calls, one producer per UI action. */
+/* The scene that accepts an input owns its sound. The diagnostic image can
+ * independently mute music and effects to measure the underlying SCSP output. */
 #define MENU_SE(id) engine_snd_menu_se(id)
 #define MENU_MUSIC(id) engine_snd_menu_music(id)
 #endif
@@ -125,6 +129,9 @@ static uint32_t roster_inflate_fnv(uint32_t family, unsigned prof) {
 #define FZX_GUEST_MASK 0ull
 #endif
 #ifndef FZX_P3_BASELINE
+#if FZX_GUEST_MASK && ENDING_PAGE_COUNT != 36u
+#error "Rebake ENDINGS.PAK with both guest winner portraits"
+#endif
 #if (FZX_GUEST_MASK & ~SELECT_GUEST_MASK)
 #error "Rebake SELECT.PAK with the enabled guest portraits"
 #endif
@@ -205,7 +212,7 @@ static sh2z_arena_t *const race_arenas[1] = { &race_arena };
 #ifndef FZX_P3_BASELINE
 static bool machine_allowed(uint32_t id) {
     if (id == 33u || id == 34u) return ((FZX_GUEST_MASK >> id) & 1ull) != 0ull;
-    return id < 30u;
+    return id < (FZX_MENU_UNLOCK_ALL ? 30u : 6u);
 #else
 typedef struct { uint16_t id; const char *name; } machine_t;
 /* C-069 test entrants, then the guests (each behind its FZX_GUEST_MASK bit). */
@@ -232,6 +239,7 @@ static const char *machine_name(unsigned id) {
     return id < sizeof(names)/sizeof(names[0]) && (id < 33 || machine_allowed(id)) ? names[id] : "MACHINE";
 }
 static float select_balance;
+static uint8_t select_skin;
 #endif
 
 static void session_defaults(void) {
@@ -263,6 +271,9 @@ static uint8_t mode_avail(unsigned mode) { return mode == 0u ? FZX_AVAIL_GP : FZ
 #endif
 static bool course_ok(uint32_t course, unsigned mode) {
     const fzx_course_row_t *row = course < 256u ? fzx_course_find((uint8_t)course) : NULL;
+#ifndef FZX_P3_BASELINE
+    if (!FZX_MENU_UNLOCK_ALL && course >= 18u) return false; /* Joker is locked on a fresh save. */
+#endif
     return row && (row->avail & mode_avail(mode)) != 0;
 }
 
@@ -278,11 +289,15 @@ static bool session_edit(uint32_t machine_id, uint32_t course) {
 #else
     fzx_session.difficulty = select_difficulty;
 #endif
+#ifdef FZX_P3_BASELINE
     fzx_session.cup = FZX_CUP_JACK;
+#else
+    fzx_session.cup = course < 24u ? (uint8_t)(course / 6u) : FZX_CUP_JACK; /* the four bundled cups; Death Race (54) has none */
+#endif
     fzx_session.machine_id = (uint16_t)machine_id;
     fzx_session.course = (uint8_t)course;
 #ifndef FZX_P3_BASELINE
-    fzx_session.skin = machine_id >= 33u ? 0u : 1u;
+    fzx_session.skin = machine_id >= 33u ? 0u : select_skin;
     memcpy(&fzx_session.slider_bits, &select_balance, sizeof(select_balance));
 #endif
     fzx_session.confirmed = 1;
@@ -291,10 +306,21 @@ static bool session_edit(uint32_t machine_id, uint32_t course) {
 
 uint32_t fzx_scn_player_family(void) { return fzx_session.machine_id; }
 
+#ifndef FZX_P3_BASELINE
+const uint8_t *fzx_scn_body_color(uint32_t family, const uint8_t fallback[3]) {
+    if (fzx_session.confirmed && fzx_session.machine_id == family && family < 30 && fzx_session.skin < 4)
+        return settings_rgb[family][fzx_session.skin];
+    return fallback;
+}
+#endif
+
 /* ---- the manager --------------------------------------------------------- */
 static sh2z_scene_seq_t seq;
 static sh2z_scene_input_t input;
 static uint32_t frame_fields, steps_this_frame, chord_latched, own_frames, run_counter;
+#ifndef FZX_P3_BASELINE
+static uint8_t resident_skin;
+#endif
 static uint32_t resident_key;   /* 0: nothing resident; else family + 1 */
 static bool retry_pending, text_dirty;
 /* VDP2 registers at boot (dbgio's NBG3, black back screen): the baseline every scene's
@@ -573,7 +599,7 @@ static unsigned select_span(vdp1_cmdt_t *span, unsigned capacity) {
     return 1;
 }
 
-static const fzx_scn_menu_hooks_t select_hooks = {select_preload, title_cancel, select_span};
+
 
 static unsigned title_span(vdp1_cmdt_t *span, unsigned capacity) {
     if (capacity < FZX_TITLE_IMAGE_COUNT) return 0;
@@ -656,7 +682,7 @@ static void title_tick(void *u, uint32_t s) {
     if (!title_connected) return;
     ++title_ticks;
     if (title_ticks >= 80u && (input.edges & (PAD_A | PAD_C | PAD_START))) {
-        snd_event(1); (void)request(FZX_SCN_SELECT, RANK_GOTO);
+        snd_event(1); if (request(FZX_SCN_MODES, RANK_GOTO)) MENU_SE(62u);
     } else if (input.edges & PAD_B) (void)request(FZX_SCN_RECORDS, RANK_GOTO);
     else if (title_ticks >= 600u) {
         /* Retail cues its demo from the soundtrack and rotates GP/VS cameras.
@@ -719,7 +745,111 @@ static const char *mode_name(unsigned mode) {
 #endif
 #ifndef FZX_P3_BASELINE
 static uint8_t mode_cursor, ending_slot, ending_place;
-static bool ending_page_ready;
+/* The mode board's signs (GP, Time Attack, Death Race, VS Battle, Practice, Options) and the menu mode each one starts.
+ * Grand Prix and Time Attack have always run from the board; with the modes (ENG_MODES) Death Race and Practice run too, so
+ * the confirm path admits every mode the race path runs (Versus and Options stay as they are). Death Race has the one course
+ * of its own, so its sign goes straight to the machine grid. */
+static unsigned board_mode(unsigned cursor_) {
+#if ENG_MODES
+    static const uint8_t mode[5] = { FZX_MODE_GP, FZX_MODE_TA, FZX_MODE_DEATH, FZX_MODE_VS, FZX_MODE_PRACTICE };
+    return cursor_ < 5u ? mode[cursor_] : FZX_MODE_TA;
+#else
+    return cursor_;
+#endif
+}
+static unsigned board_sign(unsigned menu_mode) {
+#if ENG_MODES
+    return menu_mode == FZX_MODE_PRACTICE ? 4u : (menu_mode <= FZX_MODE_DEATH ? menu_mode : 1u);
+#else
+    return menu_mode ? 1u : 0u;
+#endif
+}
+static bool board_open(unsigned cursor_) {
+    if (cursor_ == 1u) return true;
+    if (cursor_ == 0u) return jack_ready();
+#if ENG_MODES
+    if (cursor_ == 2u || cursor_ == 4u) return jack_ready();
+#endif
+    return false;
+}
+static bool board_direct(unsigned cursor_) {
+#if ENG_MODES
+    return cursor_ == 2u;
+#else
+    (void)cursor_; return false;
+#endif
+}
+static void grid_home(void);
+static bool ending_page_ready, browsing_courses;
+static uint8_t cup_cursor, round_cursor;
+_Static_assert(CUP_UI_BYTES <= PAGES_UI_BYTES, "cup board must fit the menu cache");
+
+enum menu_bank_id { BANK_PAGES, BANK_CUPS, BANK_GRID, BANK_SETTINGS, BANK_EMPTY };
+static enum menu_bank_id loaded_bank;
+/* Each preload owns the released menu arena. Run its checked CD loader on
+ * a private stack in that arena so polling a seek or filling a bank yields
+ * to the scene manager. The CD hook runs only between sector transfers. */
+static fiber_t bank_reader;
+static struct {
+    const char *file;
+    uint32_t file_bytes, offset, bytes, hash;
+    uint16_t start;
+    bool active, done, range;
+} bank_read;
+
+static void *bank_stack(size_t alignment, size_t bytes) {
+    return alignment <= 16 && bytes <= sizeof(menu_heap) / 2 ? menu_heap + sizeof(menu_heap) / 2 : NULL;
+}
+static void bank_stack_free(void *stack) { (void)stack; }
+static void bank_yield(void) {
+    if ((uint16_t)(cpu_frt_count_get() - bank_read.start) >= 3000u) fiber_yield(NULL);
+}
+static void bank_read_entry(void) {
+    void *scratch = (void *)(((uintptr_t)sat_stub_data_end + 31u) & ~(uintptr_t)31u);
+    bool ok;
+    if (bank_read.range)
+        ok = fzx_texture_cd_load_range(bank_read.file, bank_read.file_bytes, bank_read.offset, bank_read.bytes,
+                                      bank_read.hash, (void *)pages_base(), scratch, 4096u);
+    else
+        ok = fzx_texture_cd_load(bank_read.file, bank_read.bytes, bank_read.hash, (void *)pages_base(), scratch, 4096u);
+    if (!ok) fault(63, "MENU BANK");
+    bank_read.done = true;
+    fiber_yield(NULL);
+}
+static bool bank_step(const char *file, uint32_t file_bytes, uint32_t offset, uint32_t bytes, uint32_t hash, bool range) {
+#if ENG_SND_MENU
+    if (!engine_snd_disc_acquire()) return false;
+#endif
+    if (!bank_read.active) {
+        bank_read.file = file; bank_read.file_bytes = file_bytes; bank_read.offset = offset;
+        bank_read.bytes = bytes; bank_read.hash = hash; bank_read.range = range;
+        bank_read.done = false;
+        loaded_bank = BANK_EMPTY; /* a cancelled read has already overwritten the old bank */
+        fiber_init();
+        fiber_stack_allocator_set(bank_stack, bank_stack_free);
+        if (fiber_fiber_init(&bank_reader, 4096, bank_read_entry) != 0) fault(63, "MENU STACK");
+        bank_read.active = true;
+    }
+    bank_read.start = cpu_frt_count_get();
+    fzx_cd_yield = bank_yield;
+    fiber_yield(&bank_reader);
+    fzx_cd_yield = NULL;
+    if (!bank_read.done) return false;
+    bank_read.active = false;
+#if ENG_SND_MENU
+    engine_snd_disc_release();
+#endif
+    return true;
+}
+static bool menu_bank(enum menu_bank_id id) {
+    static const char *const names[] = {"PAGESUI.PAK", "CUPUI.PAK", "MACHGRID.PAK"};
+    static const uint32_t sizes[] = {PAGES_UI_BYTES, CUP_UI_BYTES, GRID_BYTES};
+    static const uint32_t hashes[] = {PAGES_UI_HASH, CUP_UI_HASH, GRID_HASH};
+    if (loaded_bank == id) return true;
+    if (!bank_step(names[id], sizes[id], 0, sizes[id], hashes[id], false)) return false;
+    loaded_bank = id;
+    return true;
+}
 
 static void sprite(vdp1_cmdt_t *cmd, unsigned at, unsigned w, unsigned h, int x, int y) {
     const vdp1_cmdt_draw_mode_t mode = { .end_code_disable = 1, .color_mode = VDP1_CMDT_CM_RGB_32768 };
@@ -734,11 +864,16 @@ static void sprite(vdp1_cmdt_t *cmd, unsigned at, unsigned w, unsigned h, int x,
 static void ui_sprite(vdp1_cmdt_t *cmd, unsigned id, int x, int y) {
     sprite(cmd, menu_sprites[id].at, menu_sprites[id].w, menu_sprites[id].h, x, y);
 }
-static bool pages_preload(uint32_t budget) { return art_preload(budget, pages_base(), PAGES_UI_BYTES); }
+static bool pages_preload(uint32_t budget) { return menu_bank(BANK_PAGES) && art_preload(budget, pages_base(), PAGES_UI_BYTES); }
 static unsigned modes_span(vdp1_cmdt_t *span, unsigned capacity) {
-    if (!capacity) return 0;
-    ui_sprite(span, mode_cursor, 222, 44);
-    return 1;
+    static const uint8_t signs[] = {UI_aMenuSignGpRaceTex, UI_aMenuSignTimeAttackTex,
+        UI_aMenuSignDeathRaceTex, UI_aMenuSignVsBattleTex, UI_aMenuSignPracticeTex, UI_aMenuSignOptionsTex};
+    static const uint8_t positions[] = {0, 1, 2, 3, 5, 6};
+    if (capacity < 2u) return 0;
+    unsigned slot = positions[mode_cursor];
+    ui_sprite(span, UI_MODE_BOARD, 0, 0);
+    ui_sprite(span+1, signs[mode_cursor], 32 + 64*(slot%4), 30 + 91*(slot/4));
+    return 2;
 }
 static unsigned options_span(vdp1_cmdt_t *span, unsigned capacity) {
     if (capacity < 9u) return 0;
@@ -755,37 +890,204 @@ static unsigned options_span(vdp1_cmdt_t *span, unsigned capacity) {
 }
 static bool panel_enter(void *u, uint32_t scene) {
     (void)u;
-    if (scene == FZX_SCN_MODES) mode_cursor = fzx_session.menu_mode ? 1u : 0u;
-    MENU_MUSIC(15u);
+    if (scene == FZX_SCN_MODES) mode_cursor = (uint8_t)board_sign(fzx_session.menu_mode);
+    if (scene != FZX_SCN_ENDING) MENU_MUSIC(scene == FZX_SCN_OPTIONS ? 16u : 15u);
     text_dirty = true;
     return true;
 }
 static void modes_tick(void *u, uint32_t scene) {
     (void)u; (void)scene;
-    if (input.edges & PAD_B) { (void)request(FZX_SCN_SELECT, RANK_GOTO); return; }
-    if (input.repeat & (PAD_UP | PAD_DOWN)) {
-        mode_cursor = (mode_cursor + ((input.repeat & PAD_UP) ? 4u : 1u)) % 5u;
+    if (input.edges & PAD_B) { if (request(FZX_SCN_TITLE, RANK_GOTO)) MENU_SE(16u); return; }
+    if (input.repeat & PAD_LEFT) mode_cursor = (mode_cursor + 5u) % 6u;
+    else if (input.repeat & PAD_RIGHT) mode_cursor = (mode_cursor + 1u) % 6u;
+    else if (input.repeat & (PAD_UP | PAD_DOWN)) {
+        static const uint8_t vertical[] = {4, 4, 5, 5, 1, 2};
+        mode_cursor = vertical[mode_cursor];
+    }
+    if (input.repeat & (PAD_LEFT | PAD_RIGHT | PAD_UP | PAD_DOWN)) { text_dirty = true; MENU_SE(30u); }
+    if (!(input.edges & (PAD_A | PAD_START))) return;
+    if (mode_cursor == 5u) { if (request(FZX_SCN_OPTIONS, RANK_GOTO)) MENU_SE(62u); }
+    else if (board_open(mode_cursor)) {
+        if (board_direct(mode_cursor)) {
+            if (request(FZX_SCN_MACHINE_GRID, RANK_GOTO)) { MENU_SE(62u); MENU_SE(33u); grid_home(); }
+        } else if (request(FZX_SCN_CUPS, RANK_GOTO)) {
+            MENU_SE(62u); MENU_SE(33u);
+            cup_cursor = fzx_session.course < 24u ? fzx_session.course / 6u : 0u;
+            round_cursor = fzx_session.course < 24u ? fzx_session.course % 6u : 0u;
+            browsing_courses = false;
+        }
+    } else MENU_SE(32u);
+}
+static unsigned cup_course(void) { return cup_cursor * 6u + round_cursor; }
+static bool cups_preload(uint32_t budget) {
+    if (!menu_bank(BANK_CUPS)) return false;
+    return art_preload(budget, pages_base(), CUP_UI_BYTES);
+}
+static unsigned cups_span(vdp1_cmdt_t *span, unsigned capacity) {
+    if (capacity < 5u) return 0;
+    sprite(span, 0, 320, 224, 0, 0);
+    for (unsigned i = 0; i < 4u; ++i) {
+        const unsigned sign = i * 2u + (i == cup_cursor);
+        sprite(span + 1u + i, 320u*224u*2u + sign*64u*96u*2u, 64, 96,
+               23 + 70*(int)i, browsing_courses ? 29 : 77);
+    }
+    return 5;
+}
+/* The stationary C8 grid is shared. Each selection adds only the source
+ * pixels that differ (portrait, miniature highlight, grades and name). */
+_Static_assert(GRID_BYTES <= PAGES_UI_BYTES, "machine grid exceeds the shared cartridge bank");
+_Static_assert(GRID_MAX_SPRITES + 1 <= FZX_SCN_MENU_SPAN, "machine grid exceeds the menu list");
+static uint8_t grid_slot, grid_pick;
+static bool from_grid, grid_uploaded;
+static void grid_home(void) {
+    grid_slot = 0;
+    for (unsigned i = 0; i < 30; ++i)
+        if (grid_identity[i] == fzx_session.machine_id) grid_slot = i;
+}
+static unsigned grid_run_at, grid_pixels;
+typedef struct { uint16_t units, x, y; uint8_t width8, height; } grid_patch_t;
+_Static_assert(sizeof(grid_patch_t) == 8, "grid descriptor layout");
+_Static_assert(SETTINGS_MAX_COMMANDS <= FZX_SCN_MENU_SPAN, "settings command budget");
+_Static_assert(SETTINGS_MAX_BYTES <= PAGES_UI_BYTES, "settings exceed the shared cartridge bank");
+static uint8_t cached_settings_id;
+static bool stock_settings(void) { return from_grid && grid_pick < 30u; }
+static bool settings_preload(uint32_t budget) {
+    if (!stock_settings()) return select_preload(budget);
+    const settings_bank_t *bank = &settings_banks[grid_pick];
+    if (loaded_bank != BANK_SETTINGS || cached_settings_id != grid_pick) {
+        if (!bank_step("SETTINGS.PAK", SETTINGS_FILE_BYTES, bank->offset, bank->bytes, bank->hash, true))
+            return false;
+        cached_settings_id = grid_pick;
+        loaded_bank = BANK_SETTINGS;
+    }
+    return art_preload(budget, pages_base(), bank->descriptors);
+}
+static unsigned settings_span(vdp1_cmdt_t *span, unsigned capacity) {
+    if (!stock_settings()) return select_span(span, capacity);
+    const settings_bank_t *bank = &settings_banks[grid_pick];
+    const unsigned first = bank->first[select_skin], end = bank->first[select_skin+1];
+    if (capacity < 2u + end - first) return 0;
+    sprite(span, 0, 320, 224, 0, 0);
+    const grid_patch_t *patch = (const grid_patch_t *)(pages_base() + bank->descriptors);
+    for (unsigned i = first; i < end; ++i)
+        sprite(span+1+i-first, patch[i].units*8u, patch[i].width8*8u, patch[i].height, patch[i].x, patch[i].y);
+    const unsigned step = (unsigned)(select_balance * 128.f + 0.5f);
+    sprite(span+1+end-first, 320u*224u*2u + select_skin*16u*11u*2u, 16, 11, 154 + (int)step, 78);
+    return 2 + end - first;
+}
+static const fzx_scn_menu_hooks_t select_hooks = {settings_preload, title_cancel, settings_span};
+static void grid_cancel(void) {
+    title_cancel();
+    grid_uploaded = false;
+    grid_run_at = grid_pixels = 0;
+}
+static bool grid_preload(uint32_t budget) {
+    if (!menu_bank(BANK_GRID)) return false;
+    if (!grid_uploaded) {
+        vdp1_vram_partitions_t part;
+        vdp1_vram_partitions_get(&part);
+        if (GRID_ART_BYTES + 320u*224u*2u > part.texture_size) fault(61, "GRID VRAM");
+        grid_uploaded = art_preload(budget, pages_base(), GRID_ART_BYTES);
+        return false;
+    }
+    const uint16_t *runs = (const uint16_t *)(pages_base() + GRID_BACKGROUND_AT);
+    volatile uint16_t *pixels = (volatile uint16_t *)(title_vram + GRID_ART_BYTES);
+    const uint16_t start = cpu_frt_count_get();
+    do {
+        const unsigned end = grid_pixels + runs[grid_run_at++];
+        const uint16_t color = runs[grid_run_at++];
+        while (grid_pixels < end) pixels[grid_pixels++] = color;
+        if (grid_pixels == 320u*224u) { grid_cancel(); return true; }
+    } while ((uint16_t)(cpu_frt_count_get() - start) < budget/2u);
+    return false;
+}
+
+static unsigned grid_span(vdp1_cmdt_t *span, unsigned capacity) {
+    unsigned first = grid_first[grid_slot], end = grid_first[grid_slot+1];
+    if (end - first + 1 > capacity) return 0;
+    sprite(span, GRID_ART_BYTES, 320, 224, 0, 0);
+    typedef struct { uint16_t lut8, texture8, x, y; uint8_t width8, height; } grid_lut_patch_t;
+    _Static_assert(sizeof(grid_lut_patch_t) == 10, "grid LUT descriptor layout");
+    const grid_lut_patch_t *patches = (const void *)(pages_base() + GRID_ART_BYTES);
+    const vdp1_cmdt_draw_mode_t mode = {.end_code_disable=1, .color_mode=VDP1_CMDT_CM_CLUT_16};
+    for (unsigned i = first; i < end; ++i) {
+        const grid_lut_patch_t *p = &patches[i];
+        vdp1_cmdt_t *cmd = &span[1+i-first];
+        sprite(cmd, p->texture8*8u, p->width8*8u, p->height, p->x, p->y);
+        vdp1_cmdt_draw_mode_set(cmd, mode);
+        cmd->cmd_colr = ((title_vram + p->lut8*8u) & 0x7ffffu) >> 3;
+    }
+    return 1 + end - first;
+}
+static const fzx_scn_menu_hooks_t grid_hooks = {grid_preload, grid_cancel, grid_span};
+static void grid_tick(void *u, uint32_t scene) {
+    (void)u; (void)scene;
+    if (input.edges & PAD_B) { if (request(board_direct(mode_cursor) ? FZX_SCN_MODES : FZX_SCN_CUPS, RANK_GOTO)) MENU_SE(16u); return; }
+    unsigned row = grid_slot / 6, col = grid_slot % 6;
+    if (input.repeat & PAD_LEFT) col = (col + 5) % 6;
+    else if (input.repeat & PAD_RIGHT) col = (col + 1) % 6;
+    if (input.repeat & PAD_UP) row = (row + 4) % 5;
+    else if (input.repeat & PAD_DOWN) row = (row + 1) % 5;
+    if (grid_slot != row*6 + col) MENU_SE(30u);
+    grid_slot = row*6 + col;
+    uint8_t pick = grid_identity[grid_slot];
+    if (input.edges & PAD_Y) {
+        if (machine_allowed(33)) pick = 33;
+        else if (machine_allowed(34)) pick = 34;
+        else { MENU_SE(32u); return; }
+    } else if (!(input.edges & (PAD_A | PAD_C | PAD_START))) return;
+    if (!machine_allowed(pick)) { MENU_SE(32u); return; }
+    if (request(FZX_SCN_SELECT, RANK_GOTO)) { MENU_SE(33u); grid_pick = pick; from_grid = true; picked_mode = true; }
+}
+static void cups_tick(void *u, uint32_t scene) {
+    (void)u; (void)scene;
+    if (input.edges & PAD_B) {
+        if (browsing_courses || request(FZX_SCN_MODES, RANK_GOTO)) MENU_SE(16u);
+        browsing_courses = false;
+        text_dirty = true;
+        return;
+    }
+    if (input.repeat & (PAD_LEFT | PAD_RIGHT)) {
+        uint8_t *position = browsing_courses ? &round_cursor : &cup_cursor;
+        unsigned count = browsing_courses ? 6u : 4u;
+        MENU_SE(30u);
+        *position = (*position + ((input.repeat & PAD_LEFT) ? count - 1u : 1u)) % count;
         text_dirty = true;
     }
     if (!(input.edges & (PAD_A | PAD_START))) return;
-    if (mode_cursor == 4u) (void)request(FZX_SCN_OPTIONS, RANK_GOTO);
-    else if (mode_cursor == 1u || (mode_cursor == 0u && jack_ready())) {
-        if (request(FZX_SCN_SELECT, RANK_GOTO)) picked_mode = true;
+    if (!FZX_MENU_UNLOCK_ALL && cup_cursor == 3u) { MENU_SE(32u); return; }
+    if (mode_cursor && !browsing_courses) {
+        MENU_SE(33u);
+        browsing_courses = true;
+        round_cursor = 0;
+        text_dirty = true;
+        return;
     }
+    if ((mode_cursor && course_ok(cup_course(), board_mode(mode_cursor))) ||
+        (!mode_cursor && E1_FIELD == 29 && fzx_cup_gp_ready(cup_cursor))) {
+        if (request(FZX_SCN_MACHINE_GRID, RANK_GOTO)) { MENU_SE(33u); grid_home(); }
+    } else MENU_SE(32u);
 }
+static void cups_draw(void) {
+    if (!text_dirty) return;
+    text_dirty = false;
+    dbgio_printf("\x1b[H\x1b[2J");
+    if (browsing_courses) {
+        if (!course_ok(cup_course(), board_mode(mode_cursor))) dbgio_printf("\x1b[27;15HUNAVAILABLE");
+    } else if ((!FZX_MENU_UNLOCK_ALL && cup_cursor == 3u) ||
+               (!mode_cursor && !fzx_cup_gp_ready(cup_cursor))) dbgio_printf("\x1b[27;15HUNAVAILABLE");
+}
+static const fzx_scn_menu_hooks_t cups_hooks = {cups_preload, title_cancel, cups_span};
 static void options_tick(void *u, uint32_t scene) {
     (void)u; (void)scene;
     if (input.edges & (PAD_A | PAD_B | PAD_START)) (void)request(FZX_SCN_MODES, RANK_GOTO);
 }
 static void modes_draw(void) {
-    static const char *const names[] = {"GRAND PRIX","TIME ATTACK","PRACTICE","DEATH RACE","OPTIONS"};
     if (!text_dirty) return;
     text_dirty = false;
-    dbgio_printf("\x1b[H\x1b[2J\n\n   SELECT MODE\n\n");
-    for (unsigned i = 0; i < 5u; ++i)
-        dbgio_printf("   %c %s%s\n\n", mode_cursor == i ? '>' : ' ', names[i],
-                     (i == 2u || i == 3u || (i == 0u && !jack_ready())) ? "  LOCKED" : "");
-    dbgio_printf("\n   A: SELECT    B: BACK\n");
+    dbgio_printf("\x1b[H\x1b[2J");
+    if (mode_cursor != 5u && !board_open(mode_cursor))
+        dbgio_printf("\x1b[27;15HUNAVAILABLE");
 }
 static void options_draw(void) {
     if (!text_dirty) return;
@@ -801,7 +1103,10 @@ static bool select_enter(void *u, uint32_t s) {
     (void)u; (void)s;
     (void)sh2z_arena_alloc(&menu_arena, 1024u, 16u);
 #ifndef FZX_P3_BASELINE
-    cursor = machine_allowed(fzx_session.machine_id) ? fzx_session.machine_id : 0;
+    cursor = from_grid ? grid_pick : (machine_allowed(fzx_session.machine_id) ? fzx_session.machine_id : 0);
+    select_skin = stock_settings() ? 0u : 1u;
+    if (stock_settings() && fzx_session.confirmed && fzx_session.machine_id == cursor)
+        select_skin = fzx_session.skin & 3u;
     memcpy(&select_balance, &fzx_session.slider_bits, sizeof(select_balance));
 #else
     cursor = 0;
@@ -811,20 +1116,36 @@ static bool select_enter(void *u, uint32_t s) {
     MENU_MUSIC(15u);
 #ifndef FZX_P3_BASELINE
     if (picked_mode) {
-        select_mode = mode_cursor;
-        picked_mode = false;
+        select_mode = (uint8_t)board_mode(mode_cursor);
     }
 #endif
     select_difficulty = !select_mode && !FZX_CUP_DIAG_CATALOG ? 1u : fzx_session.difficulty;
+#if ENG_MODES && !defined(FZX_P3_BASELINE)
+    if (picked_mode && (select_mode == FZX_MODE_PRACTICE || select_mode == FZX_MODE_DEATH)) select_difficulty = 1u; /* Standard; Death Race forces Master itself */
+#endif
     course_cursor = course_ok(fzx_session.course, select_mode) ? fzx_session.course : fzx_course_step(fzx_session.course, 1, mode_avail(select_mode));
+#ifndef FZX_P3_BASELINE
+    if (picked_mode) {
+#if ENG_MODES
+        if (select_mode == FZX_MODE_DEATH) course_cursor = fzx_course_step(FZX_COURSE_NONE, 1, mode_avail(FZX_MODE_DEATH));
+        else
+#endif
+        course_cursor = select_mode ? cup_course() : fzx_cup_def(cup_cursor)->course[0];
+        picked_mode = false;
+    }
+#endif
     text_dirty = true;
     return true;
 }
 static void select_tick(void *u, uint32_t s) {
     (void)u; (void)s;
 #ifndef FZX_P3_BASELINE
+    if (from_grid && (input.edges & PAD_B)) {
+        if (request(FZX_SCN_MACHINE_GRID, RANK_GOTO)) MENU_SE(16u);
+        return;
+    }
     if (input.edges & PAD_Y) {
-        (void)request(FZX_SCN_MODES, RANK_GOTO);
+        if (request(FZX_SCN_MODES, RANK_GOTO)) MENU_SE(16u);
         return;
     }
 #endif
@@ -847,6 +1168,10 @@ static void select_tick(void *u, uint32_t s) {
         fzx_scn_report[14] = 0x8000u | (sel ? 1u : 0u) | (id << 16);
         POKED(fzx_scn_probe) = 0;
     }
+    bool edit_course = true;
+#ifndef FZX_P3_BASELINE
+    edit_course = !from_grid;
+#endif
 #if ENG_MODES
     if (probe & 0x400u) {
         /* Script hook (claude/modes): mode (bits 4..7) and class (bits 0..1) under the cursor, if the mode runs. */
@@ -869,7 +1194,7 @@ static void select_tick(void *u, uint32_t s) {
                              (fzx_records_class_open(3u) ? 0x2000u : 0u);
         POKED(fzx_scn_probe) = 0;
     }
-    if ((input.edges & PAD_C) && jack_ready()) {
+    if (edit_course && (input.edges & PAD_C) && jack_ready()) {
         /* C walks the modes the race path runs: Time Attack, Grand Prix, Practice, Death Race. */
         static const uint8_t walk[4] = { FZX_MODE_TA, FZX_MODE_GP, FZX_MODE_PRACTICE, FZX_MODE_DEATH };
         unsigned at = 0;
@@ -880,27 +1205,27 @@ static void select_tick(void *u, uint32_t s) {
                                                          : fzx_course_step(FZX_COURSE_NONE, 1, mode_avail(select_mode));
         text_dirty = true;
     }
-    if (mode_picks_class(select_mode) && ((fzx_mode_rules(select_mode)->cup && (input.repeat & (PAD_LEFT | PAD_RIGHT))) ||
+    if (edit_course && mode_picks_class(select_mode) && ((fzx_mode_rules(select_mode)->cup && (input.repeat & (PAD_LEFT | PAD_RIGHT))) ||
                                           (!fzx_mode_rules(select_mode)->cup && (input.edges & PAD_START)))) {
         /* Master is offered once every cup is cleared on Expert (common.c gUnlockableLevel >= 2). */
         do select_difficulty = (select_difficulty + ((input.repeat & PAD_LEFT) ? 3u : 1u)) % 4u;
         while (!fzx_records_class_open(select_difficulty));
         text_dirty = true;
     }
-    if (!fzx_mode_rules(select_mode)->cup && (input.repeat & (PAD_LEFT | PAD_RIGHT))) {
+    if (edit_course && !fzx_mode_rules(select_mode)->cup && (input.repeat & (PAD_LEFT | PAD_RIGHT))) {
 #else
-    if ((input.edges & PAD_C) && jack_ready()) {
+    if (edit_course && (input.edges & PAD_C) && jack_ready()) {
         select_mode ^= 1u;
         if (!select_mode && !FZX_CUP_DIAG_CATALOG) select_difficulty = 1u; /* Standard */
         course_cursor = select_mode ? fzx_course_step(FZX_COURSE_NONE, 1, FZX_AVAIL_TA)
                                               : fzx_cup_def(FZX_CUP_JACK)->course[0];
         text_dirty = true;
     }
-    if (FZX_CUP_DIAG_CATALOG && !select_mode && (input.repeat & (PAD_LEFT | PAD_RIGHT))) {
+    if (edit_course && FZX_CUP_DIAG_CATALOG && !select_mode && (input.repeat & (PAD_LEFT | PAD_RIGHT))) {
         select_difficulty = (select_difficulty + ((input.repeat & PAD_LEFT) ? 3u : 1u)) % 4u;
         text_dirty = true;
     }
-    if (select_mode && (input.repeat & (PAD_LEFT | PAD_RIGHT))) {
+    if (edit_course && select_mode && (input.repeat & (PAD_LEFT | PAD_RIGHT))) {
 #endif
         const uint8_t c = fzx_course_step(course_cursor, (input.repeat & PAD_LEFT) ? -1 : 1, mode_avail(select_mode));
         if (c != FZX_COURSE_NONE && c != course_cursor) { course_cursor = c; text_dirty = true; MENU_SE(30u); }
@@ -913,18 +1238,27 @@ static void select_tick(void *u, uint32_t s) {
         POKED(fzx_scn_probe) = 0;
     }
 #ifndef FZX_P3_BASELINE
-    if (input.repeat & (PAD_UP | PAD_DOWN)) {
+    if (from_grid && cursor >= 33u && (input.repeat & (PAD_UP | PAD_DOWN))) {
+        unsigned other = cursor == 33u ? 34u : 33u;
+        if (machine_allowed(other)) { cursor = other; MENU_SE(30u); }
+        text_dirty = true;
+    } else if (!from_grid && (input.repeat & (PAD_UP | PAD_DOWN))) {
         do {
             cursor = (cursor + ((input.repeat & PAD_DOWN) ? 1u : 34u)) % 35u;
         } while (!machine_allowed(cursor));
         text_dirty = true;
         MENU_SE(30u);
     }
+    if (stock_settings()) {
+        if (input.edges & (PAD_R | PAD_L)) MENU_SE(30u);
+        if (input.edges & PAD_R) select_skin = (select_skin + 1u) & 3u;
+        else if (input.edges & PAD_L) select_skin = (select_skin + 3u) & 3u;
+    }
     float previous = select_balance;
     if (input.edges & PAD_X) select_balance = 0;
     else if (input.edges & PAD_Z) select_balance = 1;
-    else if (input.held & PAD_L) select_balance -= 1.f/128.f;
-    else if (input.held & PAD_R) select_balance += 1.f/128.f;
+    else if (input.held & (stock_settings() ? PAD_LEFT : PAD_L)) select_balance -= 1.f/128.f;
+    else if (input.held & (stock_settings() ? PAD_RIGHT : PAD_R)) select_balance += 1.f/128.f;
     if (select_balance < 0) select_balance = 0;
     if (select_balance > 1) select_balance = 1;
 #if ENG_SND_MENU
@@ -963,6 +1297,18 @@ static void select_tick(void *u, uint32_t s) {
 static void select_draw(void) {
     if (!text_dirty) return;
     text_dirty = false;
+#ifndef FZX_P3_BASELINE
+    if (stock_settings()) { dbgio_printf("\x1b[H\x1b[2J"); return; }
+    if (from_grid) {
+        const fzx_machine_grade_t g = fzx_machine_grade(cursor);
+        dbgio_printf("\x1b[H\x1b[2J\n\n   MACHINE SETTINGS\x1b[12;4H%s\n", machine_name(cursor));
+        dbgio_printf("   BODY %c   BOOST %c   GRIP %c\n   %u KG\n", g.body, g.boost, g.grip, g.weight);
+        if (cursor >= 33u) dbgio_printf("   UP/DOWN: GUEST\n");
+        dbgio_printf("\n   ENGINE BALANCE  %u%%\n   L/R: ADJUST    X/Z: MIN/MAX\n\n   A: RACE    B: MACHINE GRID\n",
+                     (unsigned)(select_balance * 100.f + 0.5f));
+        return;
+    }
+#endif
     static const char *const levels[] = { "NOVICE", "STANDARD", "EXPERT", "MASTER" };
     dbgio_printf("\x1b[H\x1b[2J\n\n   RACE SELECT\n\n");
 #if ENG_MODES
@@ -1186,10 +1532,12 @@ static void ending_cache(void) {
     ending_page_ready = false;
     const fzx_cup_def_t *def = fzx_cup_def(cup->cup);
     if (fzx_session.menu_mode || !def || cup->round + 1u != def->rounds ||
-        !cup->difficulty || fzx_session.machine_id >= 33u) return;
+        (!cup->difficulty && fzx_session.machine_id < 33u) || fzx_session.machine_id > 34u) return;
     unsigned id = fzx_session.machine_id;
     if (id == 0u && cup->difficulty < 3u) id = 31u;
     else if (id == 31u || id == 32u) ++id;
+    if (fzx_session.machine_id >= 33u) id = fzx_session.machine_id + 1u;
+    if (id >= ENDING_PAGE_COUNT) return;
     ending_slot = id;
     uintptr_t scratch = ((uintptr_t)sat_stub_data_end + 31u) & ~(uintptr_t)31u;
     ending_page_ready = fzx_texture_cd_load_range("ENDINGS.PAK", ENDINGS_BYTES,
@@ -1200,6 +1548,7 @@ static void ending_cache(void) {
 static bool ending_preload(uint32_t budget) {
     if (ending_place == 1u && ending_page_ready)
         return art_preload(budget, fzx_title_cart_limit(), ending_pages[ending_slot].size);
+    if (!menu_bank(BANK_PAGES)) return false;
     return art_preload(budget, pages_base()+menu_sprites[UI_aCongratulationsTex].at, 264u*31u*2u);
 }
 static unsigned ending_span(vdp1_cmdt_t *span, unsigned capacity) {
@@ -1522,7 +1871,7 @@ static unsigned card_used;
  * one-bit still expands into B1 0x7a000..0x7afff, just below the nameplate.
  * Each 8x8 character has 8 source bytes and 16 destination words. */
 static bool track_shown;
-static void card_track(const uint16_t *card, unsigned map_row) {
+static void card_track(const uint16_t *card, unsigned map_row, unsigned map_col) {
     static const uint16_t four_pixels[16] = {
         0,1,0x10,0x11,0x100,0x101,0x110,0x111,
         0x1000,0x1001,0x1010,0x1011,0x1100,0x1101,0x1110,0x1111
@@ -1540,12 +1889,12 @@ static void card_track(const uint16_t *card, unsigned map_row) {
     }
     volatile uint16_t *map = (volatile uint16_t *)NBG3_MAP;
     for (unsigned i = 0; i < 128u; ++i)
-        map[(map_row+i/16u)*64u + 22u+i%16u] = (uint16_t)(0xd000u | (0xd00u+i));
+        map[(map_row+i/16u)*64u + map_col+i%16u] = (uint16_t)(0xd000u | (0xd00u+i));
 }
 static const uint16_t *course_card(unsigned course) {
     return (const uint16_t *)(cards_base() + fzx_cards[course].at);
 }
-static void card_show(unsigned course) {
+static void card_show(unsigned course, unsigned name_row, unsigned track_row, unsigned track_col) {
     if (course >= sizeof(fzx_cards)/sizeof(fzx_cards[0])) return;
     const uint16_t *card = course_card(course);
     const unsigned cols = card[0];
@@ -1560,8 +1909,8 @@ static void card_show(unsigned course) {
     for (unsigned i = 0; i < card_used; ++i) tiles[i] = cells[i];
     volatile uint16_t *map = (volatile uint16_t *)NBG3_MAP;
     for (unsigned i = 0; i < 2u*cols; ++i)
-        map[(3u+i/cols)*64u + (40u-cols)/2u + i%cols] = (uint16_t)(0xe000u | (0xd80u+i));
-    card_track(card, 5);
+        map[(name_row+i/cols)*64u + (40u-cols)/2u + i%cols] = (uint16_t)(0xe000u | (0xd80u+i));
+    card_track(card, track_row, track_col);
 }
 static void card_release(void) {
     if (!track_shown) return;
@@ -1617,7 +1966,7 @@ static bool load_enter(void *u, uint32_t s) {
     bar_off = *(volatile uint16_t *)(NBG3_MAP + (BAR_ROW * 64u + 4u) * 2u);
     *(volatile uint16_t *)(NBG3_MAP + (BAR_ROW * 64u + 3u) * 2u) = bar_off;
 #ifndef FZX_P3_BASELINE
-    card_show(course);
+    card_show(course, 3, 5, 22);
 #endif
     text_dirty = false;
     return true;
@@ -1677,7 +2026,11 @@ static void load_tick(void *u, uint32_t s) {
 #else
     const uint32_t key = family + 1u;
 #endif
-    if (retry_pending && resident_key == key) {
+    bool resident = resident_key == key;
+#ifndef FZX_P3_BASELINE
+    resident = resident && resident_skin == fzx_session.skin;
+#endif
+    if (retry_pending && resident) {
         /* Retry: everything is resident; only race-local state goes back to its start. */
         fzx_drive_reset();
         fzx_closeup_reset();
@@ -1749,6 +2102,9 @@ static void load_tick(void *u, uint32_t s) {
         bar_total = fzx_cd_stats[0] - s0;
         race_regs_kept = false; retry_entering = false;
         resident_key = key;
+#ifndef FZX_P3_BASELINE
+        resident_skin = fzx_session.skin;
+#endif
         ++fzx_scn_report[8];
         fzx_scn_report[11] = 1;
     }
@@ -2011,6 +2367,8 @@ static bool boot_enter(void *u, uint32_t s) {
 #endif
     fzx_scn_menu_hooks_set(FZX_SCN_TITLE, &title_hooks);
     fzx_scn_menu_hooks_set(FZX_SCN_SELECT, &select_hooks);
+    fzx_scn_menu_hooks_set(FZX_SCN_MACHINE_GRID, &grid_hooks);
+    fzx_scn_menu_hooks_set(FZX_SCN_CUPS, &cups_hooks);
     fzx_scn_menu_hooks_set(FZX_SCN_MODES, &modes_hooks);
     fzx_scn_menu_hooks_set(FZX_SCN_OPTIONS, &options_hooks);
     fzx_scn_menu_hooks_set(FZX_SCN_ENDING, &ending_hooks);
@@ -2031,6 +2389,15 @@ static void race_leave(void *u, uint32_t s) { common_leave(u, s); engine_snd_lea
 #define PRELOAD_BUDGET_FRT 7000u /* about 7.8 ms a frame (FRT at master clock / 32) */
 static uint32_t preload_frames;
 static void preload_cancel(void) {
+#ifndef FZX_P3_BASELINE
+    if (bank_read.active) {
+        bank_read.active = false;
+        fzx_road_stream_invalidate();
+    }
+#endif
+#if ENG_SND_MENU
+    if (preloading < FZX_SCN_COUNT) engine_snd_disc_release();
+#endif
     if (preloading < FZX_SCN_COUNT && hooks[preloading].preload_cancel) hooks[preloading].preload_cancel();
     if (preloading < FZX_SCN_COUNT) ++fzx_scn_ctl[3];
     preloading = FZX_SCN_COUNT;
@@ -2066,6 +2433,7 @@ static void common_release(void *u, uint32_t s) {
 }
 #ifndef FZX_P3_BASELINE
 static void select_release(void *u, uint32_t s) {
+    if (s == FZX_SCN_SELECT) from_grid = false;
     card_release();
     common_release(u, s);
 }
@@ -2080,6 +2448,8 @@ static void title_release(void *u, uint32_t s) {
 
 static const sh2z_scene_t table[FZX_SCN_COUNT] = {
 #ifndef FZX_P3_BASELINE
+    [FZX_SCN_MACHINE_GRID] = {menu_preload, panel_enter, grid_tick, common_leave, common_release, menu_arenas, 1},
+    [FZX_SCN_CUPS] = {menu_preload, panel_enter, cups_tick, common_leave, select_release, menu_arenas, 1},
     [FZX_SCN_MODES] = {menu_preload, panel_enter, modes_tick, common_leave, common_release, menu_arenas, 1},
     [FZX_SCN_OPTIONS] = {menu_preload, panel_enter, options_tick, common_leave, common_release, menu_arenas, 1},
     [FZX_SCN_ENDING] = {menu_preload, panel_enter, ending_tick, common_leave, common_release, menu_arenas, 1},
@@ -2098,6 +2468,14 @@ static void draw_current(void) {
     case FZX_SCN_TITLE: title_draw(); break;
     case FZX_SCN_SELECT: select_draw(); break;
 #ifndef FZX_P3_BASELINE
+    case FZX_SCN_MACHINE_GRID:
+        if (text_dirty) {
+            dbgio_printf("\x1b[H\x1b[2J");
+            if (machine_allowed(33) || machine_allowed(34)) dbgio_printf("\x1b[28;2HY: GUESTS");
+            text_dirty = false;
+        }
+        break;
+    case FZX_SCN_CUPS: cups_draw(); break;
     case FZX_SCN_MODES: modes_draw(); break;
     case FZX_SCN_OPTIONS: options_draw(); break;
     case FZX_SCN_ENDING: ending_draw(); break;
@@ -2232,8 +2610,12 @@ void fzx_scn_main(void) {
                 draw_current();
                 text_frame(printed);
 #ifndef FZX_P3_BASELINE
-                if (seq.current == FZX_SCN_SELECT && printed && course_cursor < sizeof(fzx_cards)/sizeof(fzx_cards[0]))
-                    card_track(course_card(course_cursor), 16);
+                if (seq.current == FZX_SCN_CUPS && printed) {
+                    card_release();
+                    if (browsing_courses) card_show(cup_course(), 24, 16, 12);
+                }
+                if (seq.current == FZX_SCN_SELECT && !from_grid && printed && course_cursor < sizeof(fzx_cards)/sizeof(fzx_cards[0]))
+                    card_track(course_card(course_cursor), 16, 22);
 #endif
             }
         } else {

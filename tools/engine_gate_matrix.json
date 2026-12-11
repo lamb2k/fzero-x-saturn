@@ -11,7 +11,7 @@
   "race_window_tick": 420,
   "countdown": {"drawn_min": 100, "commands_max": 30, "first_min": 458, "last_max": 3},
   "fx_colour": {"box": [112, 160, 208, 224], "width": 320, "tolerance": 12, "ramp_min": 24},
-  "root_entries": 384
+  "root_entries": 416
  },
  "practice": {
   "checkpoint_period": 256,
@@ -80,7 +80,8 @@
   "scenes": {
    "vars": [
     "FZX_E1_DRIVE=1",
-    "ENG_SCENES=1"
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1"
    ],
    "kind": "scenes",
    "note": "the disc as shipped (pad), identity only",
@@ -90,6 +91,7 @@
    "vars": [
     "FZX_E1_DRIVE=1",
     "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
     "E1_DRIVER=1",
     "ENG_GATE_COURSE=1"
    ],
@@ -101,6 +103,7 @@
    "vars": [
     "FZX_E1_DRIVE=1",
     "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
     "E1_DRIVER=2",
     "ENG_GATE_COURSE=1"
    ],
@@ -112,6 +115,7 @@
    "vars": [
     "FZX_E1_DRIVE=1",
     "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
     "E1_DRIVER=1",
     "E1_DRIVER_TARGET=-120.0",
     "ENG_GATE_COURSE=1"
@@ -124,6 +128,7 @@
    "vars": [
     "FZX_E1_DRIVE=1",
     "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
     "E1_DRIVER=1",
     "E1_DRIVER_KL=0.0044",
     "E1_DRIVER_KH=2.75",
@@ -138,6 +143,7 @@
    "vars": [
     "FZX_E1_DRIVE=1",
     "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
     "E1_DRIVER=1",
     "E1_DRIVER_KL=0.008",
     "E1_DRIVER_KH=3.5",
@@ -152,6 +158,7 @@
    "vars": [
     "FZX_E1_DRIVE=1",
     "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
     "E1_DRIVER=1",
     "E1_DRIVER_KH=3.5",
     "E1_DRIVER_TARGET=30.0",
@@ -165,6 +172,7 @@
    "vars": [
     "FZX_E1_DRIVE=1",
     "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
     "E1_DRIVER=1",
     "E1_DRIVER_KH=3.5",
     "E1_DRIVER_TARGET=-90.0",
@@ -178,6 +186,7 @@
    "vars": [
     "FZX_E1_DRIVE=1",
     "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
     "E1_DRIVER=1",
     "E1_RACE_TICKS=12000",
     "ENG_GATE_COURSE=1"
@@ -190,6 +199,7 @@
    "vars": [
     "FZX_E1_DRIVE=1",
     "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
     "E1_DRIVER=1",
     "ENG_SND=0",
     "ENG_GATE_COURSE=1"

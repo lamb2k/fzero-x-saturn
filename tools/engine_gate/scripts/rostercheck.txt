@@ -1,0 +1,20 @@
+# Engine gate: the roster self-checks (lane speed-6). As fxcolor.txt but held at drive tick 700, while rivals are still near the player (at 2000 they are out of range and no sprite lookup has run). The mark keeps the name race1_t2000.
+until 1 1 3000
+wait 4
+mark title
+wait 220
+pad 0800 2
+until 2 1 600
+wait 4
+pad 0040 3
+wait 6
+wait 6
+mark select
+pad 0400 2
+until 4 1 4000
+mark race1_start
+poke _fzx_e0_hold_tick 700
+untilword _fzx_input_count 0 700 4000
+wait 8
+mark race1_t2000
+poke _fzx_e0_hold_tick 0

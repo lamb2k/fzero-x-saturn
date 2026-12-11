@@ -178,6 +178,13 @@ volatile uint32_t fzx_scn_force_end;  /* captures: nonzero ends the race now wit
 #if ENG_SCN_STALL_CONTROL
 volatile uint32_t fzx_scn_stall_ctl; /* engine gate control: see the main loop */
 #endif
+#ifndef ENG_GATE_DRV_POKE
+#define ENG_GATE_DRV_POKE 0
+#endif
+#if ENG_GATE_DRV_POKE
+volatile uint32_t fzx_gate_place;  /* gate builds: see gate_place_time */
+volatile uint32_t fzx_gate_cup;
+#endif
 volatile uint32_t fzx_scn_probe;      /* captures: 0x100 | machine id, tried in SELECT */
 /* SCENES.md 11.3 (captures): nonzero classifies a Time Attack race at the GP trigger, as GP
  * does. [0] the tick that set the finish, [1] the finish timer, [2] the trigger frame,
@@ -2181,8 +2188,6 @@ static fzx_cl_key_t cls_key(uint8_t outcome) {
  * as a finish with the player classified at that place: the player's official time is set between the rivals' (finished and projected) times, and
  * the classification, scoring and standings are the engine's own. fzx_gate_cup is the cup-clear observation: bit 0 the final round was judged,
  * bit 1 the player was first overall, bits 8.. the difficulties cleared over the four cups after it. */
-volatile uint32_t fzx_gate_place;
-volatile uint32_t fzx_gate_cup;
 static uint32_t gate_place_want;
 static void gate_place_time(fzx_cl_in_t *in, unsigned n, const fzx_cl_key_t *k) {
     fzx_classification_t t;

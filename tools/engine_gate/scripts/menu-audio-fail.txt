@@ -9,6 +9,7 @@ poke _fzx_menu_test 1
 untilword _fzx_menu_test 1 1 900
 mark x_read
 poke _fzx_menu_test+20 0
+wait 60
 pad 0800 2
 until 7 1 1200
 wait 20

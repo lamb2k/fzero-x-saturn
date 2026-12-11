@@ -183,6 +183,13 @@ volatile uint32_t fzx_scn_force_end;  /* captures: nonzero ends the race now wit
 #if ENG_SCN_STALL_CONTROL
 volatile uint32_t fzx_scn_stall_ctl; /* engine gate control: see the main loop */
 #endif
+#ifndef ENG_GATE_DRV_POKE
+#define ENG_GATE_DRV_POKE 0
+#endif
+#if ENG_GATE_DRV_POKE
+volatile uint32_t fzx_gate_place;  /* gate builds: see gate_place_time */
+volatile uint32_t fzx_gate_cup;
+#endif
 volatile uint32_t fzx_scn_probe;      /* captures: 0x100 | machine id, tried in SELECT */
 /* SCENES.md 11.3 (captures): nonzero classifies a Time Attack race at the GP trigger, as GP
  * does. [0] the tick that set the finish, [1] the finish timer, [2] the trigger frame,
@@ -215,9 +222,22 @@ static sh2z_arena_t *const race_arenas[1] = { &race_arena };
 
 /* ---- session and identity ------------------------------------------------ */
 #ifndef FZX_P3_BASELINE
+/* What the saved cup clears open (common.c func_8007E2B4, machine.c sMachinesUnlocked): machines 0..(clears / 3) * 6 + 5, and the Joker Cup once
+ * Jack, Queen and King are each cleared twice (course_select.c: unlock level >= 1). FZX_MENU_UNLOCK_ALL opens everything. */
+#if ENG_MODES
+static unsigned machines_open(void) {
+    if (FZX_MENU_UNLOCK_ALL) return 30u;
+    const unsigned n = (fzx_records_clears() / 3u) * 6u + 6u;
+    return n > 30u ? 30u : n;
+}
+static bool joker_open(void) { return FZX_MENU_UNLOCK_ALL || fzx_records_unlock_level() >= 1u; }
+#else
+static unsigned machines_open(void) { return FZX_MENU_UNLOCK_ALL ? 30u : 6u; }
+static bool joker_open(void) { return FZX_MENU_UNLOCK_ALL; }
+#endif
 static bool machine_allowed(uint32_t id) {
     if (id == 33u || id == 34u) return ((FZX_GUEST_MASK >> id) & 1ull) != 0ull;
-    return id < (FZX_MENU_UNLOCK_ALL ? 30u : 6u);
+    return id < machines_open();
 #else
 typedef struct { uint16_t id; const char *name; } machine_t;
 /* C-069 test entrants, then the guests (each behind its FZX_GUEST_MASK bit). */
@@ -277,7 +297,7 @@ static uint8_t mode_avail(unsigned mode) { return mode == 0u ? FZX_AVAIL_GP : FZ
 static bool course_ok(uint32_t course, unsigned mode) {
     const fzx_course_row_t *row = course < 256u ? fzx_course_find((uint8_t)course) : NULL;
 #ifndef FZX_P3_BASELINE
-    if (!FZX_MENU_UNLOCK_ALL && course >= 18u) return false; /* Joker is locked on a fresh save. */
+    if (course >= 18u && course < 24u && !joker_open()) return false; /* Joker is locked until Jack, Queen and King are cleared twice. */
 #endif
     return row && (row->avail & mode_avail(mode)) != 0;
 }
@@ -738,6 +758,11 @@ static const char *course_name(uint8_t course) {
 #endif
 }
 
+static const char *cup_name(unsigned cup) {
+    static const char *const names[] = { "JACK CUP", "QUEEN CUP", "KING CUP", "JOKER CUP" };
+    return cup < 4u ? names[cup] : "CUP";
+}
+
 static bool jack_ready(void) {
     return E1_FIELD == 29 && fzx_cup_gp_ready(FZX_CUP_JACK);
 }
@@ -1087,7 +1112,7 @@ static void cups_tick(void *u, uint32_t scene) {
         text_dirty = true;
     }
     if (!(input.edges & (PAD_A | PAD_START))) return;
-    if (!FZX_MENU_UNLOCK_ALL && cup_cursor == 3u) { MENU_SE(32u); return; }
+    if (cup_cursor == 3u && !joker_open()) { MENU_SE(32u); return; }
     if (mode_cursor && !browsing_courses) {
         MENU_SE(33u);
         browsing_courses = true;
@@ -1106,7 +1131,7 @@ static void cups_draw(void) {
     dbgio_printf("\x1b[H\x1b[2J");
     if (browsing_courses) {
         if (!course_ok(cup_course(), board_mode(mode_cursor))) dbgio_printf("\x1b[27;15HUNAVAILABLE");
-    } else if ((!FZX_MENU_UNLOCK_ALL && cup_cursor == 3u) ||
+    } else if ((cup_cursor == 3u && !joker_open()) ||
                (!mode_cursor && !fzx_cup_gp_ready(cup_cursor))) dbgio_printf("\x1b[27;15HUNAVAILABLE");
 }
 static const fzx_scn_menu_hooks_t cups_hooks = {cups_preload, title_cancel, cups_span};
@@ -1352,7 +1377,7 @@ static void select_draw(void) {
     if (!fzx_mode_rules(select_mode)->cup)
         dbgio_printf("   %s\n   COURSE  < %s >\n", mode_name(select_mode), course_name(course_cursor));
     else
-        dbgio_printf("   %s   JACK CUP\n", mode_name(select_mode));
+        dbgio_printf("   %s   %s\n", mode_name(select_mode), cup_name(course_cursor / 6u));
     if (mode_picks_class(select_mode))
         dbgio_printf("   CLASS   < %s >%s\n", levels[select_difficulty], fzx_mode_rules(select_mode)->cup ? "" : "  START");
     else if (select_mode == FZX_MODE_GP)
@@ -1491,6 +1516,10 @@ typedef struct {
     char name[4];
     bool editing, standings;
     unsigned first_row;
+#if ENG_MODES
+    uint8_t cc_due, cc_judged, cc_idle, cc_difficulty, cc_cup;   /* the cup clear of a won cup (written on an idle frame) */
+    uint16_t cc_machine;
+#endif
 } results_ui_t;
 static results_ui_t *results;
 
@@ -1546,8 +1575,23 @@ static void name_tick(void) {
     }
 }
 
+#if ENG_MODES
+/* The clear's backup-RAM write blocks its caller for about 11 ms: RESULTS does it on an idle frame, or on leaving if the player was quicker.
+ * Its state lives in the RESULTS arena (static words moved .bss and with it the LOAD timing of the no-cue race-audio images). */
+static void cup_clear_commit(void) {
+    results->cc_judged = 0u; results->cc_idle = 0u;
+    if (results->cc_due) (void)fzx_records_cup_clear(results->cc_difficulty, results->cc_cup, results->cc_machine);
+#if ENG_GATE_DRV_POKE
+    fzx_gate_cup = 1u | (results->cc_due ? 2u : 0u) | (fzx_records_clears() << 8);
+#endif
+    results->cc_due = 0u;
+}
+#endif
 static void results_release(void *u, uint32_t s) {
     (void)u; (void)s;
+#if ENG_MODES
+    if (results && results->cc_judged) cup_clear_commit();
+#endif
     /* The retained backdrop goes back with RESULTS: VDP2 to the baseline. */
     if (backdrop) { backdrop = false; *vdp2_regs_get() = baseline_regs; }
     dbgio_printf("\x1b[H\x1b[2J");
@@ -1614,7 +1658,7 @@ static void ending_draw(void) {
     if (!text_dirty) return;
     text_dirty = false;
     const fzx_cup_t *cup = fzx_cup();
-    dbgio_printf("\x1b[H\x1b[2J\n   JACK CUP    FINAL CLASSIFICATION\n");
+    dbgio_printf("\x1b[H\x1b[2J\n   %s    FINAL CLASSIFICATION\n", cup_name(cup->cup));
     if (ending_place != 1u || !ending_page_ready) {
         unsigned podium[3] = {FZX_ENTRANTS_MAX, FZX_ENTRANTS_MAX, FZX_ENTRANTS_MAX};
         for (unsigned i = 0; i < cup->last.count; ++i) {
@@ -1653,7 +1697,7 @@ static void gp_draw(const fzx_cup_t *cup) {
     };
 #endif
     const fzx_classification_t *race = &cup->last;
-    dbgio_printf("\x1b[H\x1b[2J\n JACK CUP  %u/6   %s\n", cup->round + 1u, course_name(race->course));
+    dbgio_printf("\x1b[H\x1b[2J\n %s  %u/6   %s\n", cup_name(cup->cup), cup->round + 1u, course_name(race->course));
     if (race->outcome != FZX_OUT_FINISH) {
         dbgio_printf("\n %s\n", race->outcome == FZX_OUT_QUIT ? "QUIT" : "RETIRED");
         if (cup->state == FZX_CUP_RETIRED)
@@ -1710,7 +1754,8 @@ static bool results_enter(void *u, uint32_t s) {
             const fzx_cup_t *cup = fzx_cup();
             bool first = true;
             for (unsigned i = 1; i < cup->entrants.count; ++i) first &= !gp_ahead(cup, i, 0u);
-            if (first) (void)fzx_records_cup_clear(cup->difficulty, cup->cup, cup->entrants.e[0].machine_id);
+            /* The clear's backup-RAM write blocks the caller for about 11 ms: it waits for an idle RESULTS frame instead of stretching a drawing frame. */
+            results->cc_due = first; results->cc_difficulty = cup->difficulty; results->cc_cup = cup->cup; results->cc_machine = cup->entrants.e[0].machine_id; results->cc_judged = 1u;
         }
 #endif
         text_dirty = true;
@@ -1730,6 +1775,9 @@ static void results_tick(void *u, uint32_t s) {
         static uint32_t pumped_at = 0xFFFFFFFFu;
         if (frame_fields != pumped_at) { pumped_at = frame_fields; fzx_ghost_race_pump(); }
     }
+#endif
+#if ENG_MODES
+    if (results->cc_judged && !text_dirty && ++results->cc_idle >= 20u) cup_clear_commit();   /* an idle frame: the page is drawn */
 #endif
     if (results->editing) { name_tick(); return; }
     if ((input.edges & PAD_C) && (results->save == FZX_REC_FULL || results->save == FZX_REC_FAILED)) {
@@ -2193,6 +2241,31 @@ static fzx_cl_key_t cls_key(uint8_t outcome) {
     k.course = load_course; k.outcome = outcome; k.player_kos = cup->live.kos;
     return k;
 }
+#ifndef ENG_GATE_DRV_POKE
+#define ENG_GATE_DRV_POKE 0
+#endif
+#if ENG_GATE_DRV_POKE
+/* Gate and test builds only (ENG_GATE_DRV_POKE=1, the Grand Prix cup rows): a script pokes fzx_gate_place (1..30) mid-race and the race ends there
+ * as a finish with the player classified at that place: the player's official time is set between the rivals' (finished and projected) times, and
+ * the classification, scoring and standings are the engine's own. fzx_gate_cup is the cup-clear observation: bit 0 the final round was judged,
+ * bit 1 the player was first overall, bits 8.. the difficulties cleared over the four cups after it. */
+static uint32_t gate_place_want;
+static void gate_place_time(fzx_cl_in_t *in, unsigned n, const fzx_cl_key_t *k) {
+    fzx_classification_t t;
+    uint32_t tm[FZX_ENTRANTS_MAX];
+    unsigned m = 0;
+    if (!gate_place_want || !fzx_classify(&t, k, in, n)) return;
+    for (unsigned p = 0; p < t.count; ++p)
+        if (t.row[p].entrant != 0u && t.row[p].status != FZX_CL_RETIRED && t.row[p].time_ms) tm[m++] = t.row[p].time_ms;
+    if (!m) return;
+    unsigned w = gate_place_want > m + 1u ? m + 1u : gate_place_want;
+    uint32_t T;
+    if (w == 1u) T = tm[0] > 1u ? tm[0] - 1u : 1u;
+    else if (w == m + 1u) T = tm[m - 1u] + 1u;
+    else T = (tm[w - 2u] + tm[w - 1u]) / 2u;
+    for (unsigned i = 0; i < n; ++i) if (in[i].entrant == 0u) { in[i].state = FZX_CLIN_FINISHED; in[i].race_ms = (int32_t)T; }
+}
+#endif
 static void race_finish_hook(uint32_t timer, uint32_t tick) {
     if (timer == 1u) fzx_scn_cls[0] = tick;
     if (cls_done || timer < FZX_FINISH_TRIGGER_TICKS) return;
@@ -2202,6 +2275,9 @@ static void race_finish_hook(uint32_t timer, uint32_t tick) {
     const unsigned n = fzx_field_classify_in(in, fzx_drive_state()->race_time, &k);
 #else
     const unsigned n = 0u; /* no rival field: nothing to classify */
+#endif
+#if ENG_GATE_DRV_POKE
+    if (n) gate_place_time(in, n, &k);
 #endif
     cls_done = true;
     if (!n || !fzx_classify(&scn_cls, &k, in, n)) { fzx_scn_cls[3] = 0xBADu; return; }
@@ -2229,6 +2305,9 @@ static bool race_enter(void *u, uint32_t s) {
 #endif
     fzx_race_begin();
     end_reason = FZX_END_NONE; end_wait = 0; max_kmh = 0;
+#if ENG_GATE_DRV_POKE
+    POKED(fzx_gate_place) = 0u; /* a poke that came after its race ended must not end the next one */
+#endif
     ++run_counter;
     fzx_scn_report[12] = (fzx_records_boot_id() << 16) | (run_counter & 0xFFFFu);
     race_run_id = fzx_scn_report[12];
@@ -2329,6 +2408,13 @@ static void race_tick(void *u, uint32_t s) {
         const uint32_t forced = POKED(fzx_scn_force_end);
         if (forced) { end_reason = forced & 3u; POKED(fzx_scn_force_end) = 0; end_wait = 30u; }
         else if (b->flags & SH2Z_VD_FINISHED) { end_reason = FZX_END_FINISH; end_wait = 120u; }
+#if ENG_GATE_DRV_POKE
+        else if (POKED(fzx_gate_place) && cls_armed && !cls_done && fzx_cup()->state == FZX_CUP_RACING && fzx_drive_tick() >= 480u) {
+            gate_place_want = POKED(fzx_gate_place); POKED(fzx_gate_place) = 0u;
+            end_reason = FZX_END_FINISH; end_wait = 120u;
+            race_finish_hook(FZX_FINISH_TRIGGER_TICKS, fzx_drive_tick());
+        }
+#endif
 #if ENG_MODES && E1_FIELD
         /* Death Race: every rival retired is the win (racer.c ~979); the player's time at that tick is the record. */
         else if (fzx_mode_rules(fzx_session.menu_mode) && fzx_mode_rules(fzx_session.menu_mode)->win_all_retired &&

@@ -1446,7 +1446,10 @@ volatile uint32_t fzx_e2_emit_split[4];
  * [0] physics tick (low 16 bits), [1] setup (fill queue, cache frame, camera), [2] cull, [3] pose and
  * sort, [4] shadow pose, [5] shadow emit, [6] cache lookup and fill queue, [7] sprite emit, [8] 3D
  * copies, [9] the whole call; counts: [10] sprites posed, [11] shadows drawn. */
-enum { EMIT_PROF_ROWS = 4800u };
+enum { EMIT_PROF_ROWS = 3000u };
+#if ENG_LOW_COLD
+__attribute__((section(".bss.lowcold.emit_prof"))) /* the scenes image's high work RAM does not hold it */
+#endif
 uint16_t fzx_emit_prof[EMIT_PROF_ROWS][12];
 volatile uint32_t fzx_emit_prof_n;
 #define EP(k) do { const uint16_t now_ = cpu_frt_count_get(); ep_acc[k] += (uint16_t)(now_ - ep_t); ep_t = now_; } while (0)

@@ -327,6 +327,11 @@ static bool fail(draw_t *d,unsigned fault){d->stats->fault=fault;return false;}
 #ifndef FZX_ROAD_STREAM_PIECE_CULL
 #define FZX_ROAD_STREAM_PIECE_CULL 0
 #endif
+#if FZX_ROAD_STREAM_PIECE_CULL
+#define FZX_RS_CULL_FLAG FZX_RS_PIECE_CULL /* the flag is accepted only where the cull is compiled in (the legacy build is byte-identical) */
+#else
+#define FZX_RS_CULL_FLAG 0
+#endif
 #if FZX_ROAD_STREAM_GUARD_MARGIN
 static int16_t rs_guard[4]; /* set per frame from the view's clip rectangle */
 #define RS_GX0 rs_guard[0]
@@ -993,7 +998,7 @@ static bool draw_any(fzx_road_stream_draw_work_t *w,const sh2z_view_center_t *vi
     if(!stats)return false;
     *stats=(fzx_road_stream_draw_stats_t){0};stats->fault=FZX_RS_INVALID;
     if(!count||!w||!w->prepared||!w->pack||!view||!plan||(!commands&&!emit)||!capacity||
-       (flags&~(unsigned)(FZX_RS_FORCE_FIRST|FZX_RS_AUDIT_UNALIGNED|FZX_RS_PIECE_CULL|FZX_RS_BUDGET_FLAGS))||plan->faults||
+       (flags&~(unsigned)(FZX_RS_FORCE_FIRST|FZX_RS_AUDIT_UNALIGNED|FZX_RS_CULL_FLAG|FZX_RS_BUDGET_FLAGS))||plan->faults||
        plan->count>REF_ROAD_GROUPS||plan->outer>1||plan->fog_start<0||plan->fog_start>996||pb>0||
        view->view.clip[0]<-900||view->view.clip[1]<-900||view->view.clip[2]>900||view->view.clip[3]>900)return false;
     draw_t d={.work=w,.plan=plan,.view=*view,.commands=commands,.capacity=capacity,.flags=flags,.stats=stats,.emit=emit,

@@ -1456,7 +1456,7 @@ volatile uint32_t fzx_e2_emit_split[4];
  * sort, [4] shadow pose, [5] shadow emit, [6] cache lookup and fill queue, [7] sprite emit, [8] 3D
  * copies, [9] the whole call; counts: [10] sprites posed, [11] shadows drawn, [12] rivals not drawn, never drawn before (entering), [13] rivals
  * not drawn that had a cell before (a flicker), [14] rivals drawn from their previous cell (a miss with the old cell still held), [15] refused,
- * [16] flicker with the other set (near/far) than the last drawn cell's, [17] flicker with the same set (its cell not held), [18], [19] 0. */
+ * [16] flicker with the other set (near/far) than the last drawn cell's, [17] flicker with the same set (its cell not held), [18] the slave's fill ticks of the previous picture, [19] fills done so far (low 16 bits). */
 enum { EMIT_PROF_ROWS = 2048u };
 #if ENG_LOW_COLD
 __attribute__((section(".bss.lowcold.emit_prof"))) /* the scenes image's high work RAM does not hold it */
@@ -2418,7 +2418,7 @@ unsigned fzx_drive_cars(vdp1_cmdt_t *commands, unsigned capacity, const fzx_view
         row[9] = (uint16_t)(cpu_frt_count_get() - ep_start);
         row[10] = (uint16_t)ep_posed; row[11] = (uint16_t)shadows;
         row[12] = (uint16_t)ep_cnt[0]; row[13] = (uint16_t)ep_cnt[1]; row[14] = (uint16_t)ep_cnt[2]; row[15] = (uint16_t)ep_cnt[3];
-        row[16] = (uint16_t)ep_cnt[4]; row[17] = (uint16_t)ep_cnt[5]; row[18] = row[19] = 0;
+        row[16] = (uint16_t)ep_cnt[4]; row[17] = (uint16_t)ep_cnt[5]; row[18] = (uint16_t)fzx_e1_cache[9]; row[19] = (uint16_t)fzx_e1_cache[5];
     }
 #endif
     return out > 1u ? out : 0u;

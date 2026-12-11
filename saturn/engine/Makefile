@@ -836,6 +836,7 @@ ifneq ($(strip $(ATK_RECEIPT_CHECK)),)
 $(error Missing or stale attack tables; run tools/attacks_tables.py DECOMP generated/attacks)
 endif
 SH_CFLAGS += -DENG_ATTACKS=1 -I$(G)/attacks
+SH_CFLAGS += -DFZX_ROAD_STREAM_PIECE_CULL=1   # the road's fan pieces wholly outside the picture are not emitted (src/fzx_road_stream_draw.c)
 endif
 ifeq ($(ENG_FX),1)
 ifeq ($(wildcard $(SH2ZAM_ROOT)/saturn/include/sh2zam/effect_pool_experimental.h),)

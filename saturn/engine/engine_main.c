@@ -888,20 +888,9 @@ void fzx_engine_slave_after(void) {
     /* The master stages the cars (and queues their fills) after the kick: wait for it. */
     while (!STAGE_READY) {}
 #endif
-#ifndef ENG_FILL_LATE
-#define ENG_FILL_LATE 0
-#endif
-#if ENG_FILL_LATE && ENG_BAL_CLOUDS
-    /* The cloud claim before the fills (the fills' time, up to 2.5 ms a picture at a race start, no longer delays the claim: the master
-     * prepares the clouds, 3.4 ms, whenever it reaches them first). The fills still complete before the slave's job is done, which
-     * the master waits for before the next picture reads their result. */
-    bal_slave();
-    fzx_drive_slave_fill();
-#else
     fzx_drive_slave_fill();
 #if ENG_BAL_CLOUDS
     bal_slave();
-#endif
 #endif
 #if ENG_FX && E1_FIELD && E2_EARLY
     {

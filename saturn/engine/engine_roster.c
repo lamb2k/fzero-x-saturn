@@ -130,6 +130,10 @@ bool fzx_roster_cell_decode(uint32_t family, unsigned prof, uint32_t cell, volat
     return used <= (size_t)n * 8u;
 }
 
+#ifndef ENG_ROSTER_CHECK
+#define ENG_ROSTER_CHECK 0
+#endif
+#if ENG_ROSTER_CHECK
 #if ENG_LOW_COLD
 __attribute__((section(".bss.lowcold.roster_check")))
 #endif
@@ -165,3 +169,4 @@ uint32_t fzx_roster_check_fnv(uint32_t family, unsigned prof, uint32_t *expected
     for (uint32_t i = 0; i < set->bytes; ++i) h = (h ^ roster_check[i]) * 16777619u;
     return h;
 }
+#endif /* ENG_ROSTER_CHECK */

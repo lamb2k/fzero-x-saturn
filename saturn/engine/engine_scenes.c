@@ -61,6 +61,9 @@ _Static_assert(FZX_MODE_REC_TA == FZX_REC_TA && FZX_MODE_REC_DEATH == FZX_REC_DE
 #ifndef ENG_ROSTER
 #define ENG_ROSTER 0
 #endif
+#ifndef ENG_ROSTER_CHECK
+#define ENG_ROSTER_CHECK 0
+#endif
 #if ENG_ROSTER
 #include "engine_roster.h"
 /* The roster LOAD phase's field: the stock families of a full grid (time attack has no
@@ -2044,7 +2047,7 @@ static void load_tick(void *u, uint32_t s) {
         ending_cache();
 #endif
         fzx_race_load();
-#if ENG_ROSTER
+#if ENG_ROSTER && ENG_ROSTER_CHECK
         {   /* The roster: fzx_race_load has loaded the field's families selectively
              * (fzx_drive_roster_load, fzx_scn_roster[0] its fields). Check: the first
              * loaded family's near set, inflated back to RSP1 1.1, against its raw FNV. */

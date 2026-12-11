@@ -74,6 +74,9 @@ _Static_assert(FZX_MODE_REC_TA == FZX_REC_TA && FZX_MODE_REC_DEATH == FZX_REC_DE
 /* The roster LOAD phase's field: the stock families of a full grid (time attack has no
  * rivals; this measures the E2 field's load). [0] fields, [1] raw FNV of the inflated
  * check set (family 0 near), [2] its expected FNV, [3] check result (1 equal). */
+#if defined(ENG_LOW_COLD) && ENG_LOW_COLD
+__attribute__((section(".bss.lowcold.scn_roster")))
+#endif
 volatile uint32_t fzx_scn_roster[8];
 #endif
 #include "engine_drive.h"

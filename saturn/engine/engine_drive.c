@@ -1650,7 +1650,14 @@ volatile uint32_t fzx_e2_roster[8];
 #if FZX_FIELD_IDENT
 /* What each rival's sprites were bound from, read back by the Practice fixture: the machine (stock family) and the near set's
  * address in the cartridge, per vehicle (0, the player, stays 0xFF / 0). */
+/* Written once at LOAD, read by captures: low work RAM (the master's headroom is the stack). */
+#if defined(ENG_LOW_COLD) && ENG_LOW_COLD
+__attribute__((section(".bss.lowcold.roster_machine")))
+#endif
 volatile uint8_t fzx_e2_roster_machine[FZX_FIELD_CARS];
+#if defined(ENG_LOW_COLD) && ENG_LOW_COLD
+__attribute__((section(".bss.lowcold.roster_set")))
+#endif
 volatile uint32_t fzx_e2_roster_set[FZX_FIELD_CARS];
 #endif
 volatile uint32_t fzx_e2_far_scale = 0x5000; /* below this near-set scale (Q16) a rival draws its far set */

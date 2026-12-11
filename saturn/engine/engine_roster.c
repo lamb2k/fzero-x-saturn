@@ -9,6 +9,9 @@
 #define FZX_STOCK_RIVAL_SKIN '1' /* earlier generated roster headers */
 #endif
 
+#if defined(ENG_LOW_COLD) && ENG_LOW_COLD
+__attribute__((section(".bss.lowcold.roster_report")))
+#endif
 volatile uint32_t fzx_roster_report[16];
 
 #define ARENA_BYTES 8192u

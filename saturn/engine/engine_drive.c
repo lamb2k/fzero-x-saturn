@@ -1988,8 +1988,11 @@ unsigned fzx_drive_cars(vdp1_cmdt_t *commands, unsigned capacity, const fzx_view
 #if E2_ROSTER
             {
                 const roster_set_t *rs = roster[cars[i].id];
-                const int32_t near_scale = sh2z_divu_div64(rs[0].scale_num, tz, NULL);
-                it->prof = near_scale < (int32_t)fzx_e2_far_scale ? 1u : 0u;
+                /* near_scale = scale_num / tz (truncated, saturated at INT32_MAX) < far  <=>  scale_num < far * tz, for tz > 0 and
+                 * scale_num >= 0 (a saturated quotient is at least 2^31 > far, and so is scale_num / tz then): no division. */
+                const int32_t far_scale = (int32_t)fzx_e2_far_scale;
+                if (tz > 0 && rs[0].scale_num >= 0 && far_scale >= 0) it->prof = rs[0].scale_num < (int64_t)far_scale * tz ? 1u : 0u;
+                else it->prof = sh2z_divu_div64(rs[0].scale_num, tz, NULL) < far_scale ? 1u : 0u;
                 it->ok = fast_pose(&it->pick, &it->place, d, tz, qx, qy, cars[i].basis, rs[it->prof].set, rs[it->prof].scale_num
                                    YAW_HINT(rs[it->prof].convex, cars[i].id)) ? 1u : 0u;
             }

@@ -1906,6 +1906,38 @@ static bool shadow_place(sh2z_rspr_place_t *place, const int32_t ground[3], cons
     const int32_t tz = shadow_dot(c->r[2], d);
     if (tz <= c->near_z || tz <= 0) return false;
     if (!shadow_dot(basis + 6, d) && !shadow_dot(basis + 3, d) && !shadow_dot(basis, d)) return false;
+#if E2_EMIT_POSE && E2_FASTSPRITE
+    /* The same results with each division started before independent work (the up vector's square root runs under the second) and collected after it. */
+    sh2z_divu_t dv;
+    fast_div_start(&dv, (int64_t)c->focal_x * shadow_dot(c->r[0], d), tz);
+    const int64_t ny = (int64_t)c->focal_y * shadow_dot(c->r[1], d);
+    const int32_t qx = sh2z_divu_finish(&dv, NULL);
+    fast_div_start(&dv, ny, tz);
+    int16_t u[2] = { 0, 0 };
+    int32_t ux = 0, uy = 0;
+    uint32_t root = 0;
+    if (up) { u[0] = up[0]; u[1] = up[1]; }
+    else {
+        const int16_t *r0 = c->r[0], *r1 = c->r[1];
+        ux = (int32_t)(((int64_t)r0[0] * basis[3] + (int64_t)r0[1] * basis[4] + (int64_t)r0[2] * basis[5]) >> 14);
+        uy = (int32_t)(((int64_t)r1[0] * basis[3] + (int64_t)r1[1] * basis[4] + (int64_t)r1[2] * basis[5]) >> 14);
+        uint32_t v = (uint32_t)(ux * ux) + (uint32_t)(uy * uy), bit = UINT32_C(1) << 30;
+        while (bit > v) bit >>= 2;
+        while (bit) { if (v >= root + bit) { v -= root + bit; root = (root >> 1) + bit; } else root >>= 1; bit >>= 2; }
+    }
+    const int32_t qy = sh2z_divu_finish(&dv, NULL);
+    fast_div_start(&dv, c->scale_num, tz);
+    const int64_t ax = (int64_t)c->center_x * 65536 + qx, ay = (int64_t)c->center_y * 65536 - qy;
+    const int32_t x = (int32_t)(ax >> 16), y = (int32_t)(ay >> 16);
+    const int32_t scale = sh2z_divu_finish(&dv, NULL);
+    if (x < -1023 || x > 1023 || y < -1023 || y > 1023) return false;
+    if (scale < 1 || scale > (1 << 24)) return false;
+    if (!up) {
+        if (!root) return false;
+        u[0] = (int16_t)sh2z_divu_div64((int64_t)16384 * ux, (int32_t)root, NULL);
+        u[1] = (int16_t)sh2z_divu_div64(-(int64_t)16384 * uy, (int32_t)root, NULL);
+    }
+#else
     const int32_t qx = sh2z_divu_div64((int64_t)c->focal_x * shadow_dot(c->r[0], d), tz, NULL);
     const int32_t qy = sh2z_divu_div64((int64_t)c->focal_y * shadow_dot(c->r[1], d), tz, NULL);
     const int64_t ax = (int64_t)c->center_x * 65536 + qx, ay = (int64_t)c->center_y * 65536 - qy;
@@ -1926,6 +1958,7 @@ static bool shadow_place(sh2z_rspr_place_t *place, const int32_t ground[3], cons
         u[0] = (int16_t)sh2z_divu_div64((int64_t)16384 * ux, (int32_t)root, NULL);
         u[1] = (int16_t)sh2z_divu_div64(-(int64_t)16384 * uy, (int32_t)root, NULL);
     }
+#endif
     place->x = (int16_t)x; place->y = (int16_t)y; place->scale = scale;
     place->frac[0] = (uint16_t)(ax & 0xffff); place->frac[1] = (uint16_t)(ay & 0xffff);
     place->up[0] = u[0]; place->up[1] = u[1];

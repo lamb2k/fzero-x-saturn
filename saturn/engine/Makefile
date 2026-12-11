@@ -244,7 +244,6 @@ ENG_PIECE_CULL ?= 1
 ifeq ($(filter 0 1,$(ENG_PIECE_CULL)),)
 $(error ENG_PIECE_CULL must be 0 or 1)
 endif
-SH_CFLAGS += -DFZX_ROAD_STREAM_PIECE_CULL=$(ENG_PIECE_CULL)
 ENG_ATTACKS ?= $(if $(filter-out 0,$(E1_FIELD)),$(if $(and $(filter 1,$(E2_PACK)),$(filter 1,$(E2_FASTPOSE))),1,0),0)
 # ENG_PACE: frame pacing. 0 as built (a frame as soon as it is ready); 1 adaptive (a two-field gap
 #   after a VDP1 draw longer than a field); 2 the 30 fps lock (presents never one field apart);
@@ -651,6 +650,7 @@ IMAGE_DIRECTORY := $(SH_OUTPUT_DIR)/cd
 IMAGE_1ST_READ_BIN := A.BIN
 
 include $(YAUL_INSTALL_ROOT)/share/build.pre.mk
+SH_CFLAGS += -DFZX_ROAD_STREAM_PIECE_CULL=$(ENG_PIECE_CULL)
 
 ifneq ($(FZX_CD_TRACE),0)
 SH_CFLAGS += -DFZX_CD_TRACE=$(FZX_CD_TRACE)

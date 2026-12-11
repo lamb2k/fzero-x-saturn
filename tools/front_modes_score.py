@@ -108,37 +108,54 @@ def judge_refused(run, board_mark, from_scene=7):
     return not why, why or ['refused: still on the mode board (scene %d), no race' % from_scene]
 
 
+def score(ev, build='fe', off_build='fe-off', prefix=''):
+    """(checks, controls) for the three routes and their five controls, for the engine gate and the command line.
+    checks: [(subject, ok, detail)]; controls: [(key, failed_as_required, detail)] (a control whose run is missing did not fail as required).
+    prefix: put before the run names (the gate's runs are front-practice, front-death, front-vs, front-practice-off, front-death-off)."""
+    ev = Path(ev)
+    checks = []
+    rows = [('practice', prefix + 'practice', build, lambda r: judge(r, PRACTICE)),
+            ('death', prefix + 'death', build, lambda r: judge(r, DEATH)),
+            ('vs', prefix + 'vs', build, lambda r: judge_refused(r, 'vs_refused'))]
+    for subject, run, b, fn in rows:
+        try:
+            ok, why = fn(Run(ev, run, b))
+        except (OSError, KeyError, struct.error) as e:
+            ok, why = False, ['run missing or unreadable: %s' % e]
+        checks.append((subject, ok, '; '.join(why)))
+    # Controls: each must fail as it should.
+    ctl = [('practice-as-death', prefix + 'practice', build, lambda r: judge(r, DEATH), 'the Practice route judged as Death Race'),
+           ('death-as-practice', prefix + 'death', build, lambda r: judge(r, PRACTICE), 'the Death Race route judged as Practice'),
+           ('practice-off', prefix + 'practice-off', off_build, lambda r: judge(r, PRACTICE), 'the Practice script on an ENG_MODES=0 image'),
+           ('death-off', prefix + 'death-off', off_build, lambda r: judge(r, DEATH), 'the Death Race script on an ENG_MODES=0 image'),
+           ('vs-as-entered', prefix + 'vs', build, lambda r: judge(r, PRACTICE), 'the VS sign judged as a route that must enter a race')]
+    controls = []
+    for name, run, b, fn, how in ctl:
+        try:
+            ok, why = fn(Run(ev, run, b))
+        except (OSError, KeyError, struct.error) as e:
+            controls.append((name, False, '%s: control run missing or unreadable: %s' % (how, e)))
+            continue
+        controls.append((name, not ok, '%s: %s' % (how, '; '.join(why)[:200])))
+    return checks, controls
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('ev')
     ap.add_argument('--build', default='fe')
     ap.add_argument('--off-build', default='fe-off')
+    ap.add_argument('--prefix', default='', help='put before the run names')
     a = ap.parse_args()
-    ev = Path(a.ev)
-    bad = 0
+    checks, controls = score(a.ev, a.build, a.off_build, a.prefix)
     print('| check | subject | status | value |')
-    rows = [('practice', 'practice', a.build, lambda r: judge(r, PRACTICE)),
-            ('death', 'death', a.build, lambda r: judge(r, DEATH)),
-            ('vs', 'vs', a.build, lambda r: judge_refused(r, 'vs_refused'))]
-    for subject, run, build, fn in rows:
-        ok, why = fn(Run(ev, run, build))
+    bad = 0
+    for subject, ok, why in checks:
         bad += not ok
-        print('| front | %s | %s | %s |' % (subject, 'PASS' if ok else 'FAIL', '; '.join(why)))
-    # Controls: each must fail as it should.
-    ctl = [('practice-as-death', 'practice', a.build, lambda r: judge(r, DEATH), 'the Practice route judged as Death Race'),
-           ('death-as-practice', 'death', a.build, lambda r: judge(r, PRACTICE), 'the Death Race route judged as Practice'),
-           ('practice-off', 'practice-off', a.off_build, lambda r: judge(r, PRACTICE), 'the Practice script on an ENG_MODES=0 image'),
-           ('death-off', 'death-off', a.off_build, lambda r: judge(r, DEATH), 'the Death Race script on an ENG_MODES=0 image'),
-           ('vs-as-entered', 'vs', a.build, lambda r: judge(r, PRACTICE), 'the VS sign judged as a route that must enter a race')]
-    for name, run, build, fn, how in ctl:
-        try:
-            ok, why = fn(Run(ev, run, build))
-        except (OSError, KeyError, struct.error) as e:
-            print('| ctl-front-%s | %s | FAIL | control run missing or unreadable: %s |' % (name, how, e))
-            bad += 1
-            continue
-        print('| ctl-front-%s | %s | %s | %s |' % (name, how, 'PASS' if not ok else 'FAIL', '; '.join(why)[:200]))
-        bad += ok
+        print('| front | %s | %s | %s |' % (subject, 'PASS' if ok else 'FAIL', why))
+    for name, failed, why in controls:
+        bad += not failed
+        print('| ctl-front-%s | %s | %s |' % (name, 'PASS' if failed else 'FAIL', why))
     sys.exit(1 if bad else 0)
 
 

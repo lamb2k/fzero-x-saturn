@@ -65,6 +65,11 @@ receipts)
   done
   echo "receipts checked"
   ;;
+selhash)
+  # selhash STAGE: a hash of the course select bundle (generated/courses/select) and its course count, for the base-switch guard.
+  cd "$S/w/generated/courses/select"
+  echo "SELECT $(sha256sum course_ids.c course_ids.h files.txt | sha256sum | cut -d ' ' -f 1) $(sed -n 's/^#define FZX_COURSE_IDS_COUNT \([0-9]*\)u.*/\1/p' course_ids.h)"
+  ;;
 cdda)
   # cdda STAGE: print the image's compiled CD track table (generated/cdda/cdda_tracks.h) for the disc check.
   cat "$S/w/generated/cdda/cdda_tracks.h"

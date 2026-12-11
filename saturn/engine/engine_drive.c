@@ -1051,6 +1051,9 @@ static uint16_t racer_pmod, shadow_pmod;
 static sh2z_rspr_camera_t racer_camera, shadow_camera;
 static uint32_t set_table[SET_TABLE_BYTES / 4u];
 static sh2z_scache_slot_t pool_slots[POOL_SLOTS];
+#if E2_ROSTER && E2_EMIT_HINT
+static void roster_pool_reset(void);
+#endif
 static sh2z_scache_t pool;
 #if E2_ROSTER
 typedef struct { uint16_t slot, cell; const sh2z_rspr_set_t *set; } fill_t; /* set NULL: the player's set */
@@ -1171,6 +1174,9 @@ bool fzx_drive_sprites_load(const vdp1_vram_partitions_t *parts, uint32_t clut_u
     const uint32_t n = sh2z_scache_layout(pool_slots, POOL_SLOTS, pool_base, tex_base + parts->texture_size - pool_base,
                                           pool_sizes, pool_counts, 4u, &pool_end);
     if (!n || !sh2z_scache_init(&pool, CT(&pool_slots[0]), n, 2u /* vdp1-banks-1 double banks */)) { fzx_e1_status = 7; return false; }
+#if E2_ROSTER && E2_EMIT_HINT
+    roster_pool_reset();
+#endif
     for (uint32_t i = 0; i < full->yaw_count * full->pitch_count; ++i) if (cell_bytes(i) > pool_sizes[3]) { fzx_e1_status = 8; return false; }
     fill_count = 0; fill_done = 0;
     {
@@ -1244,6 +1250,9 @@ void fzx_drive_reset(void) {
             slot->key = SH2Z_SCACHE_NO_KEY; slot->last_use = 0; slot->state = SH2Z_SCACHE_FREE;
         }
         (void)sh2z_scache_init(c, CT(&pool_slots[0]), n, 2u);
+#if E2_ROSTER && E2_EMIT_HINT
+        roster_pool_reset();
+#endif
     }
     fill_count = 0; fill_done = 0;
     drawn_slot = UINT32_MAX; drawn_cell = 0;
@@ -1765,6 +1774,21 @@ static int hint_get(uint32_t key, uint32_t bytes, uint32_t *slot, uint8_t *hint)
 #if E2_ROSTER
 /* The roster's keys carry the rival, the set and the cell, so a key's size never changes: a probe that finds the key needs not read the
  * cell's size from the (cartridge-RAM) set; it is read only when the pool must be searched. Same answers as hint_get. */
+/* Where each roster key is held (slot + 1, 0 none), so a lookup that misses the car's hinted slot does not scan the pool for it. Every
+ * roster key enters the pool through this function (the player's and the shadow's keys are below 1024, a roster key is id * 1024 or more),
+ * which records its slot; an entry that no longer names a slot holding the key (evicted, abandoned, cleared) is ignored, so the table
+ * answers "not held" only when the library's search would. The claim below is sh2z_scache_get's own, over the size classes that fit. */
+#if ENG_LOW_COLD
+__attribute__((section(".bss.lowcold.roster_slot_of")))
+#endif
+static uint8_t roster_slot_of[FZX_FIELD_CARS * 128u];
+static uint32_t pool_class_first[5]; /* first slot index of each size class, then the count; the layout is ascending by size */
+static void roster_pool_reset(void) {
+    memset(roster_slot_of, 0, sizeof(roster_slot_of));
+    uint32_t at = 0;
+    for (unsigned k = 0; k < 4u; ++k) { pool_class_first[k] = at; at += pool_counts[k]; }
+    pool_class_first[4] = at;
+}
 static int hint_get_cell(uint32_t key, const sh2z_rspr_set_t *set, uint32_t cell, uint32_t *slot, uint8_t *hint) {
     const uint32_t h = *hint;
     if (h < pool.count) {
@@ -1777,9 +1801,46 @@ static int hint_get_cell(uint32_t key, const sh2z_rspr_set_t *set, uint32_t cell
             return SH2Z_SCACHE_PENDING;
         }
     }
-    const int r = sh2z_scache_get(&pool, key, set_cell_bytes(set, cell), false, slot);
-    if (r != SH2Z_SCACHE_REFUSED) *hint = (uint8_t)*slot;
-    return r;
+    const uint32_t id = key >> 10, prof = (key >> 8) & 3u, cl = key & 255u;
+    if (id == 0u || id >= FZX_FIELD_CARS || prof > 1u || cl >= 64u) {   /* outside the table: the library's search */
+        const int r = sh2z_scache_get(&pool, key, set_cell_bytes(set, cell), false, slot);
+        if (r != SH2Z_SCACHE_REFUSED) *hint = (uint8_t)*slot;
+        return r;
+    }
+    uint8_t *const at = &roster_slot_of[(id << 7) | (prof << 6) | cl];
+    const uint32_t held = *at;
+    if (held && held <= pool.count) {
+        sh2z_scache_slot_t *s = &pool.slots[held - 1u];
+        if (s->state != SH2Z_SCACHE_FREE && s->key == key) {
+            if (s->last_use < pool.frame) s->last_use = pool.frame;
+            *slot = held - 1u; *hint = (uint8_t)(held - 1u);
+            if (s->state == SH2Z_SCACHE_READY) { ++pool.hits; return SH2Z_SCACHE_HIT; }
+            return SH2Z_SCACHE_PENDING;
+        }
+    }
+    /* Not held: claim the smallest fitting size, free first, then least recently used (sh2z_scache_get's second pass). */
+    const uint32_t bytes = set_cell_bytes(set, cell), stamp = pool.frame;
+    uint32_t first = pool_class_first[4];
+    for (unsigned k = 0; k < 4u; ++k) if (pool_sizes[k] >= bytes) { first = pool_class_first[k]; break; }
+    uint32_t best = pool.count;
+    for (uint32_t i = first; i < pool.count; ++i) {
+        const sh2z_scache_slot_t *s = &pool.slots[i];
+        if (s->bytes < bytes || s->state == SH2Z_SCACHE_FILLING) continue;
+        if (s->state != SH2Z_SCACHE_FREE && s->last_use + pool.live > pool.frame) continue;
+        if (best == pool.count) { best = i; continue; }
+        const sh2z_scache_slot_t *b = &pool.slots[best];
+        if (s->bytes != b->bytes) { if (s->bytes < b->bytes) best = i; continue; }
+        const bool sf = s->state == SH2Z_SCACHE_FREE, bf = b->state == SH2Z_SCACHE_FREE;
+        if (sf != bf) { if (sf) best = i; continue; }
+        if (!sf && s->last_use < b->last_use) best = i;
+    }
+    if (best == pool.count) { ++pool.refused; return SH2Z_SCACHE_REFUSED; }
+    sh2z_scache_slot_t *s = &pool.slots[best];
+    if (s->state != SH2Z_SCACHE_FREE) ++pool.evictions;
+    s->key = key; s->last_use = stamp; s->state = SH2Z_SCACHE_FILLING;
+    ++pool.misses;
+    *slot = best; *hint = (uint8_t)best; *at = (uint8_t)(best + 1u);
+    return SH2Z_SCACHE_MISS;
 }
 #define CACHE_GET_CELL(key, set, cell, slot, hint) hint_get_cell((key), (set), (cell), (slot), (hint))
 #endif

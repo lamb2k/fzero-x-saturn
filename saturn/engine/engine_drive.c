@@ -2010,6 +2010,9 @@ unsigned fzx_drive_cars(vdp1_cmdt_t *commands, unsigned capacity, const fzx_view
                 while (j > 0 && items[order_[j - 1]].depth < key) { order_[j] = order_[j - 1]; --j; }
                 order_[j] = (uint8_t)i;
             }
+#if E2_EMIT_PROF
+            ep_posed += it->ok; EP(3);
+#endif
             continue;
 #endif
         }
@@ -2133,6 +2136,7 @@ unsigned fzx_drive_cars(vdp1_cmdt_t *commands, unsigned capacity, const fzx_view
                 if (CACHE_GET(pkey, set_cell_bytes(ps->set, car_cell[c->id]), &again, &hint_drawn[c->id]) == SH2Z_SCACHE_HIT &&
                     ps->set == set) { pick.cell = car_cell[c->id]; slot = again; draw = true; clut = ps->clut; ++fzx_e1_cache[4]; }
             }
+            EP(6);
             if (!draw) { ++fzx_field_draw[4]; continue; }
 #if E2_EMIT_CMD
             const sh2z_rspr_cell_t *cell = sh2z_rspr_cells(set) + pick.cell;
@@ -2153,6 +2157,7 @@ unsigned fzx_drive_cars(vdp1_cmdt_t *commands, unsigned capacity, const fzx_view
                 ++fzx_e2_roster[2 + items[i].prof];
                 ++out; ++sprites;
             } else ++fzx_field_draw[3];
+            EP(7);
             continue;
         }
 #endif

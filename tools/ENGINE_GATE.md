@@ -242,7 +242,8 @@ Ymir slots, one run at a time per slot.
 - **`race-audio` rows** (kind `raudio`, runs `raudio-new-data`, `-new-ship`, `-base-data`, `-base-ship`, `-ctl2-ship`, `-ctl3-data`; script `race-start.txt`; images `scenes-drv`, `rt1` to `rt3`
   (`ENG_SND_RACE_TEST` 1 to 3)): the base arm is the same image with the cues switched off (`rt1`), so both arms have the same A.BIN size (a data track one sector shorter moves every file on the
   disc, the CD loads finish a field later and the row-by-row timing check fails on that, not on the sound). The `data` arms run on the data-only disc by design (their `disc` row is INFO). Controls
-  `ctl-race-cue` (the base arm judged as the new one), `-late` (`rt3`), `-music` (`rt2`).
+  `ctl-race-cue` (the base arm judged as the new one), `-late` (`rt3`), `-music` (`rt2` judged against itself: nothing is added at timer 1). The course music is the shipping run minus the `rt2` shipping run
+  (the cues' sample-phase residual, up to about 1,200 rms after the GO cue on the attacks head, cancels there; against the data-only run it was as loud as the music's start and hid its onset).
 - A fresh title takes Start from its 80th tick; scripts that press Start earlier get the idle demo instead (`menu-audio-fail.txt` waits 60 fields first).
 - The original front end puts 386 files in the root directory with 24 decal packs, Death Race and the practice rows: the root list holds 416 entries
   (`FZX_TEXTURE_CD_ROOT_ENTRIES`, `ROOT_ENTRIES` in road_native.c, `root_entries` in the matrix). At 384 the list lost TITLE.PAK (TITLE PACK fault 62).

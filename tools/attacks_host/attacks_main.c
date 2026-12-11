@@ -312,7 +312,7 @@ int main(int argc, char **argv) {
     uint32_t live_ticks = 0, live_out = 0, out_ticks = 0, freed = 0;
     uint32_t deferred = 0, lagged = 0, aheads = 0, clear0 = 0, clear1 = 0, viol0 = 0, viol1 = 0;
     int32_t retire_tick = -1;
-    uint32_t pl_side = 0, pl_spin = 0;
+    uint32_t pl_side = 0, pl_spin = 0, pl_hits_seen = 0;
     int pl_prev = SH2Z_VD_ATTACK_NONE;
     int pred0 = 0, pred1 = 0;
     for (; t < (uint32_t)ticks_max; ++t) {
@@ -372,6 +372,7 @@ int main(int argc, char **argv) {
         sh2z_vd_step_contact(&body, &course.track, &course.vehicle, &fzx_phys_rules, &in, &contact);
 #endif
         if (retire_tick < 0 && (body.flags & SH2Z_VD_CRASHED)) retire_tick = (int32_t)t;
+        if (fzx_atk_report[12] != pl_hits_seen) { pl_hits_seen = fzx_atk_report[12]; fprintf(stderr, "plhit tick %u hits %u attack %d\n", t, pl_hits_seen, (int)body.attack); }
         if (body.attack != pl_prev) { if (body.attack == SH2Z_VD_ATTACK_SIDE) ++pl_side; else if (body.attack == SH2Z_VD_ATTACK_SPIN) ++pl_spin; pl_prev = body.attack; }
         const uint64_t a2 = ns_now();
         if (saturn) {

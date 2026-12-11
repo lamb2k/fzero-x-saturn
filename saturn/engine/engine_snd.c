@@ -63,6 +63,21 @@ static void prof_add(unsigned i, uint16_t t0) {
 
 static sh2z_snd_t snd;
 static sh2z_cdda_t cd;
+#if defined(ENG_SCENES) && ENG_SCENES
+/* The CD frame sends a command and, in the same call, reads the block's reply when its CMOK is up. The block answers about 50 of its cycles
+ * after the write, so whether the reply is there by the read is a race at the instruction level: it flips with where the code sits (cache
+ * lines). The fade's Seek-to-pause was seen finished in the frame that sent it by one build and one frame later by another with the same
+ * source, which moved LOAD's start by one frame (2 fields) and the whole race start with it (gp-cups, 2026-12-11; race-audio picture row).
+ * A frame that sent a command therefore never reports the drive quiet: the drive is judged quiet from the next frame on in every build. */
+static uint32_t cd_settle;
+static inline __attribute__((always_inline)) void cdda_service(void) {
+    const uint32_t sent = cd.commands;
+    sh2z_cdda_frame(&cd);
+    cd_settle = cd.commands != sent;
+}
+#else
+#define cdda_service() sh2z_cdda_frame(&cd)
+#endif
 static sh2z_snd_queue_t queue;
 static uint32_t epoch_now;
 static sh2z_snd_clip_t ev_clip[SND_RACE_EVENT_COUNT][SND_RACE_EVENT_PARTS];
@@ -481,7 +496,7 @@ void engine_snd_build(void) {
         for (unsigned p = 0; p < SND_RACE_EVENT_PARTS; ++p)
             st->rival_level[r][p] = (uint8_t)((rival[r].level * ev_level[SND_RACE_EV_ENGINE_RIVAL][p]) >> 8);
     }
-    sh2z_cdda_frame(&cd);
+    cdda_service();
     engine_snd_report[2] = queue.delivered; engine_snd_report[3] = queue.rejected;
     engine_snd_report[7] = cd.commands; engine_snd_report[8] = cd.loop_backs; engine_snd_report[9] = cd.state;
     ++engine_snd_prof[7];
@@ -651,7 +666,11 @@ void engine_snd_late(void) {
 }
 
 bool engine_snd_quiet(void) {
+#if defined(ENG_SCENES) && ENG_SCENES
+    return sh2z_cdda_quiet(&cd) && !cd_settle;
+#else
     return sh2z_cdda_quiet(&cd);
+#endif
 }
 
 void engine_snd_idle(void) {
@@ -659,7 +678,7 @@ void engine_snd_idle(void) {
     engine_snd_menu_frame();   /* services the CD itself (once), plays and ages the menu effects, drives the music */
     return;
 #endif
-    sh2z_cdda_frame(&cd);
+    cdda_service();
     engine_snd_report[7] = cd.commands; engine_snd_report[8] = cd.loop_backs; engine_snd_report[9] = cd.state;
 }
 
@@ -767,7 +786,7 @@ MENU_TEXT static void menu_begin(uint32_t music_id, bool resume) {
 }
 
 MENU_TEXT void engine_snd_menu_frame(void) {
-    sh2z_cdda_frame(&cd);
+    cdda_service();
     engine_snd_report[7] = cd.commands; engine_snd_report[8] = cd.loop_backs; engine_snd_report[9] = cd.state;
     /* Effects: age (own fields, so a long blocking load does not matter), then play what the screens posted. */
     const uint32_t now = video_fields_get();

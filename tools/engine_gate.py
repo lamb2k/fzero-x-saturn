@@ -485,11 +485,8 @@ class Gate:
         """The Mute City record a loop script waits for (RECORD_MS): the image's own R01 HOST finish (fzx-phys, the
         player alone), plus OFFSET for the control that must time out. An image built with ENG_ATTACKS (its symbols
         hold fzx_atk_chk) takes the finish of fzx-atk (tools/attacks_host), which includes the racer-racer contact."""
-        if self.is_atk(build_dir):
-            ref = self.host_atk('mute-city-1')
-            if not ref or ref['finish_ms'] is None:
-                raise SystemExit('no Mute City fzx-atk HOST finish for RECORD_MS (%s)' % build_dir)
-            return ref['finish_ms'] + offset
+        # Loop, ghost and reset scripts race Time Attack, which races alone on a modes image: the player-alone HOST (fzx-phys) is the reference for
+        # every image, attacks or not (a Grand Prix race has rivals and takes the fzx-atk reference through pick(), kind course or race).
         if 'mute-city-1' not in hosts:
             hosts['mute-city-1'] = self.host(self.ev / 'host', 'mute-city-1', '0.004,2.5')
         ref = hosts['mute-city-1']
@@ -521,11 +518,11 @@ class Gate:
             self.hosts_atk[key] = host_ref(hdir / ('%s-atk%s.txt' % (slug, '' if not first else '-f%d' % first)))
         return self.hosts_atk[key]
 
-    def pick(self, hosts, slug, build_dir):
+    def pick(self, hosts, slug, build_dir, kind='race'):
         """The HOST reference of a course for an image: fzx-atk for an image with attacks, fzx-phys otherwise."""
         if not slug:
             return None
-        if self.is_atk(build_dir):
+        if kind in ('course', 'race') and self.is_atk(build_dir):
             return self.host_atk(slug, 0)   # canonical order: the frame grouping (--first) only matters to an ENG_ATK_LAG=1 image
         return hosts.get(slug)
 
@@ -1431,7 +1428,7 @@ class Gate:
                 continue
             rd = self.ev / 'runs' / r['name']
             bd = builds[r['image']]['dir']
-            host = self.pick(hosts, r.get('course'), bd)
+            host = self.pick(hosts, r.get('course'), bd, r['kind'])
             if r['kind'] == 'race':
                 self.score_race(r, rd, bd, host)
             else:
@@ -1666,11 +1663,11 @@ class Gate:
                 rd = self.ev / 'runs' / name
                 bd = self.ctl_builds[name]['dir'] if c.get('vars') else builds[c['image']]['dir']
                 if c['kind'] == 'race':
-                    host = self.pick(hosts, c.get('course'), bd)
+                    host = self.pick(hosts, c.get('course'), bd, 'race')
                     race = self.score_race(c, rd, bd, host, sink=sink)
                 else:
                     hslug = c.get('host_course', c.get('course'))
-                    host = self.pick(hosts, hslug, bd)
+                    host = self.pick(hosts, hslug, bd, c['kind'])
                     if hslug and host is None:
                         host = hosts[hslug] = self.host(self.ev / 'host', hslug, '0.004,2.5')
                     self.score_scenes(dict(name=name, kind=c['kind'], course=c.get('course')), rd, bd, host, sink=sink, host_label=hslug or '')

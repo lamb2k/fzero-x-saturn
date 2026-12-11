@@ -6,21 +6,19 @@
 typedef enum { GRID_LEFT, GRID_RIGHT, GRID_UP, GRID_DOWN } grid_direction_t;
 
 static inline unsigned guest_grid_move(unsigned slot, grid_direction_t direction,
-                                       unsigned row_layout, unsigned guests,
+                                       unsigned guests,
                                        unsigned *entry) {
     const unsigned row = slot / 6u, col = slot % 6u;
     if (slot >= 30u) {
-        if ((row_layout && direction == GRID_UP) || (!row_layout && direction == GRID_LEFT))
+        if (direction == GRID_UP)
             return *entry;
-        if (row_layout ? (direction == GRID_LEFT || direction == GRID_RIGHT)
-                       : (direction == GRID_UP || direction == GRID_DOWN))
+        if (direction == GRID_LEFT || direction == GRID_RIGHT)
             return slot == 30u ? 31u : 30u;
         return slot;
     }
-    if (guests && ((row_layout && row == 4u && direction == GRID_DOWN) ||
-                   (!row_layout && col == 5u && direction == GRID_RIGHT))) {
+    if (guests && row == 4u && direction == GRID_DOWN) {
         *entry = slot;
-        return 30u + (row_layout ? col >= 3u : row >= 2u);
+        return 30u + (col >= 3u);
     }
     switch (direction) {
     case GRID_LEFT:  return row * 6u + (col + 5u) % 6u;

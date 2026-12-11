@@ -226,15 +226,13 @@ python tools/engine_machine_settings.py "$captures" "$generated/machine_settings
   --guests "$guest_art" --reference-dir "$evidence/guest-refs"
 ```
 
-The default guest layout is a sixth row. The grid baker also accepts
-`--layout column`. Slots 30 and 31 map to machine IDs 33 and 34.
+The owner approved the sixth row and one signature paint per guest on 2026-12-11. Slots 30 and 31 map to machine IDs 33 and 34.
 Both banks use the same IDs in the same order. The settings table records one
 paint for each guest and four for each stock machine. A settings read fetches
 only that machine's bank. Cursor movement on the grid needs no disc reads.
 
 With the scenes binding, the base board draws first. On guest focus, the second
-sprite draws a strip of that same board (row layout: scanlines 63–198 at y=29;
-column layout: scanlines 29–198 at x=-40, y=29). Compact patches then restore
+sprite draws scanlines 63 through 198 of that board at y=29. Compact patches then restore
 the fixed UI and draw the selected guest. Patch x is in units of eight pixels;
 LUT value 0xffff selects direct RGB555. Older 30-slot banks use the original
 descriptor format.

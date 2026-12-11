@@ -14,7 +14,7 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def bake(capture, output, guests=None, layout='row', reference_dir=None):
+def bake(capture, output, guests=None, reference_dir=None):
     qualification = (capture / "state-command-qualification.json").read_bytes()
     check = json.loads(qualification)
     if check["status"] != "PASS" or digest((capture / "receipt.json").read_bytes()) != check["capture_receipt_sha256"]:
@@ -51,7 +51,7 @@ def bake(capture, output, guests=None, layout='row', reference_dir=None):
     backgrounds = [base] * len(views)
     if guests:
         from engine_guest_pages import grid_views
-        shifted, extra = grid_views(views, ids, base, guests, layout, inputs)
+        shifted, extra = grid_views(views, ids, base, guests, inputs)
         if reference_dir:
             from engine_guest_pages import rgb
             reference_dir.mkdir(parents=True, exist_ok=True)
@@ -137,7 +137,6 @@ def bake(capture, output, guests=None, layout='row', reference_dir=None):
     maximum = max(b-a for a,b in zip(starts, starts[1:]))
     header = (f"#pragma once\n#define GRID_BYTES {len(bank)}u\n#define GRID_HASH {fnv(bank)}u\n"
               f"#define GRID_COMPACT_PATCHES {int(bool(guests))}u\n"
-              f"#define GRID_GUEST_ROW {int(layout == 'row')}u\n"
               f"#define GRID_SLOT_COUNT {len(ids)}u\n"
               f"#define GRID_BACKGROUND_AT {background_at}u\n"
               f"#define GRID_ART_BYTES {art_bytes}u\n#define GRID_MAX_SPRITES {maximum}u\n"
@@ -165,7 +164,6 @@ if __name__ == "__main__":
     parser.add_argument("capture", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--guests", type=Path, help="private hybrid-guests art directory")
-    parser.add_argument("--layout", choices=("row", "column"), default="row")
     parser.add_argument("--reference-dir", type=Path, help="write native guest picture references")
     args = parser.parse_args()
-    bake(args.capture, args.output, args.guests, args.layout, args.reference_dir)
+    bake(args.capture, args.output, args.guests, args.reference_dir)

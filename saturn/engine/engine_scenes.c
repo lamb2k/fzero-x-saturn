@@ -33,8 +33,7 @@
 #define FZX_GRID_GUEST_BINDING 1
 #include "machine_grid.h"
 #include "guest_grid.h"
-#ifndef GRID_GUEST_ROW
-#define GRID_GUEST_ROW 1
+#ifndef GRID_COMPACT_PATCHES
 #define GRID_COMPACT_PATCHES 0
 #endif
 #include "machine_settings.h"
@@ -1024,9 +1023,7 @@ static unsigned grid_span(vdp1_cmdt_t *span, unsigned capacity) {
     if (end - first + layers > capacity) return 0;
     sprite(span, GRID_ART_BYTES, 320, 224, 0, 0);
     if (scrolled) {
-        const unsigned source_y = GRID_GUEST_ROW ? 63u : 29u;
-        sprite(span+1, GRID_ART_BYTES + 640u*source_y, 320, GRID_GUEST_ROW ? 136 : 170,
-               GRID_GUEST_ROW ? 0 : -40, 29);
+        sprite(span+1, GRID_ART_BYTES + 640u*63u, 320, 136, 0, 29);
     }
 #if GRID_COMPACT_PATCHES
     typedef struct { uint16_t lut8, texture8; uint8_t x, y, width8, height; } grid_lut_patch_t;
@@ -1055,10 +1052,10 @@ static void grid_tick(void *u, uint32_t scene) {
     const bool guest_cells = sizeof(grid_identity) > 30u;
     if (input.repeat & (PAD_LEFT | PAD_RIGHT))
         grid_slot = guest_grid_move(grid_slot, input.repeat & PAD_LEFT ? GRID_LEFT : GRID_RIGHT,
-                                    GRID_GUEST_ROW, guest_cells, &grid_entry);
+                                    guest_cells, &grid_entry);
     if (input.repeat & (PAD_UP | PAD_DOWN))
         grid_slot = guest_grid_move(grid_slot, input.repeat & PAD_UP ? GRID_UP : GRID_DOWN,
-                                    GRID_GUEST_ROW, guest_cells, &grid_entry);
+                                    guest_cells, &grid_entry);
     if (previous != grid_slot) { MENU_SE(30u); text_dirty = true; }
     uint8_t pick = grid_identity[grid_slot];
     if (input.edges & PAD_Y) {
@@ -2518,7 +2515,7 @@ static void draw_current(void) {
             if (sizeof(grid_identity) > 30u && grid_slot >= 30u && !machine_allowed(grid_identity[grid_slot]))
                 dbgio_printf("\x1b[28;2HLOCKED");
             else if (sizeof(grid_identity) > 30u && grid_slot < 30u)
-                dbgio_printf("\x1b[28;2H%s: GUESTS", GRID_GUEST_ROW ? "DOWN" : "RIGHT");
+                dbgio_printf("\x1b[28;2H%s: GUESTS", "DOWN");
             else if (sizeof(grid_identity) == 30u && (machine_allowed(33) || machine_allowed(34)))
                 dbgio_printf("\x1b[28;2HY: GUESTS");
             text_dirty = false;

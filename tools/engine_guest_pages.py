@@ -43,26 +43,18 @@ def label(board, name, box, color):
                         box[1]+mask.height), mask)
 
 
-def grid_views(views, ids, base, root, layout, inputs):
+def grid_views(views, ids, base, root, inputs):
     # A single extra sprite scrolls the existing RGB board in VRAM. The CLUT
     # deltas restore the fixed chrome and supply both miniatures and focus.
     shifted = base.copy()
-    if layout == "row":
-        shifted[29:165] = base[63:199]
-        spots = [(117, 166), (157, 166)]
-    else:
-        shifted[29:199, :280] = base[29:199, 40:]
-        spots = [(237, 64), (237, 98)]
+    shifted[29:165] = base[63:199]
+    spots = [(117, 166), (157, 166)]
     out = []
     for selected, (key, name, family) in enumerate(GUESTS):
         stock = views[ids.index(family)]
         pixels = stock.copy()
-        if layout == "row":
-            pixels[29:165, 37:277] = shifted[29:165, 37:277]
-            pixels[165:199, 37:277] = stock[165:199, 286:287]
-        else:
-            pixels[29:199, 37:237] = shifted[29:199, 37:237]
-            pixels[29:199, 237:277] = stock[29:199, 286:287]
+        pixels[29:165, 37:277] = shifted[29:165, 37:277]
+        pixels[165:199, 37:277] = stock[165:199, 286:287]
         pixels[200:216, 70:225] = stock[200:216, 286:287]
         board = rgb(pixels)
         draw = ImageDraw.Draw(board)

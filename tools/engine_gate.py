@@ -699,6 +699,17 @@ class Gate:
         self.add('memory', name, ok, 'master stack unused %d B, slave %d B, guard trips %d%s' % (ms, ss, trips, arena),
                  'floors %d / %d / %d' % (self.lim['master_stack_min'], self.lim['slave_stack_min'], self.lim['slave_guard_trips']), sink=sink)
 
+    def roster_check(self, name, mem, sink=None):
+        """An image built with the roster's LOAD self-check (ENG_ROSTER_CHECK=1: fzx_roster_check_fnv exists) inflated its first loaded
+        set back to the pack layout and hashed it: fzx_scn_roster[1] is the hash, [2] the pack's own, [3] 1 when equal, [4] the family.
+        The shipping images (check off) carry neither the check nor its 60 KiB buffer, so they have no row."""
+        if not mem.has('fzx_roster_check_fnv') or not mem.has('fzx_scn_roster'):
+            return
+        r = mem.words('fzx_scn_roster', 8)
+        self.add('rostercheck', name, r[3] == 1 and r[1] == r[2] and r[1] != 0,
+                 'family %d: inflated hash %08x, pack hash %08x, loaded in %d fields' % (r[4], r[1], r[2], r[0]),
+                 'the first loaded set, decoded again, equals its pack checksum (check-on diagnostic image only)', sink=sink)
+
     def fx_check(self, name, mem, sink=None):
         """An image built with the race effects (ENG_FX: fzx_fx_report exists) must draw them. fzx_fx_report[2] is the most
         effect commands added to one frame, [0] the load status (1 ok), [5] the frames the player boosted, [7] the most
@@ -860,6 +871,7 @@ class Gate:
         elif kind == 'fxcolor':
             if 'race1_t2000' in mk:
                 self.fxcolor_check(name, run_dir, 'race1_t2000', build_dir, sym, sink=sink)
+                self.roster_check(name, Mem(run_dir, 'race1_t2000', sym), sink)
             else:
                 self.add('fxcolor', name, False, 'no race1_t2000 mark', error_text(run_dir), sink=sink)
             for vm in ('race1_start', 'race1_t2000'):   # Mute City 1, the course the run races (row 0)
@@ -894,6 +906,7 @@ class Gate:
                 self.cadence_checks(name, frame_rows(mem, self.lim['race_window_tick']), sink)
                 self.memory_checks(name, mem, mkv, sink)
                 self.fx_check(name, mem, sink)
+                self.roster_check(name, mem, sink)
                 if 'race_start' in mk:   # the pack is placed at LOAD: any course's VRAM at the start shows an overlap (the effects' colour)
                     self.fxcolor_check(name + ' race_start', run_dir, 'race_start', build_dir, sym, pixels=False, sink=sink)
                 crow = next((c['index'] for c in self.m['courses'] if c.get('row', c['slug']) == run.get('course')), None)

@@ -180,6 +180,9 @@ uint32_t fzx_roster_check_fnv(uint32_t family, unsigned prof, uint32_t *expected
         if (!fzx_roster_cell_decode(family, prof, from, (volatile uint16_t *)(void *)dst)) return 0;
         if (flip) for (uint32_t y = 0; y < ct[c].height; ++y) nibble_mirror(dst + y * (ct[c].width / 2u), ct[c].width / 2u);
     }
+#if ENG_ROSTER_CHECK == 2
+    roster_check[set->bytes / 2u] ^= 1u; /* control: one bit of the inflated set wrong, the check must fail */
+#endif
     uint32_t h = 2166136261u;
     for (uint32_t i = 0; i < set->bytes; ++i) h = (h ^ roster_check[i]) * 16777619u;
     return h;

@@ -1688,6 +1688,9 @@ static bool results_enter(void *u, uint32_t s) {
             bool first = true;
             for (unsigned i = 1; i < cup->entrants.count; ++i) first &= !gp_ahead(cup, i, 0u);
             if (first) (void)fzx_records_cup_clear(cup->difficulty, cup->cup, cup->entrants.e[0].machine_id);
+#if ENG_GATE_DRV_POKE
+            fzx_gate_cup = 1u | (first ? 2u : 0u) | (fzx_records_clears() << 8);
+#endif
         }
 #endif
         text_dirty = true;
@@ -2170,6 +2173,33 @@ static fzx_cl_key_t cls_key(uint8_t outcome) {
     k.course = load_course; k.outcome = outcome; k.player_kos = cup->live.kos;
     return k;
 }
+#ifndef ENG_GATE_DRV_POKE
+#define ENG_GATE_DRV_POKE 0
+#endif
+#if ENG_GATE_DRV_POKE
+/* Gate and test builds only (ENG_GATE_DRV_POKE=1, the Grand Prix cup rows): a script pokes fzx_gate_place (1..30) mid-race and the race ends there
+ * as a finish with the player classified at that place: the player's official time is set between the rivals' (finished and projected) times, and
+ * the classification, scoring and standings are the engine's own. fzx_gate_cup is the cup-clear observation: bit 0 the final round was judged,
+ * bit 1 the player was first overall, bits 8.. the difficulties cleared over the four cups after it. */
+volatile uint32_t fzx_gate_place;
+volatile uint32_t fzx_gate_cup;
+static uint32_t gate_place_want;
+static void gate_place_time(fzx_cl_in_t *in, unsigned n, const fzx_cl_key_t *k) {
+    fzx_classification_t t;
+    uint32_t tm[FZX_ENTRANTS_MAX];
+    unsigned m = 0;
+    if (!gate_place_want || !fzx_classify(&t, k, in, n)) return;
+    for (unsigned p = 0; p < t.count; ++p)
+        if (t.row[p].entrant != 0u && t.row[p].status != FZX_CL_RETIRED && t.row[p].time_ms) tm[m++] = t.row[p].time_ms;
+    if (!m) return;
+    unsigned w = gate_place_want > m + 1u ? m + 1u : gate_place_want;
+    uint32_t T;
+    if (w == 1u) T = tm[0] > 1u ? tm[0] - 1u : 1u;
+    else if (w == m + 1u) T = tm[m - 1u] + 1u;
+    else T = (tm[w - 2u] + tm[w - 1u]) / 2u;
+    for (unsigned i = 0; i < n; ++i) if (in[i].entrant == 0u) { in[i].state = FZX_CLIN_FINISHED; in[i].race_ms = (int32_t)T; }
+}
+#endif
 static void race_finish_hook(uint32_t timer, uint32_t tick) {
     if (timer == 1u) fzx_scn_cls[0] = tick;
     if (cls_done || timer < FZX_FINISH_TRIGGER_TICKS) return;
@@ -2179,6 +2209,9 @@ static void race_finish_hook(uint32_t timer, uint32_t tick) {
     const unsigned n = fzx_field_classify_in(in, fzx_drive_state()->race_time, &k);
 #else
     const unsigned n = 0u; /* no rival field: nothing to classify */
+#endif
+#if ENG_GATE_DRV_POKE
+    if (n) gate_place_time(in, n, &k);
 #endif
     cls_done = true;
     if (!n || !fzx_classify(&scn_cls, &k, in, n)) { fzx_scn_cls[3] = 0xBADu; return; }
@@ -2306,6 +2339,13 @@ static void race_tick(void *u, uint32_t s) {
         const uint32_t forced = POKED(fzx_scn_force_end);
         if (forced) { end_reason = forced & 3u; POKED(fzx_scn_force_end) = 0; end_wait = 30u; }
         else if (b->flags & SH2Z_VD_FINISHED) { end_reason = FZX_END_FINISH; end_wait = 120u; }
+#if ENG_GATE_DRV_POKE
+        else if (POKED(fzx_gate_place) && cls_armed && !cls_done && fzx_cup()->state == FZX_CUP_RACING) {
+            gate_place_want = POKED(fzx_gate_place); POKED(fzx_gate_place) = 0u;
+            end_reason = FZX_END_FINISH; end_wait = 120u;
+            race_finish_hook(FZX_FINISH_TRIGGER_TICKS, fzx_drive_tick());
+        }
+#endif
 #if ENG_MODES && E1_FIELD
         /* Death Race: every rival retired is the win (racer.c ~979); the player's time at that tick is the record. */
         else if (fzx_mode_rules(fzx_session.menu_mode) && fzx_mode_rules(fzx_session.menu_mode)->win_all_retired &&

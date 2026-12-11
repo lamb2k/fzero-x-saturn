@@ -30,13 +30,21 @@ class GpCupScripts(unittest.TestCase):
         rounds = t.split('mark round4_load')[1].split('mark round4_start')[0]
         self.assertIn('poke _fzx_gate_drv', rounds)                      # round 4 = course 15 = Red Canyon 2: its R01 variant is poked
 
-    def test_retire_control_differs_at_fire_field_only(self):
+    def test_retire_control_forces_round_1_to_retire(self):
         a = (SCRIPTS / 'cup-king.txt').read_text().splitlines()
         b = (SCRIPTS / 'ctl-cup-retire.txt').read_text().splitlines()
-        diff = [l for l in b if l not in a]
-        self.assertTrue(any('poke _fzx_e1_driver 2' in l for l in b))
-        self.assertLessEqual(len(diff), 2)
+        self.assertTrue(any('poke _fzx_scn_force_end 2' in l for l in b))
+        self.assertFalse(any('_fzx_scn_force_end' in l for l in a))
 
+    def test_poked_rounds_set_the_planned_places(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('gp_cups', ROOT / 'tools' / 'gp_cups.py')
+        mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+        for name, places in mod.PLACES.items():
+            t = (SCRIPTS / ('cup-%s.txt' % name)).read_text()
+            got = [int(x) for x in re.findall(r'^poke _fzx_gate_place (\d+)$', t, re.M)]
+            self.assertEqual(got, [p for p in places if p], name)
+            self.assertIsNone(places[0], name)                           # round 1 is a real-driven round
 
 if __name__ == '__main__':
     unittest.main()

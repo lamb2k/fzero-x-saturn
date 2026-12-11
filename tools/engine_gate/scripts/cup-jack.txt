@@ -46,6 +46,8 @@ mark round2_load
 poke _fzx_e1_driver 2
 until 4 1 4000
 mark round2_start
+wait 1200
+poke _fzx_gate_place 1
 until 5 1 16000
 wait 6
 mark round2_results
@@ -58,6 +60,8 @@ mark round3_load
 poke _fzx_e1_driver 2
 until 4 1 4000
 mark round3_start
+wait 1200
+poke _fzx_gate_place 3
 until 5 1 16000
 wait 6
 mark round3_results
@@ -70,6 +74,8 @@ mark round4_load
 poke _fzx_e1_driver 2
 until 4 1 4000
 mark round4_start
+wait 1200
+poke _fzx_gate_place 1
 until 5 1 16000
 wait 6
 mark round4_results
@@ -82,6 +88,8 @@ mark round5_load
 poke _fzx_e1_driver 2
 until 4 1 4000
 mark round5_start
+wait 1200
+poke _fzx_gate_place 2
 until 5 1 16000
 wait 6
 mark round5_results
@@ -94,6 +102,8 @@ mark round6_load
 poke _fzx_e1_driver 2
 until 4 1 4000
 mark round6_start
+wait 1200
+poke _fzx_gate_place 1
 until 5 1 16000
 wait 6
 mark round6_results

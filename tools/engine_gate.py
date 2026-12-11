@@ -1322,6 +1322,10 @@ class Gate:
         args = [sys.executable, str(TOOLS / 'gp_order.py'), str(run_dir), str(Path(build_dir) / 'fzs-engine.sym'), str(rounds)]
         if run.get('control'):
             args += ['--control', run['control']]
+        if run.get('places'):
+            args += ['--places', run['places']]
+        if run.get('clear'):
+            args += ['--clear', run['clear']]
         r = subprocess.run(args, capture_output=True, text=True)
         out = r.stdout.splitlines()
         fails = [l[5:] for l in out if l.startswith('FAIL ')]
@@ -1810,7 +1814,7 @@ class Gate:
                 rd = self.ev / 'runs' / c['reuse']
                 bd = builds[c['image']]['dir']
                 lines = read_result(rd)
-                self.score_cup(dict(name=name, control=c['mutate']), rd, bd, lines, marks(lines), load_syms(Path(bd) / 'fzs-engine.sym'), sink)
+                self.score_cup(dict(name=name, control=c['mutate'], places=c.get('places'), clear=c.get('clear')), rd, bd, lines, marks(lines), load_syms(Path(bd) / 'fzs-engine.sym'), sink)
             elif chk == 'ghost' and c.get('reuse'):
                 rd = self.ev / 'runs' / c['reuse']
                 bd = builds[c['image']]['dir']

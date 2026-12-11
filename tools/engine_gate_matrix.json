@@ -10,8 +10,23 @@
   "slave_guard_trips": 0,
   "menu_worst_fields": 2,
   "race_window_tick": 420,
-  "countdown": {"drawn_min": 100, "commands_max": 30, "first_min": 458, "last_max": 3},
-  "fx_colour": {"box": [112, 160, 208, 224], "width": 320, "tolerance": 12, "ramp_min": 24},
+  "countdown": {
+   "drawn_min": 100,
+   "commands_max": 30,
+   "first_min": 458,
+   "last_max": 3
+  },
+  "fx_colour": {
+   "box": [
+    112,
+    160,
+    208,
+    224
+   ],
+   "width": 320,
+   "tolerance": 12,
+   "ramp_min": 24
+  },
   "root_entries": 416
  },
  "practice": {
@@ -530,7 +545,9 @@
    "cap": 130000,
    "modes": [
     "full"
-   ]
+   ],
+   "places": "x,1,3,1,2,1",
+   "clear": "yes"
   },
   {
    "name": "cup-queen",
@@ -540,7 +557,9 @@
    "cap": 130000,
    "modes": [
     "full"
-   ]
+   ],
+   "places": "x,2,1,3,1,1",
+   "clear": "yes"
   },
   {
    "name": "cup-king",
@@ -550,7 +569,9 @@
    "cap": 130000,
    "modes": [
     "full"
-   ]
+   ],
+   "places": "x,1,1,2,1,3",
+   "clear": "yes"
   },
   {
    "name": "cup-joker",
@@ -558,6 +579,20 @@
    "kind": "cup",
    "script": "cup-joker.txt",
    "cap": 130000,
+   "modes": [
+    "full"
+   ],
+   "places": "x,3,1,1,1,2",
+   "clear": "yes"
+  },
+  {
+   "name": "cup-notfirst",
+   "image": "scenes-gp",
+   "kind": "cup",
+   "script": "cup-notfirst.txt",
+   "cap": 130000,
+   "places": "x,8,12,5,20,9",
+   "clear": "no",
    "modes": [
     "full"
    ]
@@ -989,7 +1024,7 @@
   {
    "name": "ctl-cup-retire",
    "check": "cup",
-   "how": "the King Cup with Fire Field under the R03 driver, which retires there: the cup does not reach round 2 (state, standings and points checks fail)",
+   "how": "the King Cup with round 1 forced to retire (fzx_scn_force_end): the cup does not reach round 2 (state, standings and points checks fail)",
    "image": "scenes-gp",
    "kind": "cup",
    "script": "ctl-cup-retire.txt",
@@ -1021,6 +1056,36 @@
    "kind": "cup",
    "reuse": "cup-king",
    "mutate": "swap-tied"
+  },
+  {
+   "name": "ctl-cup-place",
+   "check": "cup",
+   "how": "the Queen Cup scored against places the script did not set (gp_order --places with round 2 as 5th): the place check fails",
+   "image": "scenes-gp",
+   "kind": "cup",
+   "reuse": "cup-queen",
+   "mutate": "none",
+   "places": "x,5,1,3,1,1"
+  },
+  {
+   "name": "ctl-cup-clear",
+   "check": "cup",
+   "how": "the not-first cup judged as a win (gp_order --clear yes on cup-notfirst): a cup clear that was not marked fails",
+   "image": "scenes-gp",
+   "kind": "cup",
+   "reuse": "cup-notfirst",
+   "mutate": "none",
+   "clear": "yes"
+  },
+  {
+   "name": "ctl-cup-noclear",
+   "check": "cup",
+   "how": "the Jack Cup judged as not cleared (gp_order --clear no on cup-jack): a marked cup clear fails",
+   "image": "scenes-gp",
+   "kind": "cup",
+   "reuse": "cup-jack",
+   "mutate": "none",
+   "clear": "no"
   },
   {
    "name": "ctl-unlock-open",

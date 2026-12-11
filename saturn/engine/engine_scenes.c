@@ -1574,11 +1574,12 @@ static void name_tick(void) {
 #if ENG_MODES
 static bool cup_clear_due, cup_clear_judged;
 static uint8_t cup_clear_idle;
-static fzx_cup_t cup_clear_cup;   /* the cup as it stood when the final round was judged (its difficulty, cup and machine) */
+static uint8_t cup_clear_difficulty, cup_clear_cup;   /* the cup as it stood when the final round was judged: its difficulty and cup, */
+static uint16_t cup_clear_machine;                    /* and the player's machine (three small words: a copy of the whole cup record moved .bss and with it the LOAD timing) */
 /* The clear's backup-RAM write blocks its caller for about 11 ms: RESULTS does it on an idle frame, or on leaving if the player was quicker. */
 static void cup_clear_commit(void) {
     cup_clear_judged = false; cup_clear_idle = 0u;
-    if (cup_clear_due) (void)fzx_records_cup_clear(cup_clear_cup.difficulty, cup_clear_cup.cup, cup_clear_cup.entrants.e[0].machine_id);
+    if (cup_clear_due) (void)fzx_records_cup_clear(cup_clear_difficulty, cup_clear_cup, cup_clear_machine);
 #if ENG_GATE_DRV_POKE
     fzx_gate_cup = 1u | (cup_clear_due ? 2u : 0u) | (fzx_records_clears() << 8);
 #endif
@@ -1753,7 +1754,7 @@ static bool results_enter(void *u, uint32_t s) {
             bool first = true;
             for (unsigned i = 1; i < cup->entrants.count; ++i) first &= !gp_ahead(cup, i, 0u);
             /* The clear's backup-RAM write blocks the caller for about 11 ms: it waits for an idle RESULTS frame instead of stretching a drawing frame. */
-            cup_clear_due = first; cup_clear_cup = *cup; cup_clear_judged = true;
+            cup_clear_due = first; cup_clear_difficulty = cup->difficulty; cup_clear_cup = cup->cup; cup_clear_machine = cup->entrants.e[0].machine_id; cup_clear_judged = true;
         }
 #endif
         text_dirty = true;

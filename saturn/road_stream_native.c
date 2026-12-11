@@ -16,7 +16,7 @@ extern unsigned char sat_stub_data_end[];
 #ifndef FZX_ROAD_STREAM_PIECE_CULL
 #define FZX_ROAD_STREAM_PIECE_CULL 0
 #endif
-#if FZX_ROAD_STREAM_PIECE_CULL
+#if FZX_ROAD_STREAM_PIECE_CULL>=2
 /* The road's piece cull (exact: the picture is the same) is on while this word is non-zero. The master writes it (1 always, or in the
  * adaptive mode from the last VDP1 draw, engine_main.c); the slave, which draws the road, reads it through the cache. */
 volatile uint32_t fzx_road_cull_on=1u;

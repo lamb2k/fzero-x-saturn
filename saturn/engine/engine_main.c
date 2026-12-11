@@ -377,7 +377,7 @@ static void hw_count(void) {
 #define ENG_PACE 0
 #endif
 #ifndef ENG_PIECE_CULL
-#define ENG_PIECE_CULL 1
+#define ENG_PIECE_CULL 0
 #endif
 #ifndef ENG_PIECE_CULL_ON
 #define ENG_PIECE_CULL_ON 85

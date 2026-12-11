@@ -327,10 +327,14 @@ static bool fail(draw_t *d,unsigned fault){d->stats->fault=fault;return false;}
 #ifndef FZX_ROAD_STREAM_PIECE_CULL
 #define FZX_ROAD_STREAM_PIECE_CULL 0
 #endif
-#if FZX_ROAD_STREAM_PIECE_CULL
-#define FZX_RS_CULL_FLAG FZX_RS_PIECE_CULL /* the flag is accepted only where the cull is compiled in (the legacy build is byte-identical) */
+#if FZX_ROAD_STREAM_PIECE_CULL>=2
+/* 2: the cull is switched per call by the flag (the engine's adaptive mode). 1: always on, as the attacks images were before the flag
+ * existed (no flag, no test: those images stay byte-identical). */
+#define FZX_RS_CULL_FLAG FZX_RS_PIECE_CULL
+#define FZX_RS_CULL_TEST(d) ((d)->flags&FZX_RS_PIECE_CULL)&&
 #else
 #define FZX_RS_CULL_FLAG 0
+#define FZX_RS_CULL_TEST(d)
 #endif
 #if FZX_ROAD_STREAM_GUARD_MARGIN
 static int16_t rs_guard[4]; /* set per frame from the view's clip rectangle */
@@ -565,7 +569,7 @@ static bool piece(draw_t *d,const vref_t v[4],unsigned quad,unsigned piece_id,
              if(!area(fan,4))continue;}
 #endif
 #if FZX_ROAD_STREAM_PIECE_CULL
-            if((d->flags&FZX_RS_PIECE_CULL)&&fan_outside(d,corners[0],corners[first],corners[first+1],corners[first+2<count?first+2:count-1]))continue;
+            if(FZX_RS_CULL_TEST(d) fan_outside(d,corners[0],corners[first],corners[first+1],corners[first+2<count?first+2:count-1]))continue;
 #endif
             const uint32_t at=d->stats->commands;
 #if FZX_ROAD_STREAM_BUDGET
@@ -600,7 +604,7 @@ static bool piece(draw_t *d,const vref_t v[4],unsigned quad,unsigned piece_id,
 #else
     for(unsigned first=1;first+1<count;first+=2){
 #if FZX_ROAD_STREAM_PIECE_CULL
-        if((d->flags&FZX_RS_PIECE_CULL)&&fan_outside(d,corners[0],corners[first],corners[first+1],corners[first+2<count?first+2:count-1]))continue;
+        if(FZX_RS_CULL_TEST(d) fan_outside(d,corners[0],corners[first],corners[first+1],corners[first+2<count?first+2:count-1]))continue;
 #endif
 #if FZX_ROAD_STREAM_BUDGET
         FZX_RS_KEEP()

@@ -17,13 +17,14 @@ OUT = Path(__file__).resolve().parent / 'engine_gate' / 'scripts'
 CUPS = ['jack', 'queen', 'king', 'joker']
 # course index -> (kl, kh, target) of the R01 driver; absent: the R03 look-ahead driver (finishes Jack, White Land 1 and Mute City 3 in a cup).
 R01 = {
-    12: (0.004, 2.5, -120.0),    # Fire Field (scenes-drv-ff)
+    12: (0.006, 3.0, -120.0),    # Fire Field (in a cup the nominal gains fall off at tick 3600: this finishes at tick 6900)
     15: (0.008, 3.5, -30.0),     # Red Canyon 2 (scenes-drv-rc2)
+    19: (0.004, 3.5, 0.0),       # Devil's Forest 3 (the nominal gains retire from the cup grid at tick 1800)
     20: (0.004, 3.5, 30.0),      # Space Plant (scenes-drv-sp)
     22: (0.004, 3.5, -90.0),     # Port Town 2 (scenes-drv-pt2)
 }
-DEFAULT_R01 = (0.004, 2.5, 0.0)
-R03 = {0, 1, 2, 3, 4, 5, 11, 17}
+DEFAULT_R01 = (0.004, 2.5, 0.0)   # the nominal R01 driver
+R03 = {0, 1, 2, 3, 4, 5, 9, 11, 17}   # 9: Mute City 2 retires under the nominal R01 gains from the cup grid
 
 
 def fhex(x):

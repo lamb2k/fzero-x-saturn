@@ -84,6 +84,9 @@ ENG_ROSTER ?= 0
 # ENG_ROSTER_CHECK (needs ENG_ROSTER=1): 1 keeps the LOAD-time self-check (the first loaded set inflated back and hashed against its pack
 # checksum; its 60 KiB buffer is low work RAM); 0 (shipping) drops the check and its buffer. The check-on image is the diagnostic.
 ENG_ROSTER_CHECK ?= 0
+# ENG_ROSTER_LOOKUP_CHECK (diagnostic image only): 1 runs every roster slot lookup through the library's search on a copy of the pool and counts differences
+# (fzx_e2_lookup); 2 is its control (a changed tie rule). 0 for every shipping image.
+ENG_ROSTER_LOOKUP_CHECK ?= 0
 # Original front-end test mode. Release defaults to fresh-save access.
 FZX_MENU_UNLOCK_ALL ?= 0
 # Guest pack bits 33 (Robotnik) and 34 (Metal Sonic).
@@ -510,7 +513,7 @@ OUTDIR_E1FIELD := $(OUTDIR_E1FIELD)$(if $(filter 1,$(ENG_FX)),-fx$(if $(filter-o
 OUTDIR_E1SCN := -scn$(if $(filter 1,$(FZX_CUP_DIAG_CATALOG)),-gpdiag,)
 OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter 1,$(FZX_MENU_UNLOCK_ALL)),-open,)
 OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter-out 0,$(FZX_GUEST_MASK)),-gm$(FZX_GUEST_MASK),)
-OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter 1,$(ENG_ROSTER)),-ro$(if $(filter-out 0,$(ENG_ROSTER_CHECK)),c$(ENG_ROSTER_CHECK),),)
+OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter 1,$(ENG_ROSTER)),-ro$(if $(filter-out 0,$(ENG_ROSTER_CHECK)),c$(ENG_ROSTER_CHECK),)$(if $(filter-out 0,$(ENG_ROSTER_LOOKUP_CHECK)),l$(ENG_ROSTER_LOOKUP_CHECK),),)
 OUTDIR_E1CLOSE := -ab$(E1_CLOSEUP)
 OUTDIR_E1CLOSE := $(OUTDIR_E1CLOSE)$(if $(filter 1,$(E1_CLOSEUP_EARLY)),e,)
 OUTDIR_E1CLOSE := $(OUTDIR_E1CLOSE)$(if $(filter-out 0,$(E1_FIELD)),$(OUTDIR_E1FIELD),)
@@ -915,9 +918,9 @@ $(error Missing or stale C8 title/course art: $(C8_ART_CHECK))
 endif
 SH_CFLAGS += -I$(G)/$(ENG_TITLE_ART) -I$(G)/c8_cards -I$(G)/menu_pages -I$(G)/cup_ui -I$(G)/machine_grid -I$(G)/machine_settings -I$(G)/guest_mach3d
 SH_SRCS += machine_tuning.c
-SH_CFLAGS += -DFZX_MENU_UNLOCK_ALL=$(FZX_MENU_UNLOCK_ALL) -DENG_SCENES=1 -DFZX_CUP_DIAG_CATALOG=$(FZX_CUP_DIAG_CATALOG) -DFZX_GUEST_MASK=$(FZX_GUEST_MASK)ull -I$(G)/mach3d -I$(G)/machine_tuning -I$(G)/select_art -DFZX_CD_STREAM=1 -DFZX_LOAD_VERIFIED=1 -DENG_ROSTER=$(ENG_ROSTER) -DENG_ROSTER_CHECK=$(ENG_ROSTER_CHECK) -DENG_SCN_STALL_CONTROL=$(ENG_SCN_STALL_CONTROL) -DENG_MODES=$(ENG_MODES) -DENG_GHOST=$(ENG_GHOST) -I$(G)/roster -DFZX_ROAD_PREP_BAKED=1 -I$(GC)/road_prep -I$(GC)/engine_path_ranges
+SH_CFLAGS += -DFZX_MENU_UNLOCK_ALL=$(FZX_MENU_UNLOCK_ALL) -DENG_SCENES=1 -DFZX_CUP_DIAG_CATALOG=$(FZX_CUP_DIAG_CATALOG) -DFZX_GUEST_MASK=$(FZX_GUEST_MASK)ull -I$(G)/mach3d -I$(G)/machine_tuning -I$(G)/select_art -DFZX_CD_STREAM=1 -DFZX_LOAD_VERIFIED=1 -DENG_ROSTER=$(ENG_ROSTER) -DENG_ROSTER_CHECK=$(ENG_ROSTER_CHECK) -DENG_ROSTER_LOOKUP_CHECK=$(ENG_ROSTER_LOOKUP_CHECK) -DENG_SCN_STALL_CONTROL=$(ENG_SCN_STALL_CONTROL) -DENG_MODES=$(ENG_MODES) -DENG_GHOST=$(ENG_GHOST) -I$(G)/roster -DFZX_ROAD_PREP_BAKED=1 -I$(GC)/road_prep -I$(GC)/engine_path_ranges
 else
-SH_CFLAGS += -DENG_SCENES=1 -DFZX_CUP_DIAG_CATALOG=$(FZX_CUP_DIAG_CATALOG) -DFZX_GUEST_MASK=$(FZX_GUEST_MASK)ull -I$(G)/mach3d_scn -DFZX_CD_STREAM=1 -DFZX_LOAD_VERIFIED=1 -DENG_ROSTER=$(ENG_ROSTER) -DENG_ROSTER_CHECK=$(ENG_ROSTER_CHECK) -DENG_SCN_STALL_CONTROL=$(ENG_SCN_STALL_CONTROL) -DENG_MODES=$(ENG_MODES) -DENG_GHOST=$(ENG_GHOST) -I$(G)/roster -DFZX_ROAD_PREP_BAKED=1 -I$(GC)/road_prep -I$(GC)/engine_path_ranges
+SH_CFLAGS += -DENG_SCENES=1 -DFZX_CUP_DIAG_CATALOG=$(FZX_CUP_DIAG_CATALOG) -DFZX_GUEST_MASK=$(FZX_GUEST_MASK)ull -I$(G)/mach3d_scn -DFZX_CD_STREAM=1 -DFZX_LOAD_VERIFIED=1 -DENG_ROSTER=$(ENG_ROSTER) -DENG_ROSTER_CHECK=$(ENG_ROSTER_CHECK) -DENG_ROSTER_LOOKUP_CHECK=$(ENG_ROSTER_LOOKUP_CHECK) -DENG_SCN_STALL_CONTROL=$(ENG_SCN_STALL_CONTROL) -DENG_MODES=$(ENG_MODES) -DENG_GHOST=$(ENG_GHOST) -I$(G)/roster -DFZX_ROAD_PREP_BAKED=1 -I$(GC)/road_prep -I$(GC)/engine_path_ranges
 endif
 else
 SH_CFLAGS += -I$(G)/$(E1_REBAKE) -I$(G)/$(E1_VEHICLE)

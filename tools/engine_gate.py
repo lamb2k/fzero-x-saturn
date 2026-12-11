@@ -703,6 +703,10 @@ class Gate:
         """An image built with the roster's LOAD self-check (ENG_ROSTER_CHECK=1: fzx_roster_check_fnv exists) inflated its first loaded
         set back to the pack layout and hashed it: fzx_scn_roster[1] is the hash, [2] the pack's own, [3] 1 when equal, [4] the family.
         The shipping images (check off) carry neither the check nor its 60 KiB buffer, so they have no row."""
+        if mem.has('fzx_e2_lookup'):   # the slot lookup's own diagnostic: every roster lookup also run through sh2z_scache_get on a pool copy
+            lk = mem.words('fzx_e2_lookup', 4)
+            self.add('rostercheck', name + ' lookup', lk[1] == 0 and lk[0] > 0, '%d lookups compared with the library search, %d differences' % (lk[0], lk[1]),
+                     'the roster slot lookup (key table, class-ordered claim) answers and leaves the pool exactly as sh2z_scache_get does', sink=sink)
         if not mem.has('fzx_roster_check_fnv') or not mem.has('fzx_scn_roster'):
             return
         r = mem.words('fzx_scn_roster', 8)

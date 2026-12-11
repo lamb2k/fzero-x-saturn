@@ -333,7 +333,8 @@
     "FZX_MENU_UNLOCK_ALL=1",
     "E1_DRIVER=1",
     "ENG_GATE_COURSE=1",
-    "ENG_ROSTER_CHECK=1"
+    "ENG_ROSTER_CHECK=1",
+    "ENG_ROSTER_LOOKUP_CHECK=1"
    ],
    "kind": "scenes",
    "note": "scenes, driver, roster LOAD self-check on (the diagnostic image: its 60 KiB buffer is in low work RAM); never shipped",
@@ -1136,6 +1137,17 @@
    "script": "fxcolor.txt",
    "vars": [
     "ENG_ROSTER_CHECK=2"
+   ]
+  },
+  {
+   "name": "ctl-rosterlookup",
+   "check": "rostercheck",
+   "how": "the diagnostic image built with ENG_ROSTER_LOOKUP_CHECK=2: the claim breaks ties the other way, so a lookup must differ from the library's search",
+   "image": "scenes-drv-rc",
+   "kind": "fxcolor",
+   "script": "fxcolor.txt",
+   "vars": [
+    "ENG_ROSTER_LOOKUP_CHECK=2"
    ]
   },
   {

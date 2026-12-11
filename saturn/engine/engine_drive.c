@@ -1789,7 +1789,7 @@ static void roster_pool_reset(void) {
     for (unsigned k = 0; k < 4u; ++k) { pool_class_first[k] = at; at += pool_counts[k]; }
     pool_class_first[4] = at;
 }
-static int hint_get_cell(uint32_t key, const sh2z_rspr_set_t *set, uint32_t cell, uint32_t *slot, uint8_t *hint) {
+static int hint_get_cell_fast(uint32_t key, const sh2z_rspr_set_t *set, uint32_t cell, uint32_t *slot, uint8_t *hint) {
     const uint32_t h = *hint;
     if (h < pool.count) {
         sh2z_scache_slot_t *s = &pool.slots[h];
@@ -1832,7 +1832,11 @@ static int hint_get_cell(uint32_t key, const sh2z_rspr_set_t *set, uint32_t cell
         if (s->bytes != b->bytes) { if (s->bytes < b->bytes) best = i; continue; }
         const bool sf = s->state == SH2Z_SCACHE_FREE, bf = b->state == SH2Z_SCACHE_FREE;
         if (sf != bf) { if (sf) best = i; continue; }
+#if ENG_ROSTER_LOOKUP_CHECK == 2
+        if (!sf && s->last_use <= b->last_use) best = i; /* control: ties go to the later slot, the library's search does not */
+#else
         if (!sf && s->last_use < b->last_use) best = i;
+#endif
     }
     if (best == pool.count) { ++pool.refused; return SH2Z_SCACHE_REFUSED; }
     sh2z_scache_slot_t *s = &pool.slots[best];
@@ -1842,7 +1846,37 @@ static int hint_get_cell(uint32_t key, const sh2z_rspr_set_t *set, uint32_t cell
     *slot = best; *hint = (uint8_t)best; *at = (uint8_t)(best + 1u);
     return SH2Z_SCACHE_MISS;
 }
+#ifndef ENG_ROSTER_LOOKUP_CHECK
+#define ENG_ROSTER_LOOKUP_CHECK 0
+#endif
+#if ENG_ROSTER_LOOKUP_CHECK
+/* Diagnostic image only: every roster lookup is also run through sh2z_scache_get on a copy of the pool taken before it, and the
+ * answer, the slot and every slot and counter after it must be the same. [0] lookups compared, [1] differences. */
+volatile uint32_t fzx_e2_lookup[4];
+#if ENG_LOW_COLD
+__attribute__((section(".bss.lowcold.lookup_check")))
+#endif
+static sh2z_scache_slot_t lookup_copy[POOL_SLOTS];
+static int hint_get_cell(uint32_t key, const sh2z_rspr_set_t *set, uint32_t cell, uint32_t *slot, uint8_t *hint) {
+    sh2z_scache_t ref = pool;
+    for (uint32_t i = 0; i < pool.count; ++i) lookup_copy[i] = pool.slots[i];
+    ref.slots = lookup_copy;
+    uint32_t rs = 0, ms = 0;
+    const int rr = sh2z_scache_get(&ref, key, set_cell_bytes(set, cell), false, &rs);
+    const int mr = hint_get_cell_fast(key, set, cell, &ms, hint);
+    bool same = rr == mr && (rr == SH2Z_SCACHE_REFUSED || rs == ms) && ref.hits == pool.hits && ref.misses == pool.misses &&
+                ref.evictions == pool.evictions && ref.refused == pool.refused;
+    for (uint32_t i = 0; same && i < pool.count; ++i)
+        same = lookup_copy[i].key == pool.slots[i].key && lookup_copy[i].last_use == pool.slots[i].last_use && lookup_copy[i].state == pool.slots[i].state;
+    ++fzx_e2_lookup[0];
+    if (!same) ++fzx_e2_lookup[1];
+    *slot = ms;
+    return mr;
+}
 #define CACHE_GET_CELL(key, set, cell, slot, hint) hint_get_cell((key), (set), (cell), (slot), (hint))
+#else
+#define CACHE_GET_CELL(key, set, cell, slot, hint) hint_get_cell_fast((key), (set), (cell), (slot), (hint))
+#endif
 #endif
 #else
 #define CACHE_GET(key, bytes, slot, hint) sh2z_scache_get(&pool, (key), (bytes), false, (slot))

@@ -717,6 +717,7 @@
   },
   {
    "name": "front-practice-off",
+   "must_fail": true,
    "image": "fe-off",
    "kind": "front",
    "script": "front-practice.txt",
@@ -727,6 +728,7 @@
   },
   {
    "name": "front-death-off",
+   "must_fail": true,
    "image": "fe-off",
    "kind": "front",
    "script": "front-death.txt",

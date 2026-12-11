@@ -1539,7 +1539,8 @@ class Gate:
             if r['kind'] == 'race':
                 self.score_race(r, rd, bd, host)
             elif r['kind'] in SCORER_KINDS:
-                self.score_run_ok(r, rd)   # judged as a group by the front-end and audio scorers below
+                if not r.get('must_fail'):   # a control run (the ENG_MODES=0 image's route) ends in a harness timeout by design: its scorer control judges it
+                    self.score_run_ok(r, rd)   # judged as a group by the front-end and audio scorers below
             else:
                 self.score_scenes(r, rd, bd, host)
         self.score_groups(runs)

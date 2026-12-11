@@ -68,7 +68,11 @@ class Run:
         return (last + 1) * blk
 
 
-def checks(ev, build):
+BUILDS = dict(cad_on='menu-scenes', cad_off='nomenu', fail_pack='menu-test3', fail_toc='menu-test4', ctl_load='menu-test2')
+
+
+def checks(ev, build, prefix='', builds=BUILDS):
+    """prefix goes before the run names (the gate's are maudio-a, maudio-fx, ...); builds names the image of each arm that has its own."""
     out = []   # (name, ok, detail)
     def add(name, ok, detail):
         out.append((name, bool(ok), detail))
@@ -145,7 +149,7 @@ def checks(ev, build):
     return out
 
 
-def controls(ev, build):
+def controls(ev, build, prefix='', builds=BUILDS):
     out = []
     def add(name, failed, detail):
         out.append((name, failed, detail))

@@ -99,6 +99,9 @@ ENG_SCN_STALL_CONTROL ?= 0
 # course LOAD takes in a Grand Prix, so any course runs as a GP race with rivals (the cup decides the course otherwise). Needs ENG_SCENES=1
 # and ENG_ATTACKS=1 (the attacks gate is its only user); 0 (default) compiles nothing, and ENG_ATTACKS=0 forces it off.
 ENG_GATE_COURSE ?= 0
+# ENG_GATE_DRV_POKE (gate and test builds only; claude/gp-cups): 1 makes the R01 test driver's gains and lateral target run-time words (fzx_gate_drv),
+# so one image races a whole cup with each round's documented driver. 0 (default) compiles nothing.
+ENG_GATE_DRV_POKE ?= 0
 ifeq ($(filter 0 1,$(ENG_GATE_COURSE)),)
 $(error ENG_GATE_COURSE must be 0 or 1)
 endif
@@ -615,6 +618,7 @@ SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_RIVAL_CLASS)),-cls,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_MODES)),-modes,)$(if $(filter 1,$(ENG_GHOST)),-ghost,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_CADENCE_STALL_CONTROL)),-cadstall,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_SCN_STALL_CONTROL)),-stallctl,)
+SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_GATE_DRV_POKE)),-gdp,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(and $(filter 1,$(ENG_GATE_COURSE)),$(filter 1,$(ENG_ATTACKS)),$(filter 1,$(ENG_SCENES))),-gatecourse,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(ENG_SMPC_OVERLAP_CONTROL)),-smpcctl$(ENG_SMPC_OVERLAP_CONTROL),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_LOW_HOT_CONTROL)),-hotctl,)
@@ -772,7 +776,7 @@ SH_CFLAGS += -DENG_PACE=$(ENG_PACE) $(if $(filter 3,$(ENG_PACE)),-DENG_VDP1_INTE
     -I$(GC)/engine_path -DFZX_SH2_DIVU=1 -O2 -std=c11 -Wall -Wextra \
     -I. -I.. -I../../include -I../../ref -I$(SH2ZAM_ROOT)/saturn/include -DSH2Z_REQUIRE_SH2=1 \
     -ffunction-sections -fdata-sections \
-    -DE0_ISR_MAC_SAVE=$(E0_ISR_MAC_SAVE) -DE0_MAC_PROBE=$(E0_MAC_PROBE) -DFZX_DBANK_QUEUE_ATOMIC=$(E0_QUEUE_ATOMIC) -DE0_QUEUE_STRESS=$(E0_QUEUE_STRESS) -DFZX_DBANK_QUEUE_WIDEN=$(E0_QUEUE_WIDEN) -DFZX_E1_DRIVE=$(FZX_E1_DRIVE) -DE1_DRIVER=$(E1_DRIVER) -DE1_DRIVER_BOOST=$(E1_DRIVER_BOOST) $(if $(E1_DRIVER_KH),-DE1_DRIVER_KH=$(E1_DRIVER_KH)f,) $(if $(E1_DRIVER_KL),-DE1_DRIVER_KL=$(E1_DRIVER_KL)f,) $(if $(E1_RACE_TICKS),-DE1_RACE_TICKS=$(E1_RACE_TICKS)u,) $(if $(E1_DRIVER_TARGET),-DE1_DRIVER_TARGET=$(E1_DRIVER_TARGET)f,) \
+    -DE0_ISR_MAC_SAVE=$(E0_ISR_MAC_SAVE) -DE0_MAC_PROBE=$(E0_MAC_PROBE) -DFZX_DBANK_QUEUE_ATOMIC=$(E0_QUEUE_ATOMIC) -DE0_QUEUE_STRESS=$(E0_QUEUE_STRESS) -DFZX_DBANK_QUEUE_WIDEN=$(E0_QUEUE_WIDEN) -DFZX_E1_DRIVE=$(FZX_E1_DRIVE) -DE1_DRIVER=$(E1_DRIVER) -DENG_GATE_DRV_POKE=$(ENG_GATE_DRV_POKE) -DE1_DRIVER_BOOST=$(E1_DRIVER_BOOST) $(if $(E1_DRIVER_KH),-DE1_DRIVER_KH=$(E1_DRIVER_KH)f,) $(if $(E1_DRIVER_KL),-DE1_DRIVER_KL=$(E1_DRIVER_KL)f,) $(if $(E1_RACE_TICKS),-DE1_RACE_TICKS=$(E1_RACE_TICKS)u,) $(if $(E1_DRIVER_TARGET),-DE1_DRIVER_TARGET=$(E1_DRIVER_TARGET)f,) \
     $(if $(filter 1,$(FZX_E1_DRIVE)),-I$(GC)/physics -I$(G)/$(E1_SPRITES),)
 ifeq ($(ENG_CDDA),1)
 ifeq ($(wildcard $(G)/cdda/cdda_tracks.h),)

@@ -144,11 +144,26 @@ static double dot30(const int32_t a[3], const int32_t b[3]) {
 #ifndef E1_DRIVER_TARGET
 #define E1_DRIVER_TARGET 0.0f
 #endif
+#ifndef ENG_GATE_DRV_POKE
+#define ENG_GATE_DRV_POKE 0
+#endif
+#if ENG_GATE_DRV_POKE
+/* Gate and test builds only (ENG_GATE_DRV_POKE=1, the Grand Prix cup rows): the R01 driver's gains and lateral target are words a gate script pokes
+ * between rounds (a cup races six courses, each with its own documented driver, COURSES.md), starting at the build's constants. */
+volatile float fzx_gate_drv[3] = { E1_DRIVER_KL, E1_DRIVER_KH, E1_DRIVER_TARGET };
+#define DRV_KL (*(volatile float *)&fzx_gate_drv[0])
+#define DRV_KH (*(volatile float *)&fzx_gate_drv[1])
+#define DRV_TARGET (*(volatile float *)&fzx_gate_drv[2])
+#else
+#define DRV_KL E1_DRIVER_KL
+#define DRV_KH E1_DRIVER_KH
+#define DRV_TARGET E1_DRIVER_TARGET
+#endif
 #if ENG_PHYS_AHEAD
 static signed char driver_stick_of(const sh2z_vd_body_t *b) {
     const float lateral = (float)(sh2z_vd_body_lateral(b) / 65536.0);
     const float heading = (float)dot30(b->body[0], b->road[2]);
-    float steer = E1_DRIVER_KL * (lateral - E1_DRIVER_TARGET) + E1_DRIVER_KH * heading;
+    float steer = DRV_KL * (lateral - DRV_TARGET) + DRV_KH * heading;
     if (steer > 1.0f) steer = 1.0f;
     if (steer < -1.0f) steer = -1.0f;
     return (signed char)(steer >= 0.0f ? (int)(steer * 63.0f + 0.5f) : -(int)(-steer * 63.0f + 0.5f));
@@ -158,7 +173,7 @@ static signed char driver_stick(void) { return driver_stick_of(&body); }
 static signed char driver_stick(void) {
     const float lateral = (float)(sh2z_vd_body_lateral(&body) / 65536.0);
     const float heading = (float)dot30(body.body[0], body.road[2]);
-    float steer = E1_DRIVER_KL * (lateral - E1_DRIVER_TARGET) + E1_DRIVER_KH * heading;
+    float steer = DRV_KL * (lateral - DRV_TARGET) + DRV_KH * heading;
     if (steer > 1.0f) steer = 1.0f;
     if (steer < -1.0f) steer = -1.0f;
     return (signed char)(steer >= 0.0f ? (int)(steer * 63.0f + 0.5f) : -(int)(-steer * 63.0f + 0.5f));

@@ -69,7 +69,7 @@ def pack_skins(views):
     return bank + descriptors, len(bank), first
 
 
-def bake(captures, output, models):
+def bake(captures, output, models, guests=None, native=None, reference_dir=None):
     output.mkdir(parents=True, exist_ok=True)
     inputs, outputs, pages = [], {}, {}
     endpoints = list(qualified_views(captures / "route1", ["engine-min", "engine-max"], inputs))
@@ -80,6 +80,7 @@ def bake(captures, output, models):
     names = [f"slot{i}-settings-entry" for i in range(30)]
     variants = qualified_views(captures / "stock-skins",
                                [f"slot{i}-skin{j}" for i in range(30) for j in (1, 2, 3)], inputs)
+    guest_pages = {}
     for row, view in qualified_views(captures / "all30-2", names, inputs):
         identity = row["character"]
         if identity in pages or identity not in range(30) or row["skin"] != 0:
@@ -91,9 +92,26 @@ def bake(captures, output, models):
                 raise ValueError("Source machine or paint scheme mismatch")
             views.append(split(image, middle, bare))
         pages[identity] = pack_skins(views)
+        if guests and identity in (15, 28):
+            from engine_guest_pages import settings_view
+            guest = int(identity == 28)
+            sources = {}
+            guest_view = settings_view(view, guests, native, guest, sources)
+            inputs.extend((name, digest(data)) for name, data in sources.items())
+            board, arrow = split(guest_view, middle, bare)
+            guest_pages[30 + guest] = pack_skins([(board, arrow)])
+            if reference_dir:
+                from engine_guest_pages import rgb
+                reference_dir.mkdir(parents=True, exist_ok=True)
+                for step, suffix in ((0, "-min"), (64, ""), (128, "-max")):
+                    picture = board.copy()
+                    target = picture[78:89, 154+step:170+step]
+                    target[arrow != 0] = arrow[arrow != 0]
+                    rgb(picture).save(reference_dir / f"settings-{guest}{suffix}.png")
+    pages.update(guest_pages)
     atlas, info = bytearray(), []
     maximum = commands = 0
-    for identity in range(30):
+    for identity in sorted(pages):
         bank, descriptors, first = pages[identity]
         info.append("{%du,%du,%du,%du,{%s}}" % (len(atlas), len(bank), fnv(bank), descriptors,
                                                    ",".join(map(str, first))))
@@ -104,6 +122,9 @@ def bake(captures, output, models):
               f"#define SETTINGS_MAX_BYTES {maximum}u\n#define SETTINGS_MAX_COMMANDS {commands}u\n"
               "typedef struct { uint32_t offset, bytes, hash, descriptors; uint16_t first[5]; } settings_bank_t;\n"
               "static const settings_bank_t settings_banks[] = {\n" + ",\n".join(info) + "};\n")
+    header += f"#define SETTINGS_BANK_COUNT {len(pages)}u\n"
+    header += "static const uint8_t settings_paint_count[] = {" + ",".join(
+        str(len(pages[i][2]) - 1) for i in sorted(pages)) + "};\n"
     source = (models / "machine_models_source.json").read_bytes()
     if f"output {digest(source)} machine_models_source.json" not in (models / "machine_models.receipt").read_text().splitlines():
         raise ValueError("Model paint scheme manifest differs from receipt")
@@ -120,6 +141,9 @@ def bake(captures, output, models):
         (output / name).write_bytes(data)
         outputs[name] = digest(data)
     lines = ["# fzx generation receipt v1", f"generator {digest(Path(__file__).read_bytes())} engine_machine_settings.py"]
+    if guests:
+        helper = Path(__file__).with_name("engine_guest_pages.py")
+        lines.append(f"generator {digest(helper.read_bytes())} {helper.name}")
     lines.extend(f"input {sha} {name}" for name, sha in inputs)
     lines.extend(f"output {sha} {name}" for name, sha in outputs.items())
     (output / "machine_settings.receipt").write_bytes(("\n".join(lines)+"\n").encode())
@@ -130,5 +154,8 @@ if __name__ == "__main__":
     parser.add_argument("captures", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--models", type=Path, default=Path(__file__).resolve().parents[1] / "generated/machine_menu_models")
+    parser.add_argument("--guests", type=Path, help="private hybrid-guests art directory")
+    parser.add_argument("--native", type=Path, default=Path(__file__).resolve().parents[1] / "generated/machine_menu")
+    parser.add_argument("--reference-dir", type=Path, help="write native guest picture references")
     args = parser.parse_args()
-    bake(args.captures, args.output, args.models)
+    bake(args.captures, args.output, args.models, args.guests, args.native, args.reference_dir)

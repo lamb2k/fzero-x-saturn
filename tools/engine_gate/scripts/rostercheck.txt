@@ -1,6 +1,7 @@
-# Engine gate: the roster self-checks (lane speed-6). As fxcolor.txt but held at drive tick 700, while rivals are still near the player (at 2000 they are out of range and no sprite lookup has run). The mark keeps the name race1_t2000.
-until 1 1 3000
-wait 4
+# Engine gate: the roster self-checks (lane speed-6). A Grand Prix race on Mute City (the scenes image races rivals only in Grand Prix, as
+# course.txt) read 600 ticks after the start, while the rivals are in range of the player's camera: the roster set check and the slot-lookup
+# comparison have both run by then. Marks keep the fxcolor names (race1_start, race1_t2000) so the colour and VRAM scorers read it too.
+until 1 1 2000
 mark title
 wait 220
 pad 0800 2
@@ -8,7 +9,11 @@ until 2 1 600
 wait 4
 pad 0040 3
 wait 6
-wait 6
+poke _fzx_scn_probe 0x401
+wait 3
+poke _fzx_scn_gp_course 0x100
+poke _fzx_scn_probe 0x200
+wait 3
 mark select
 pad 0400 2
 until 4 1 4000

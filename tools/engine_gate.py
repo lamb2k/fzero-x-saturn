@@ -885,6 +885,10 @@ class Gate:
             self.score_ghost(run, run_dir, build_dir, lines, mk, sym, host, sink)
         elif kind == 'death':
             self.score_death(run, run_dir, build_dir, lines, mk, sym, sink)
+        elif kind == 'cup':
+            self.score_cup(run, run_dir, build_dir, lines, mk, sym, sink)
+        elif kind == 'unlock':
+            self.score_unlock(run, run_dir, lines, mk, sink)
         elif kind == 'course':
             if 'results' in mk:
                 mkv, mchk = result_kv(lines, 'results')
@@ -1277,6 +1281,70 @@ class Gate:
                  '29 of 29 rivals retired by the fall (ticks %d..%d, HOST %d..%d), win at the 29th (tick %d, HOST %d); sorted max deviation %d, %d of 29 by id within %d (worst %d); '
                  '1 records commit, 1 backup write' % (min(nt.values()), last, min(rt.values()), max(rt.values()), last, max(rt.values()), dev, nid, self.DR_ID_BAND, worst_id),
                  'EMULATOR vs HOST (fzx-gp-ref --mode death, seed 1, %s); bands from tools/modes_dr_check.py' % ref.get('role', ''), sink=sink)
+
+    def score_unlock(self, run, run_dir, lines, mk, sink):
+        """The unlock flow on a fresh save (gp-unlock.txt, the scenes-fresh image): the Joker Cup and machines 6 and up are locked; clearing
+        Jack, Queen and King twice (unlock level 1) opens the Joker Cup and 18 machines, and the cup board then takes the Joker Cup."""
+        name = run['name']
+        def word(mark, i):
+            kv, _ = result_kv(lines, mark)
+            return int(kv.get('_fzx_scn_report%d' % i, -1))
+        want = [  # (mark, what, test)
+            ('joker_refused', 'Joker Cup refused on a fresh save (cup board stays)', lambda: word('joker_refused', 1) == 10),
+            ('machine5_open', 'machine 5 open on a fresh save', lambda: word('machine5_open', 15) == 1),
+            ('machine6_locked', 'machine 6 locked on a fresh save', lambda: word('machine6_locked', 15) == 0),
+            ('course18_locked', 'Joker course 18 refused on a fresh save', lambda: word('course18_locked', 14) == (0x8000 | 18 << 16)),
+            ('clear_king', 'three cups cleared twice: unlock level 1', lambda: word('clear_king', 14) >> 8 & 0xF == 1 and word('clear_king', 14) & 0x4000 != 0),
+            ('clear_queen', 'two cups cleared: still level 0', lambda: word('clear_queen', 14) >> 8 & 0xF == 0),
+            ('course18_still_locked', 'Joker course 18 still refused after Jack and Queen', lambda: word('course18_still_locked', 14) & 1 == 0),
+            ('course18_open', 'Joker course 18 accepted at level 1', lambda: word('course18_open', 14) == (0x8001 | 18 << 16)),
+            ('machine6_open', 'machine 6 open at 6 clears', lambda: word('machine6_open', 15) == 1),
+            ('machine17_open', 'machine 17 open (18 machines)', lambda: word('machine17_open', 15) == 1),
+            ('machine18_locked', 'machine 18 still locked (18 machines)', lambda: word('machine18_locked', 15) == 0),
+            ('joker_grid', 'cup board takes the Joker Cup to the machine grid', lambda: word('joker_grid', 1) == 11),
+        ]
+        bad = []
+        for m, what, test in want:
+            try:
+                ok = m in mk and test()
+            except (KeyError, ValueError, TypeError):
+                ok = False
+            if not ok:
+                bad.append(what)
+        self.add('unlock', name, not bad, '%d of %d unlock steps as the original' % (len(want) - len(bad), len(want)),
+                 '; '.join(bad)[:600] or error_text(run_dir), sink=sink)
+
+    def score_cup(self, run, run_dir, build_dir, lines, mk, sym, sink):
+        """A Grand Prix cup from the title to the ending (tools/gp_cups.py scripts, the scenes-gp image): tools/gp_order.py reads every round's start,
+        results and standings dumps (cup, round and course in cup order, grids, points, standings on screen); then the cup's ending and the title
+        after it, the cup manager back to idle, and every round's cadence and memory rows. run['control'] is a gp_order control (must fail)."""
+        name, rounds = run['name'], run.get('rounds', 6)
+        args = [sys.executable, str(TOOLS / 'gp_order.py'), str(run_dir), str(Path(build_dir) / 'fzs-engine.sym'), str(rounds)]
+        if run.get('control'):
+            args += ['--control', run['control']]
+        r = subprocess.run(args, capture_output=True, text=True)
+        out = r.stdout.splitlines()
+        fails = [l[5:] for l in out if l.startswith('FAIL ')]
+        final = next((l for l in out if l.startswith('player final place')), 'no final standings')
+        self.add('cup', name, r.returncode == 0 and not fails, '%d rounds; %s' % (rounds, final), '; '.join(fails)[:700] or error_text(run_dir), sink=sink)
+        if run.get('control'):
+            return
+        end = ('ending' in mk and 'title_after' in mk)
+        idle = False
+        if end:
+            mkv, _ = result_kv(lines, 'title_after')
+            mem = Mem(run_dir, 'title_after', sym)
+            idle = mem.words('cup', 1)[0] >> 24 == 0          # fzx_cup_t.state byte 0: FZX_CUP_IDLE
+        self.add('cup', name + ' end', end and idle, 'ending screen reached, then TITLE with the cup manager idle' if end and idle else
+                 'ending/title marks %s, cup idle %s' % (end, idle), error_text(run_dir), sink=sink)
+        for rd in range(1, rounds + 1):
+            m = 'round%d_results' % rd
+            if m not in mk:
+                continue
+            mkv, _ = result_kv(lines, m)
+            mem = Mem(run_dir, m, sym)
+            self.cadence_checks('%s round %d' % (name, rd), frame_rows(mem, self.lim['race_window_tick']), sink)
+            self.memory_checks('%s round %d' % (name, rd), mem, mkv, sink)
 
     def score_death(self, run, run_dir, build_dir, lines, mk, sym, sink):
         name = run['name']
@@ -1738,6 +1806,11 @@ class Gate:
                     self.add('death', name, False, 'no Death Race HOST reference (fails closed)', sink=sink)
                 else:
                     self.death_check(name, obs, ref, text, sink)
+            elif chk == 'cup' and c.get('reuse'):
+                rd = self.ev / 'runs' / c['reuse']
+                bd = builds[c['image']]['dir']
+                lines = read_result(rd)
+                self.score_cup(dict(name=name, control=c['mutate']), rd, bd, lines, marks(lines), load_syms(Path(bd) / 'fzs-engine.sym'), sink)
             elif chk == 'ghost' and c.get('reuse'):
                 rd = self.ev / 'runs' / c['reuse']
                 bd = builds[c['image']]['dir']

@@ -1,0 +1,127 @@
+# Grand Prix Queen Cup, six rounds to the ending (scenes-gp image; tools/gp_cups.py writes this file).
+until 1 1 3000
+wait 4
+mark title
+wait 220
+pad 0800 2
+until 7 1 1200
+wait 20
+mark board
+pad 4000 2
+wait 8
+mark board_gp
+pad 0400 2
+until 10 1 1600
+wait 20
+mark cups
+pad 8000 2
+wait 8
+mark cups_sel
+pad 0400 2
+until 11 1 1600
+wait 20
+mark grid
+pad 0400 2
+until 2 1 1600
+wait 4
+mark settings
+pad 0080 2
+wait 6
+pad 0040 3
+wait 6
+mark settings_x
+pad 0400 2
+until 3 1 3000
+mark round1_load
+poke _fzx_e1_driver 1
+poke _fzx_gate_drv 0x3b83126f
+poke _fzx_gate_drv+4 0x40200000
+poke _fzx_gate_drv+8 0x00000000
+until 4 1 4000
+mark round1_start
+until 5 1 16000
+wait 6
+mark round1_results
+pad 0400 2
+wait 40
+mark round1_standings
+pad 0400 2
+until 3 1 3000
+mark round2_load
+poke _fzx_e1_driver 1
+poke _fzx_gate_drv 0x3b83126f
+poke _fzx_gate_drv+4 0x40200000
+poke _fzx_gate_drv+8 0x00000000
+until 4 1 4000
+mark round2_start
+until 5 1 16000
+wait 6
+mark round2_results
+pad 0400 2
+wait 40
+mark round2_standings
+pad 0400 2
+until 3 1 3000
+mark round3_load
+poke _fzx_e1_driver 1
+poke _fzx_gate_drv 0x3b83126f
+poke _fzx_gate_drv+4 0x40200000
+poke _fzx_gate_drv+8 0x00000000
+until 4 1 4000
+mark round3_start
+until 5 1 16000
+wait 6
+mark round3_results
+pad 0400 2
+wait 40
+mark round3_standings
+pad 0400 2
+until 3 1 3000
+mark round4_load
+poke _fzx_e1_driver 1
+poke _fzx_gate_drv 0x3b83126f
+poke _fzx_gate_drv+4 0x40200000
+poke _fzx_gate_drv+8 0x00000000
+until 4 1 4000
+mark round4_start
+until 5 1 16000
+wait 6
+mark round4_results
+pad 0400 2
+wait 40
+mark round4_standings
+pad 0400 2
+until 3 1 3000
+mark round5_load
+poke _fzx_e1_driver 1
+poke _fzx_gate_drv 0x3b83126f
+poke _fzx_gate_drv+4 0x40200000
+poke _fzx_gate_drv+8 0x00000000
+until 4 1 4000
+mark round5_start
+until 5 1 16000
+wait 6
+mark round5_results
+pad 0400 2
+wait 40
+mark round5_standings
+pad 0400 2
+until 3 1 3000
+mark round6_load
+poke _fzx_e1_driver 2
+until 4 1 4000
+mark round6_start
+until 5 1 16000
+wait 6
+mark round6_results
+pad 0400 2
+wait 40
+mark round6_standings
+pad 0400 2
+until 9 1 400
+wait 20
+mark ending
+pad 0400 2
+until 1 1 400
+wait 20
+mark title_after

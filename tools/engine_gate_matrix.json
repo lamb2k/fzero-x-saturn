@@ -19,6 +19,30 @@
   "end_tick": 3780
  },
  "images": {
+  "scenes-gp": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
+    "E1_DRIVER=2",
+    "ENG_GATE_COURSE=1",
+    "ENG_GATE_DRV_POKE=1",
+    "E1_RACE_TICKS=12000"
+   ],
+   "kind": "scenes",
+   "note": "scenes, the R03 driver with the R01 driver's gains poked per round (claude/gp-cups): a Grand Prix cup races each course with its own documented driver; never shipped",
+   "sound": true
+  },
+  "scenes-fresh": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "E1_DRIVER=1"
+   ],
+   "kind": "scenes",
+   "note": "scenes with every cup, course and machine as on a fresh save (FZX_MENU_UNLOCK_ALL off): the unlock flow",
+   "sound": false
+  },
   "e0": {
    "vars": [],
    "kind": "race",
@@ -499,6 +523,56 @@
  ],
  "runs": [
   {
+   "name": "cup-jack",
+   "image": "scenes-gp",
+   "kind": "cup",
+   "script": "cup-jack.txt",
+   "cap": 130000,
+   "modes": [
+    "full"
+   ]
+  },
+  {
+   "name": "cup-queen",
+   "image": "scenes-gp",
+   "kind": "cup",
+   "script": "cup-queen.txt",
+   "cap": 130000,
+   "modes": [
+    "full"
+   ]
+  },
+  {
+   "name": "cup-king",
+   "image": "scenes-gp",
+   "kind": "cup",
+   "script": "cup-king.txt",
+   "cap": 130000,
+   "modes": [
+    "full"
+   ]
+  },
+  {
+   "name": "cup-joker",
+   "image": "scenes-gp",
+   "kind": "cup",
+   "script": "cup-joker.txt",
+   "cap": 130000,
+   "modes": [
+    "full"
+   ]
+  },
+  {
+   "name": "gp-unlock",
+   "image": "scenes-fresh",
+   "kind": "unlock",
+   "script": "gp-unlock.txt",
+   "cap": 20000,
+   "modes": [
+    "full"
+   ]
+  },
+  {
    "name": "race-field",
    "image": "field",
    "kind": "race",
@@ -912,6 +986,60 @@
   }
  ],
  "controls": [
+  {
+   "name": "ctl-cup-retire",
+   "check": "cup",
+   "how": "the King Cup with Fire Field under the R03 driver, which retires there: the cup does not reach round 2 (state, standings and points checks fail)",
+   "image": "scenes-gp",
+   "kind": "cup",
+   "script": "ctl-cup-retire.txt",
+   "cap": 40000
+  },
+  {
+   "name": "ctl-cup-points",
+   "check": "cup",
+   "how": "the Queen Cup's second round scored with a monotone but wrong schedule (gp_order --control wrong-points)",
+   "image": "scenes-gp",
+   "kind": "cup",
+   "reuse": "cup-queen",
+   "mutate": "wrong-points"
+  },
+  {
+   "name": "ctl-cup-round",
+   "check": "cup",
+   "how": "the Joker Cup's last standings dump removed (gp_order --control missing-round): a missing round fails",
+   "image": "scenes-gp",
+   "kind": "cup",
+   "reuse": "cup-joker",
+   "mutate": "missing-round"
+  },
+  {
+   "name": "ctl-cup-tied",
+   "check": "cup",
+   "how": "two tied standings rows swapped on the King Cup's final page (gp_order --control swap-tied)",
+   "image": "scenes-gp",
+   "kind": "cup",
+   "reuse": "cup-king",
+   "mutate": "swap-tied"
+  },
+  {
+   "name": "ctl-unlock-open",
+   "check": "unlock",
+   "how": "the unlock script on the image with everything unlocked: the fresh-save lock checks fail",
+   "image": "scenes-drv",
+   "kind": "unlock",
+   "script": "gp-unlock.txt",
+   "cap": 20000
+  },
+  {
+   "name": "ctl-unlock-king",
+   "check": "unlock",
+   "how": "the King Cup clear left out: the unlock level stays 0 and the Joker Cup stays locked",
+   "image": "scenes-fresh",
+   "kind": "unlock",
+   "script": "gp-unlock-noking.txt",
+   "cap": 20000
+  },
   {
    "name": "ctl-identity",
    "check": "identity",

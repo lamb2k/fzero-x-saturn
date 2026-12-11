@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""gp_cups.py [--check]: the Grand Prix cup scripts of the engine gate (tools/engine_gate/scripts/cup-*.txt).
+
+One script per cup (Jack, Queen, King, Joker): title, mode board (Grand Prix), cup board (RIGHT to the cup), machine grid, settings, then R (the first paint scheme), X (balance 0, the setting of the HOST references, as the gate's course scripts) and six
+rounds. Each round pokes the driver that finishes that course (the scenes-gp image, ENG_GATE_DRV_POKE: the R03 look-ahead driver by default, or the
+R01 driver with the gains and lateral target of the course's documented variant, saturn/engine/COURSES.md and the matrix's courses), races to RESULTS,
+and marks roundN_start / roundN_results / roundN_standings (the dump names tools/gp_order.py reads); A moves on. The last round continues to the
+ending screen (scene 9) and the title (scene 1). `--check` fails when the files on disk differ from what this tool writes.
+ctl-cup-retire.txt is the King Cup with Fire Field under the R03 driver, which retires there: the cup must then fail its checks.
+
+Pad words (ymir-gate): 0400 A, 0800 START, 4000 LEFT, 8000 RIGHT, 0100 B. Scene numbers: engine_scenes.h (3 LOAD, 4 RACE, 5 RESULTS, 7 MODES,
+9 ENDING, 10 CUPS, 11 MACHINE_GRID)."""
+import struct, sys
+from pathlib import Path
+
+OUT = Path(__file__).resolve().parent / 'engine_gate' / 'scripts'
+CUPS = ['jack', 'queen', 'king', 'joker']
+# course index -> (kl, kh, target) of the R01 driver; absent: the R03 look-ahead driver (finishes Jack, White Land 1 and Mute City 3 in a cup).
+R01 = {
+    12: (0.004, 2.5, -120.0),    # Fire Field (scenes-drv-ff)
+    15: (0.008, 3.5, -30.0),     # Red Canyon 2 (scenes-drv-rc2)
+    20: (0.004, 3.5, 30.0),      # Space Plant (scenes-drv-sp)
+    22: (0.004, 3.5, -90.0),     # Port Town 2 (scenes-drv-pt2)
+}
+DEFAULT_R01 = (0.004, 2.5, 0.0)
+R03 = {0, 1, 2, 3, 4, 5, 11, 17}
+
+
+def fhex(x):
+    return '0x%08x' % struct.unpack('>I', struct.pack('>f', x))[0]
+
+
+def driver_for(course, retire=False):
+    if retire and course == 12:
+        return None
+    if course in R03:
+        return None
+    return R01.get(course, DEFAULT_R01)
+
+
+def script(cup, retire=False):
+    o = ['# Grand Prix %s Cup, six rounds to the ending (scenes-gp image; tools/gp_cups.py writes this file).' % CUPS[cup].title()]
+    if retire:
+        o.append('# Control: Fire Field under the R03 driver retires; the cup must fail.')
+    o.append('until 1 1 3000\nwait 4\nmark title\nwait 220\npad 0800 2\nuntil 7 1 1200\nwait 20\nmark board\npad 4000 2\nwait 8\nmark board_gp\n'
+             'pad 0400 2\nuntil 10 1 1600\nwait 20\nmark cups')
+    for _ in range(cup):
+        o.append('pad 8000 2\nwait 8')
+    o.append('mark cups_sel\npad 0400 2\nuntil 11 1 1600\nwait 20\nmark grid\npad 0400 2\nuntil 2 1 1600\nwait 4\nmark settings\npad 0080 2\nwait 6\npad 0040 3\nwait 6\nmark settings_x\npad 0400 2')
+    for r in range(1, 7):
+        course = cup * 6 + r - 1
+        d = driver_for(course, retire)
+        o.append('until 3 1 3000\nmark round%d_load' % r)
+        if d is None:
+            o.append('poke _fzx_e1_driver 2')
+        else:
+            o.append('poke _fzx_e1_driver 1\npoke _fzx_gate_drv %s\npoke _fzx_gate_drv+4 %s\npoke _fzx_gate_drv+8 %s' % tuple(fhex(v) for v in d))
+        o.append('until 4 1 4000\nmark round%d_start\nuntil 5 1 16000\nwait 6\nmark round%d_results\npad 0400 2\nwait 40\nmark round%d_standings' % (r, r, r))
+        if r < 6:
+            o.append('pad 0400 2')
+        else:
+            o.append('pad 0400 2\nuntil 9 1 400\nwait 20\nmark ending\npad 0400 2\nuntil 1 1 400\nwait 20\nmark title_after')
+    return '\n'.join(o) + '\n'
+
+
+def files():
+    f = {'cup-%s.txt' % n: script(i) for i, n in enumerate(CUPS)}
+    f['ctl-cup-retire.txt'] = script(2, retire=True)
+    return f
+
+
+if __name__ == '__main__':
+    bad = []
+    for name, text in files().items():
+        p = OUT / name
+        if '--check' in sys.argv:
+            if not p.exists() or p.read_text() != text:
+                bad.append(name)
+        else:
+            p.write_text(text, newline='\n')
+    if bad:
+        sys.exit('stale: %s (run tools/gp_cups.py)' % ', '.join(bad))

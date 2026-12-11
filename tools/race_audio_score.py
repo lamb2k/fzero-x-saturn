@@ -59,8 +59,16 @@ def aligned_diff(a, b, tick=12, span=8):
     exp = int(round((fb - fa) * spf))
     best = min((float(np.abs(a['x'][lo:hi] - b['x'][lo + s:hi + s]).mean()), s) for s in range(exp - 40, exp + 41))
     s = best[1]
-    n = min(len(a['x']), len(b['x']) - s)
-    return b['x'][s:s + n] - a['x'][:n], best, fa
+    if s >= 0:
+        n = min(len(a['x']), len(b['x']) - s)
+        return b['x'][s:s + n] - a['x'][:n], best, fa
+    # b's race starts earlier than a's (a negative shift: a run whose load is shorter, 2026-12-11 the roster scenes image against the one
+    # without it). b[i + s] pairs with a[i]: the difference is zero before a's sample -s and has a's length (a slice from a negative
+    # index wrapped to the end of b before).
+    n = min(len(a['x']) + s, len(b['x']))
+    d = np.zeros_like(a['x'])
+    d[-s:-s + n] = b['x'][:n] - a['x'][-s:-s + n]
+    return d, best, fa
 
 
 def field_rms(d, spf, f0, f1):

@@ -40,6 +40,7 @@ try:
         g.ev = d; g.a = SimpleNamespace(base_vars='BASEFLAG=7', receipts=str(d), rebuild_base=False, identity_vars='HEADFLAG=3')
         g.m = {'images': {'unit': {'vars': ['NORMAL=1']}}}
         calls = []; g.prepare_tree = calls.append
+        g.check_select = lambda why: None   # the fixture has no stage to read the course bundle from (check_select reads it through the stage)
         built = []
         g.build = lambda path, img, vs, built=built: (built.append(vs), {'ok': True, 'bin': 'b' * 64} if vs == ['NORMAL=1', 'BASEFLAG=7'] else {'ok': False})[1]
         cache = d / 'base.bins.json'; cache.write_bytes(b'{"unit": {"bin": "stale", "vars": "NORMAL=1"')   # truncated JSON

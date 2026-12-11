@@ -1755,6 +1755,20 @@ static uint32_t set_cell_bytes(const sh2z_rspr_set_t *set, uint32_t cell) {
 #ifndef E2_EMIT_SHADOW
 #define E2_EMIT_SHADOW 0
 #endif
+/* The previous cell of a rival whose wanted cell is not drawable yet: found if its slot still holds it and is READY, never claimed. (A
+ * lookup that claims on a miss left a slot FILLING for a cell nobody fills: lane speed-6b found 60 of the 90 slots stuck that way after a
+ * Practice race, and the rivals whose cells were stuck vanished.) A hit is stamped and counted as sh2z_scache_get does. */
+static bool hint_find(uint32_t key, uint32_t *slot, uint8_t *hint) {
+    uint32_t i = *hint;
+    if (i >= pool.count || pool.slots[i].state != SH2Z_SCACHE_READY || pool.slots[i].key != key) {
+        for (i = 0; i < pool.count; ++i) if (pool.slots[i].state == SH2Z_SCACHE_READY && pool.slots[i].key == key) break;
+        if (i >= pool.count) return false;
+    }
+    sh2z_scache_slot_t *const s = &pool.slots[i];
+    if (s->last_use < pool.frame) s->last_use = pool.frame;
+    *slot = i; *hint = (uint8_t)i; ++pool.hits;
+    return true;
+}
 #if E2_EMIT_HINT
 /* E2_EMIT_HINT (exact): each car remembers the slot of its last lookup and of its last drawn cell, and a
  * lookup probes that slot before sh2z_scache_get scans the pool (every read cache-through). A key is held
@@ -1779,6 +1793,7 @@ static int hint_get(uint32_t key, uint32_t bytes, uint32_t *slot, uint8_t *hint)
     return r;
 }
 #define CACHE_GET(key, bytes, slot, hint) hint_get((key), (bytes), (slot), (hint))
+#define PREV_FIND(key, slot, hint) hint_find((key), (slot), (hint))
 #if E2_ROSTER
 /* The roster's keys carry the rival, the set and the cell, so a key's size never changes: a probe that finds the key needs not read the
  * cell's size from the (cartridge-RAM) set; it is read only when the pool must be searched. Same answers as hint_get. */
@@ -1854,6 +1869,18 @@ static int hint_get_cell_fast(uint32_t key, const sh2z_rspr_set_t *set, uint32_t
     *slot = best; *hint = (uint8_t)best; *at = (uint8_t)(best + 1u);
     return SH2Z_SCACHE_MISS;
 }
+/* hint_find for a roster key: the position table answers where the key is held. */
+static bool roster_prev_find(uint32_t key, uint32_t *slot, uint8_t *hint) {
+    const uint32_t id = key >> 10, prof = (key >> 8) & 3u, cl = key & 255u;
+    if (id == 0u || id >= FZX_FIELD_CARS || prof > 1u || cl >= 64u) return hint_find(key, slot, hint);
+    const uint32_t held = roster_slot_of[(id << 7) | (prof << 6) | cl];
+    if (!held || held > pool.count) return false;
+    sh2z_scache_slot_t *const s = &pool.slots[held - 1u];
+    if (s->state != SH2Z_SCACHE_READY || s->key != key) return false;
+    if (s->last_use < pool.frame) s->last_use = pool.frame;
+    *slot = held - 1u; *hint = (uint8_t)(held - 1u); ++pool.hits;
+    return true;
+}
 #ifndef ENG_ROSTER_LOOKUP_CHECK
 #define ENG_ROSTER_LOOKUP_CHECK 0
 #endif
@@ -1885,9 +1912,12 @@ static int hint_get_cell(uint32_t key, const sh2z_rspr_set_t *set, uint32_t cell
 #else
 #define CACHE_GET_CELL(key, set, cell, slot, hint) hint_get_cell_fast((key), (set), (cell), (slot), (hint))
 #endif
+#define PREV_FIND_CELL(key, slot, hint) roster_prev_find((key), (slot), (hint))
 #endif
 #else
 #define CACHE_GET(key, bytes, slot, hint) sh2z_scache_get(&pool, (key), (bytes), false, (slot))
+#define PREV_FIND(key, slot, hint) hint_find((key), (slot), &(uint8_t){0})
+#define PREV_FIND_CELL(key, slot, hint) hint_find((key), (slot), &(uint8_t){0})
 #define CACHE_GET_CELL(key, set, cell, slot, hint) sh2z_scache_get(&pool, (key), set_cell_bytes((set), (cell)), false, (slot))
 #endif
 #if E2_EMIT_CMD
@@ -2291,8 +2321,7 @@ unsigned fzx_drive_cars(vdp1_cmdt_t *commands, unsigned capacity, const fzx_view
                 const roster_set_t *ps = &roster[c->id][car_prof[c->id]];
                 const uint32_t pkey = ((uint32_t)c->id << 10) | ((uint32_t)car_prof[c->id] << 8) | car_cell[c->id];
                 uint32_t again = 0;
-                if (CACHE_GET_CELL(pkey, ps->set, car_cell[c->id], &again, &hint_drawn[c->id]) == SH2Z_SCACHE_HIT &&
-                    ps->set == set) { pick.cell = car_cell[c->id]; slot = again; draw = true; clut = ps->clut; ++fzx_e1_cache[4]; }
+                if (PREV_FIND_CELL(pkey, &again, &hint_drawn[c->id]) && ps->set == set) { pick.cell = car_cell[c->id]; slot = again; draw = true; clut = ps->clut; ++fzx_e1_cache[4]; }
             }
 #if E2_EMIT_PROF
             if (!draw) ++ep_cnt[car_has_cell[c->id] ? 1 : 0]; else if (r != SH2Z_SCACHE_HIT) ++ep_cnt[2];
@@ -2330,7 +2359,7 @@ unsigned fzx_drive_cars(vdp1_cmdt_t *commands, unsigned capacity, const fzx_view
         bool draw = r == SH2Z_SCACHE_HIT;
         if (!draw && r != SH2Z_SCACHE_REFUSED && car_has_cell[c->id]) {
             uint32_t again = 0;
-            if (CACHE_GET(car_cell[c->id], cell_bytes(car_cell[c->id]), &again, &hint_drawn[c->id]) == SH2Z_SCACHE_HIT) {
+            if (PREV_FIND(car_cell[c->id], &again, &hint_drawn[c->id])) {
                 pick.cell = car_cell[c->id]; slot = again; draw = true; ++fzx_e1_cache[4];
             }
         }

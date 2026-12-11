@@ -17,3 +17,10 @@
  * read only outside a race. Hand-listed because the generated cold-function census list does not name them. */
 *(.text.fzx_snd_menu)
 *(.rodata.fzx_snd_menu)
+/* The roster's LOAD (ENG_ROSTER; lane speed-6): its set directory (read at LOAD, and two fields on a slot fill), the load functions and
+ * the name lookup run outside the race frame. Hand-listed: the cold-function census was made without the roster. */
+*(.rodata.fzx_rz_sets)
+*(.text.fzx_roster_select_load)
+*(.text.fzx_drive_roster_load)
+*(.text.fzx_roster_set)
+*(.text.find)

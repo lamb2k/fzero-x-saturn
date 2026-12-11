@@ -13,6 +13,15 @@ volatile uint32_t fzx_roster_report[16];
 
 #define ARENA_BYTES 8192u
 static uint8_t arena[ARENA_BYTES] __attribute__((aligned(4)));
+#ifndef ENG_LOW_COLD
+#define ENG_LOW_COLD 0
+#endif
+#ifndef ENG_ROSTER_CHECK
+#define ENG_ROSTER_CHECK 0
+#endif
+#if ENG_LOW_COLD
+__attribute__((section(".bss.lowcold.roster_lens"))) /* the load's code-length block: read once, to build the tables */
+#endif
 static uint8_t lens[FZX_RZ_LENS_BYTES] __attribute__((aligned(4)));
 static sh2z_cell4z_tables_t tables;
 static const uint8_t *block_at[FZX_RZ_SETS]; /* loaded block of each set, NULL if not loaded */
@@ -64,6 +73,7 @@ const sh2z_rspr_set_t *fzx_roster_set(uint32_t family, unsigned prof) {
 
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 
+#if ENG_ROSTER_CHECK /* used by the LOAD self-check only */
 bool fzx_roster_cell_source(uint32_t family, unsigned prof, uint32_t cell, uint32_t *src_cell, bool *flip) {
     const int s = find(family, prof);
     if (s < 0 || !block_at[s]) return false;
@@ -76,6 +86,8 @@ bool fzx_roster_cell_source(uint32_t family, unsigned prof, uint32_t cell, uint3
     *flip = (a & 0x8000u) != 0;
     return true;
 }
+
+#endif
 
 /* Slot fill (the slave, inside the fill budget): the cell's pixels into dst, decoding its
  * stream, or its alias source's stream mirrored. */
@@ -112,6 +124,7 @@ bool fzx_roster_fill(const sh2z_rspr_set_t *set, uint32_t cell, volatile uint16_
     return true;
 }
 
+#if ENG_ROSTER_CHECK
 bool fzx_roster_cell_decode(uint32_t family, unsigned prof, uint32_t cell, volatile uint16_t *dst) {
     const int s = find(family, prof);
     if (s < 0 || !block_at[s]) return false;
@@ -129,6 +142,8 @@ bool fzx_roster_cell_decode(uint32_t family, unsigned prof, uint32_t cell, volat
     if (!sh2z_cell4z_decode(dst, c->width, c->height, stream, readable, arena, &tables, &used)) return false;
     return used <= (size_t)n * 8u;
 }
+
+#endif
 
 #ifndef ENG_ROSTER_CHECK
 #define ENG_ROSTER_CHECK 0

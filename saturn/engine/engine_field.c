@@ -94,7 +94,7 @@ static void field_class_pick(void) {
 #else
 #define FIELD_ROWS_BASE CSEL(field,fzx_rivals_field)
 #endif
-#if ENG_MODES && defined(ENG_COURSE_SELECT) && ENG_COURSE_SELECT && E2_PACK
+#if ENG_MODES && E2_PACK && ((defined(ENG_COURSE_SELECT) && ENG_COURSE_SELECT) || defined(FZX_ATK_HOST_PRACTICE))   /* the HOST reference (tools/attacks_host) supplies fzx_practice_rows itself */
 /* Practice races its own rows (tools/course_practice_bundle.py): the same machines, its own grid and pace. */
 #include "engine_courses.h"
 /* The Practice rows of the selected course: fzx_cid_index is its row in the bundle's tables (engine_courses.c). */

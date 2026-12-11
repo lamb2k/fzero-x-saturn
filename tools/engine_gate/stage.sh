@@ -8,7 +8,7 @@
 #   stage.sh receipts STAGE                  print STALE lines for generated receipts that do not match w/
 #   stage.sh build STAGE OUT LABEL VARS...   build saturn/engine with VARS; copy BIN/ISO/CUE/SYM/MAP to OUT/LABEL
 #   stage.sh legacy STAGE OUT LABEL KIND     KIND recipe (4b4cacb2) or off (bb5f0fc5): build and copy the BIN
-#   stage.sh hostatk STAGE OUT KEY SLUG [DRIVER [AHEAD [TICKS [FIRST]]]]   the HOST reference of an image with ENG_ATTACKS (fzx-atk with the course's driver, as `host`), built once per KEY and course
+#   stage.sh hostatk STAGE OUT KEY SLUG [DRIVER [AHEAD [TICKS [FIRST [ROW [MODE]]]]]]   the HOST reference of an image with ENG_ATTACKS (fzx-atk with the course's driver, as `host`), built once per KEY and course
 #   stage.sh catb STAGE RELPATH              base64 of one Practice row file PRnn.BIN (the rows the image reads from the disc)
 #   stage.sh cat STAGE RELPATH               print the stage's generated/courses/select/course_practice.c (the gate's Practice fixture)
 #   stage.sh host STAGE OUT KEY SLUG [DRIVER [AHEAD [TICKS]]] HOST checkpoints (fzx-phys --checkpoints 256, tubes build, built once
@@ -171,20 +171,31 @@ hostatk)
   # approximation P1 having failed its outcome check; an image built with ENG_ATK_LAG=1 is --order lag [--first 1]):
   # body checkpoints, attack words, the final body hash, the player's finish. One fzx-atk per course (its rivals pack is compiled in),
   # built with tubes for every course as the scenes images' physics is (vehicle-dynamics-2 gives road courses the same bits).
-  out=${3:?}; key=${4:?}; slug=${5:?}; driver=${6:-0.004,2.5}; ahead=${7:--}; ticks=${8:--}; first=${9:--}; row=${10:-$slug}   # a course row (a second driver on one course) names its own files; the binary is the course's
+  out=${3:?}; key=${4:?}; slug=${5:?}; driver=${6:-0.004,2.5}; ahead=${7:--}; ticks=${8:--}; first=${9:--}; row=${10:-$slug}; mode=${11:--}   # MODE practice: the Practice reference (fzx-atk --practice, tools/attacks_host PRACTICE=1), written to ROW-atkpr.txt; a course row (a second driver on one course) names its own files; the binary is the course's
   cd "$S/w"; pin=$(cat saturn/engine/sh2zam.pin)
   hb=$S/host-$key; mkdir -p "$hb"
   g=$(python3 -c "import sys;sys.path.insert(0,'tools');import course_catalog as c;print(c.gen_root('$slug'))")
   da=; [ "$ahead" != "-" ] && da="--drive-ahead $ahead"
   tk=; [ "$ticks" != "-" ] && tk="--ticks $((460 + ticks))"
   fr=; fs=; [ "$first" != "-" ] && { fr="--first $first"; fs="-f$first"; }
-  if [ ! -x "$hb/fzx-atk-$slug" ]; then
-    SH2ZAM_ROOT=$S/lib-$pin GEN=$g ATK_GEN=$S/w/generated TUBES=1 TAG=-gate-$key-$slug bash tools/attacks_host/build.sh gcc -O2 > "$hb/build-atk-$slug.log" 2>&1 || { tail -20 "$hb/build-atk-$slug.log"; exit 1; }
-    cp tools/attacks_host/build/gcc-O2-gate-$key-$slug/fzx-atk "$hb/fzx-atk-$slug"
+  bin=fzx-atk-$slug; pr=; sfx=-atk$fs; pvar=
+  if [ "$mode" = practice ]; then
+    # The course's row in course_ids.c: the image's fzx_cid_index, which selects its Practice rows (course_practice.c).
+    prow=$(python3 -c "
+import re,sys
+sys.path.insert(0,'tools')
+import course_bundle as b, course_catalog as k
+ids=[int(i) for i in re.findall(r'\.id = (\d+)u', (b.OUT/'course_ids.c').read_text())]
+print(ids.index(k.COURSES['$slug'][0]))")
+    bin=fzx-atk-pr-$slug; pvar=1; sfx=-atkpr$fs; pr="--practice $prow"
+  fi
+  if [ ! -x "$hb/$bin" ]; then
+    SH2ZAM_ROOT=$S/lib-$pin GEN=$g ATK_GEN=$S/w/generated TUBES=1 PRACTICE=${pvar:-0} TAG=-gate-$key-${pvar:+pr-}$slug bash tools/attacks_host/build.sh gcc -O2 > "$hb/build-$bin.log" 2>&1 || { tail -20 "$hb/build-$bin.log"; exit 1; }
+    cp tools/attacks_host/build/gcc-O2-gate-$key-${pvar:+pr-}$slug/fzx-atk "$hb/$bin"
   fi
   mkdir -p "$out"
-  "$hb/fzx-atk-$slug" --phys "$g/physics/PHYS.PAK" --rivals "$g/rivals/RIVALS.PAK" --driver 1 --drive "$driver" $da $tk --order canonical $fr --gate 1 > "$out/$row-atk$fs.txt" 2> "$out/$row-atk$fs.err"
-  echo "HOSTATK $row$fs $(grep -E '^(ticks|finish_ms)' "$out/$row-atk$fs.txt" | paste -sd' ' -)"
+  "$hb/$bin" --phys "$g/physics/PHYS.PAK" --rivals "$g/rivals/RIVALS.PAK" $pr --driver 1 --drive "$driver" $da $tk --order canonical $fr --gate 1 > "$out/$row$sfx.txt" 2> "$out/$row$sfx.err"
+  echo "HOSTATK $row$sfx $(grep -E '^(ticks|finish_ms)' "$out/$row$sfx.txt" | paste -sd' ' -)"
   ;;
 cat)   # cat STAGE RELPATH: one generated file of the stage's work tree (the Practice bundle the gate's fixture reads), nothing else
   f=${3:?}

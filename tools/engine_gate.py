@@ -506,22 +506,27 @@ class Gate:
         frame (engine_main.c: `if (!tick) advance = 1`), which only the frame grouping of approximation P1 (ENG_ATK_LAG) sees."""
         return ' _fzx_scn_ctl' in (Path(build_dir) / 'fzs-engine.sym').read_text()
 
-    def host_atk(self, slug, first=0):
-        """first: ticks of the first frame (fzx-atk --first), 0 for whole frames; the reference of a field image is --first 1."""
+    def host_atk(self, slug, first=0, practice=False):
+        """first: ticks of the first frame (fzx-atk --first), 0 for whole frames; the reference of a field image is --first 1.
+        practice: the Practice reference (fzx-atk --practice: menu_mode 5, the course's Practice rows, endless laps), file ROW-atkpr.txt."""
         key = slug if not first else '%s-f%d' % (slug, first)
+        if practice:
+            key += '-pr'
         if key not in self.hosts_atk:
             hdir = self.ev / 'host'
             # The course's own driver, as the fzx-phys references have it (matrix host_driver / host_ahead / host_ticks): '-' is "none".
             c = {x.get('row', x['slug']): x for x in self.m['courses']}.get(slug, {})   # slug may be a row name (a second driver on one course)
             self.stage_cmd('hostatk', self.stage, wslpath(hdir), self.head['sha'][:12], c.get('slug', slug), c.get('host_driver', '0.004,2.5'),
-                           str(c.get('host_ahead') or '-'), str(c.get('host_ticks') or '-'), str(first or '-'), slug)
-            self.hosts_atk[key] = host_ref(hdir / ('%s-atk%s.txt' % (slug, '' if not first else '-f%d' % first)))
+                           str(c.get('host_ahead') or '-'), str(c.get('host_ticks') or '-'), str(first or '-'), slug, 'practice' if practice else '-')
+            self.hosts_atk[key] = host_ref(hdir / ('%s-atk%s%s.txt' % (slug, 'pr' if practice else '', '' if not first else '-f%d' % first)))
         return self.hosts_atk[key]
 
     def pick(self, hosts, slug, build_dir, kind='race'):
         """The HOST reference of a course for an image: fzx-atk for an image with attacks, fzx-phys otherwise."""
         if not slug:
             return None
+        if kind == 'practice' and self.is_atk(build_dir):
+            return self.host_atk(slug, 0, practice=True)   # Practice carries rivals (engine_modes.c): the attacks image's reference is the fzx-atk Practice race
         if kind in ('course', 'race') and self.is_atk(build_dir):
             return self.host_atk(slug, 0)   # canonical order: the frame grouping (--first) only matters to an ENG_ATK_LAG=1 image
         return hosts.get(slug)
@@ -1633,7 +1638,7 @@ class Gate:
                 rd = self.ev / 'runs' / c['reuse']
                 lines = read_result(rd)
                 _, mchk = result_kv(lines, 'results')
-                href = self.host(self.ev / 'host', c['course'], '0.004,2.5')
+                href = self.pick(hosts, c['course'], builds[c['image']]['dir'], 'practice') or self.host(self.ev / 'host', c['course'], '0.004,2.5')
                 m = c['practice_host']
                 if m == 'no-host':
                     href = None
@@ -1798,10 +1803,12 @@ class Rescore(Gate):
     def is_scenes(self, build_dir):
         return ' _fzx_scn_ctl' in (Path(build_dir) / 'fzs-engine.sym').read_text()
 
-    def host_atk(self, slug, first=0):
+    def host_atk(self, slug, first=0, practice=False):
         key = slug if not first else '%s-f%d' % (slug, first)
+        if practice:
+            key += '-pr'
         if key not in self.hosts_atk:
-            self.hosts_atk[key] = host_ref(self.ev / 'host' / ('%s-atk%s.txt' % (slug, '' if not first else '-f%d' % first)))
+            self.hosts_atk[key] = host_ref(self.ev / 'host' / ('%s-atk%s%s.txt' % (slug, 'pr' if practice else '', '' if not first else '-f%d' % first)))
         return self.hosts_atk[key]
 
     def execute(self, jobs):

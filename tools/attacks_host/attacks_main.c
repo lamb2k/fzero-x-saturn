@@ -53,6 +53,18 @@
 #include "rivals_course.h"
 #include "drive_ahead.h"
 
+#ifdef FZX_ATK_HOST_PRACTICE
+/* --practice ROW: the image's Practice race (menu_mode 5): the field races the course's Practice rows (generated/courses/select/course_practice.c,
+ * the record the image's PRnn.BIN files are written from; ROW is the course's row in course_ids.c, the image's fzx_cid_index), no lap-count finish
+ * (99 laps in the field), rivals at the mode's energy: all of it engine_field.c's own ENG_MODES code, switched on by the session below. */
+#include "engine_modes.h"
+#include "engine_scenes.h"
+#include "course_practice.c"
+fzx_session_t fzx_session;
+static int32_t practice_rows[4][30][8];
+const int32_t (*const fzx_practice_rows)[30][8] = practice_rows;
+#endif
+
 static const char *rivals_path;
 uint32_t fzx_host_seed;   /* --seed: read by engine_field.c under FZX_ATK_HOST_TESTS (0: the engine's own seeds) */
 static void swap16(uint8_t *p) { const uint8_t t = p[0]; p[0] = p[1]; p[1] = t; }
@@ -226,6 +238,9 @@ static int credit_tests(const sh2z_vd_body_t *start) {
 int main(int argc, char **argv) {
     const char *phys = NULL, *report = NULL, *trace = NULL;
     int driver = 1, ticks_max = 9460, vis = 1, ai = 1, diff = 1, saturn = 0, lagorder = 0, frame = 2, first = 0, clear_check = 0, gate = 0, credit_test = 0;
+#ifdef FZX_ATK_HOST_PRACTICE
+    int practice_row = -1;
+#endif
     for (int i = 1; i + 1 < argc; i += 2) {
         if (!strcmp(argv[i], "--phys")) phys = argv[i + 1];
         else if (!strcmp(argv[i], "--rivals")) rivals_path = argv[i + 1];
@@ -250,12 +265,21 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--clear-check")) clear_check = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--gate")) gate = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--credit-test")) credit_test = atoi(argv[i + 1]);
+#ifdef FZX_ATK_HOST_PRACTICE
+        else if (!strcmp(argv[i], "--practice")) practice_row = atoi(argv[i + 1]);
+#endif
         else die("unknown argument");
     }
     if (first <= 0) first = frame;   /* default: whole frames from tick 0; --first 1 is the field image (its first frame steps one tick) */
     if (!phys || !rivals_path) die("usage: fzx-atk --phys PHYS.PAK --rivals RIVALS.PAK ...");
     size_t n;
     unsigned char *image = read_all(phys, &n);
+#ifdef FZX_ATK_HOST_PRACTICE
+    if (practice_row < 0 || practice_row >= (int)(sizeof(fzx_course_field_practice_record) / sizeof(fzx_course_field_practice_record[0]))) die("--practice ROW (a course_ids.c row) is required");
+    memcpy(practice_rows, fzx_course_field_practice_record[practice_row], sizeof(practice_rows));
+    fzx_session.menu_mode = FZX_MODE_PRACTICE;
+    fzx_session.difficulty = (uint8_t)diff;
+#endif
     static FzxPhysCourse course;
     if (fzx_phys_load(&course, image, n, 1) != 0) die("bad physics pack");
     sh2z_vd_body_t body = course.start;

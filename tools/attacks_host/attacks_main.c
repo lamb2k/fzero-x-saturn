@@ -7,8 +7,9 @@
  *           [--order canonical|saturn|lag] [--frame N] [--clear-check 1] [--gate 1] [--credit-test 1]
  *           [--seed S] [--lag N] [--lag-drop 1] [--play FROM,KIND]
  *
- * --play FROM,KIND is the image's scripted player (fzx_atk_play_from / fzx_atk_play_kind, engine_attacks.c): the R01 driver steers and holds A until
- * race tick FROM, then the hunter drives (side attacks for KIND 1, spin attacks for KIND 2: the far lean held for the second tap of the near one).
+ * --play FROM,KIND is the image's scripted player (fzx_atk_play_from / fzx_atk_play_kind, fzx_atk_play_buttons in engine_attacks.c): the R01 driver steers
+ * and holds A, and from race tick FROM one attack every 120 ticks is added to its buttons (side attacks for KIND 1, spin attacks for KIND 2: the
+ * far lean held for the second tap of the near one).
  * Canonical order only. With --gate 1 the output also names the player's attacks: "pl side A spin B hits H" (the attacks the player began by kind, the contacts they made).
  * --driver 1 is the R01 closed-loop driver (the image's E1_DRIVER=1), 2 the scripted hunter. --drive sets the gains of the R01 driver
  * (the image's E1_DRIVER_KL, _KH, _TARGET; the engine gate matrix's host_driver of the course), --drive-ahead the R03 look-ahead driver
@@ -319,13 +320,14 @@ int main(int argc, char **argv) {
         signed char sx = 0;
         if (body.intro == 0) {
             sx = drv_look > 0.0f ? fzx_drive_ahead(&course.track, &body, drv_look, &button) : driver_stick(&body);
-            if (driver == 2 || (play_kind && t >= play_from)) {
+            if (driver == 2) {
                 uint16_t hb; int8_t hs;
                 if (saturn) q_run();   /* the hunter reads the field (engine_drive.c) */
                 (void)fzx_atk_hunter(&body, &hb, &hs);
                 if (t >= RACE_START_TICK) button = hb;
                 sx = hs;
             }
+            else button |= fzx_atk_play_buttons(t);   /* the scripted player's lean taps (--play), as engine_drive.c adds them */
         }
         sh2z_vd_input_t in;
         in.held = fzx_phys_buttons_n64(button);

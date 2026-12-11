@@ -14,8 +14,9 @@ static uint64_t pn(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &t
 
 volatile uint32_t fzx_atk_difficulty = 1, fzx_atk_vis_gate = 1, fzx_atk_ai = 1;
 volatile uint32_t fzx_atk_report[16];
-/* The scripted player (engine_drive.c, tools/attacks_host --play): from race tick fzx_atk_play_from the player is the hunter (fzx_atk_hunter);
- * kind 1 side attacks, 2 spin attacks, 0 off (fzx_e1_driver 2, the hunter for the whole race, side attacks). Poked by the gate's scripts. */
+/* The scripted player's attacks (gate rows, tools/attacks_host --play): a pure function of the race tick, so the physics look-ahead and the
+ * deferred contact order run as they do for a pad. fzx_atk_play_kind 1 side attacks, 2 spin attacks, 0 none; the first attack starts at race tick
+ * fzx_atk_play_from, then one every ATK_PLAY_PERIOD ticks (16 in all), the near lean alternating left (Z) and right (R). */
 volatile uint32_t fzx_atk_play_kind, fzx_atk_play_from;
 volatile uint32_t fzx_atk_dmg_src[3][2];
 fzx_atk_ko_t fzx_atk_kos[FZX_ATK_KO_LOG];
@@ -815,6 +816,18 @@ void fzx_atk_after(const sh2z_vd_body_t *p) {
     APROF(9, sp);
 }
 
+uint16_t fzx_atk_play_buttons(uint32_t tick) {
+    enum { ATK_PLAY_PERIOD = 120, ATK_PLAY_COUNT = 16 };
+    if (!fzx_atk_play_kind || tick < fzx_atk_play_from) return 0;
+    const uint32_t j = (tick - fzx_atk_play_from) / ATK_PLAY_PERIOD, k = (tick - fzx_atk_play_from) % ATK_PLAY_PERIOD;
+    if (j >= ATK_PLAY_COUNT) return 0;
+    const uint16_t near_ = (j & 1u) ? 0x0010u : 0x2000u, far_ = (j & 1u) ? 0x2000u : 0x0010u;   /* N64 R and Z */
+    uint16_t b = 0;
+    if (k == 0u || k == 2u) b |= near_;                                   /* the double tap, two ticks apart */
+    if (fzx_atk_play_kind == 2u && (k == 1u || k == 2u)) b |= far_;      /* spin (racer.c): the other lean held when the second tap lands */
+    return b;
+}
+
 /* ---- the scripted hunter ------------------------------------------------------------------- */
 int fzx_atk_hunter(const sh2z_vd_body_t *p, uint16_t *buttons, int8_t *stick) {
     *buttons = 0x8000u;  /* A */
@@ -856,9 +869,6 @@ int fzx_atk_hunter(const sh2z_vd_body_t *p, uint16_t *buttons, int8_t *stick) {
     if (hunt_cool >= 18u) {
         const uint32_t k = now - hunt_tap_at;
         if (k == 0u || k == 2u) *buttons |= hunt_dir > 0 ? 0x0010u : 0x2000u;          /* R right, Z left */
-        /* Spin attack (racer.c: the other lean held when the second tap lands): the far lean goes down at the tick between, so its own press
-         * (no recent press of it: no attack) is over and it is held for the second tap. */
-        if (fzx_atk_play_kind == 2u && (k == 1u || k == 2u)) *buttons |= hunt_dir > 0 ? 0x2000u : 0x0010u;
     }
     /* Boost to close a long gap from the second lap, with energy to spare. */
     if (best >= 0 && best_gap > 300 * 256 && me->t.lap >= 1 && p->energy * 2 > (player_max_q8 << 8) && (now & 63u) == 0u)

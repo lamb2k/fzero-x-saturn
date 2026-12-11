@@ -905,9 +905,11 @@ class Gate:
         elif kind == 'course':
             if 'results' in mk:
                 mkv, mchk = result_kv(lines, 'results')
-                if host is not None:
-                    self.host_check(name, mkv, mchk, host, full_final=False, sink=sink, against=host_label)
                 mem = Mem(run_dir, 'results', sym)
+                # A scripted-player row (the course entry's "play": atkplay-* and its controls) is also judged on the attack words and the player's attacks.
+                scripted = any(c.get('row', c['slug']) == run.get('course') and c.get('play') for c in self.m['courses'])
+                if host is not None:
+                    self.host_check(name, mkv, mchk, host, full_final=False, sink=sink, against=host_label, mem=mem if scripted else None)
                 self.cadence_checks(name, frame_rows(mem, self.lim['race_window_tick']), sink)
                 self.memory_checks(name, mem, mkv, sink)
                 self.fx_check(name, mem, sink)

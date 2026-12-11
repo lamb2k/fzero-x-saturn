@@ -502,8 +502,8 @@
    "index": 0,
    "tubes": false,
    "only_run": "atkplay-*",
-   "play": [600, 1],
-   "host_args": "--play 600,1"
+   "play": [500, 1],
+   "host_args": "--play 500,1"
   },
   {
    "slug": "mute-city-1",
@@ -511,8 +511,8 @@
    "index": 0,
    "tubes": false,
    "only_run": "atkplay-*",
-   "play": [600, 2],
-   "host_args": "--play 600,2"
+   "play": [500, 2],
+   "host_args": "--play 500,2"
   },
   {
    "slug": "sand-ocean-1",
@@ -520,8 +520,8 @@
    "index": 2,
    "tubes": true,
    "only_run": "atkplay-*",
-   "play": [600, 1],
-   "host_args": "--play 600,1"
+   "play": [500, 1],
+   "host_args": "--play 500,1"
   },
   {
    "slug": "sand-ocean-1",
@@ -529,8 +529,8 @@
    "index": 2,
    "tubes": true,
    "only_run": "atkplay-*",
-   "play": [600, 2],
-   "host_args": "--play 600,2"
+   "play": [500, 2],
+   "host_args": "--play 500,2"
   }
  ],
  "runs": [
@@ -1170,7 +1170,7 @@
    "course": "mute-city-1-aside",
    "host_course": "mute-city-1-aspin",
    "script": "course_play.txt",
-   "play": [600, 1]
+   "play": [500, 1]
   },
   {
    "name": "ctl-play-off",
@@ -1181,7 +1181,7 @@
    "course": "mute-city-1-aside",
    "host_course": "mute-city-1-aside",
    "script": "course_play.txt",
-   "play": [600, 0]
+   "play": [500, 0]
   },
   {
    "name": "ctl-play-late",
@@ -1192,7 +1192,7 @@
    "course": "mute-city-1-aspin",
    "host_course": "mute-city-1-aspin",
    "script": "course_play.txt",
-   "play": [660, 2]
+   "play": [560, 2]
   },
   {
    "name": "ctl-wait",

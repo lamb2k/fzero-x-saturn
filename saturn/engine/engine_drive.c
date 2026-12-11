@@ -169,12 +169,8 @@ static signed char driver_stick(void) {
  * look-ahead driver (E1_DRIVER == 2 builds; the hunter would override its steering and buttons). */
 #if E1_DRIVER == 2
 #define ATK_HUNTER_ON() (0)
-#define ATK_HUNTER_NOW() (0)
 #else
-/* The scripted player (fzx_atk_play_kind, engine_attacks.c): from race tick fzx_atk_play_from the hunter drives. Ahead of a tick (the physics
- * and contact predictions, which never run the hunter) it counts as on from 8 ticks before, so no prediction spans the change. */
-#define ATK_HUNTER_ON() (fzx_e1_driver == 2u || (fzx_atk_play_kind && ticks + 8u >= fzx_atk_play_from))
-#define ATK_HUNTER_NOW() (fzx_e1_driver == 2u || (fzx_atk_play_kind && ticks >= fzx_atk_play_from))
+#define ATK_HUNTER_ON() (fzx_e1_driver == 2u)
 #endif
 #endif
 
@@ -561,6 +557,9 @@ void fzx_drive_ahead_prepare(uint32_t req) {
                 sx = driver_stick_of(&b);
 #endif
                 if (E1_DRIVER_BOOST > 0 && t % E1_DRIVER_BOOST == 0u) button |= N64_B;
+#if ENG_ATTACKS
+                button |= fzx_atk_play_buttons(t);
+#endif
             }
             sh2z_vd_input_t in;
             in.held = fzx_phys_buttons_n64(button);
@@ -650,6 +649,9 @@ void fzx_drive_ahead_prepare(uint32_t req) {
                 sx = driver_stick_of(&b);
 #endif
                 if (E1_DRIVER_BOOST > 0 && t % E1_DRIVER_BOOST == 0u) button |= N64_B;
+#if ENG_ATTACKS
+                button |= fzx_atk_play_buttons(t);
+#endif
             }
             sh2z_vd_input_t in;
             in.held = fzx_phys_buttons_n64(button);
@@ -724,6 +726,9 @@ void fzx_drive_step(uint32_t n) {
                 sx = driver_stick();
 #endif
                 if (E1_DRIVER_BOOST > 0 && ticks % E1_DRIVER_BOOST == 0u) button |= N64_B;
+#if ENG_ATTACKS
+                button |= fzx_atk_play_buttons(ticks);
+#endif
             }
             sh2z_vd_input_t in;
             in.held = fzx_phys_buttons_n64(button);
@@ -778,10 +783,13 @@ void fzx_drive_step(uint32_t n) {
                 sx = driver_stick();
 #endif
                 if (E1_DRIVER_BOOST > 0 && ticks % E1_DRIVER_BOOST == 0u) button |= N64_B;
+#if ENG_ATTACKS
+                button |= fzx_atk_play_buttons(ticks);
+#endif
             }
 #if ENG_ATTACKS
             /* fzx_e1_driver 2: the scripted hunter (engine_attacks.c), the 5-KO scenario. */
-            if (ATK_HUNTER_NOW() && body.intro == 0) {
+            if (ATK_HUNTER_ON() && body.intro == 0) {
                 uint16_t hb; int8_t hs;
 #if E1_FIELD && ENG_BAL_EARLY
                 fzx_drive_field_run(); /* the hunter reads the field: step it to this tick first */

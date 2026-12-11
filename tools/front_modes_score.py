@@ -17,8 +17,9 @@ import struct
 import sys
 from pathlib import Path
 
-PRACTICE = dict(mode=5, course=8, cls=1, screens=['board', 'cups', 'rounds2', 'grid', 'settings'], scenes=[7, 10, 10, 11, 2])
-DEATH = dict(mode=2, course=54, cls=3, screens=['board_death', 'grid', 'settings'], scenes=[7, 11, 2])
+PRACTICE = dict(mode=5, course=8, row=8, cls=1, screens=['board', 'cups', 'rounds2', 'grid', 'settings'], scenes=[7, 10, 10, 11, 2])
+DEATH = dict(mode=2, course=54, row=24, cls=3,   # row: the course's place in the select table (Death Race is the 25th)
+              screens=['board_death', 'grid', 'settings'], scenes=[7, 11, 2])
 
 
 def load_syms(path):
@@ -88,8 +89,8 @@ def judge(run, want):
     elif (ident[4], ident[5]) != (want['cls'], want['mode']):
         why.append('the field was built for class %d mode %d, want %d / %d' % (ident[4], ident[5], want['cls'], want['mode']))
     row = run.words('race_start', 'fzx_cid_index', 1)[0]
-    if row != want['course']:
-        why.append('course row %d, want %d' % (row, want['course']))
+    if row != want['row']:
+        why.append('course row %d, want %d' % (row, want['row']))
     info = 'scenes %s, session mode %d course %d class %d machine %d skin %d, field ident mode %d class %d row %d, course row %d' % (
         '>'.join(str(s) for s in seen) + '>4', mode, course, diff, machine, skin, ident[5], ident[4], ident[3], row)
     return not why, why or [info]

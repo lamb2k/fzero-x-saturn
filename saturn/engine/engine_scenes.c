@@ -362,8 +362,11 @@ __attribute__((section(".bss.lowcold.fade_trace")))
 #endif
 volatile uint32_t fzx_fade_trace[FADE_TRACE_ROWS][4];
 volatile uint32_t fzx_fade_trace_n;
+static volatile uint32_t fade_trace_armed;
 static void fade_trace(uint32_t tag, uint32_t v) {
-    const uint32_t i = fzx_fade_trace_n++ % FADE_TRACE_ROWS;
+    if (tag == 1u) { fade_trace_armed = 1u; fzx_fade_trace_n = 0u; }
+    if (!fade_trace_armed || fzx_fade_trace_n >= FADE_TRACE_ROWS) return;
+    const uint32_t i = fzx_fade_trace_n++;
     fzx_fade_trace[i][0] = tag; fzx_fade_trace[i][1] = video_fields_get(); fzx_fade_trace[i][2] = cpu_frt_count_get(); fzx_fade_trace[i][3] = v;
 }
 #define FADE_TRACE(tag, v) fade_trace((tag), (v))

@@ -40,6 +40,9 @@ static void first_level(uint8_t *tmp, const uint8_t *len) {
 }
 
 bool fzx_cell4z_fast_build(uint8_t *fast, uint8_t *tmp, const uint8_t *len, const uint8_t *arena, const sh2z_cell4z_tables_t *t) {
+#if !defined(__sh__)
+    (void)arena; /* the portable path keeps offsets, not pointers */
+#endif
     first_level(tmp, len);
     /* The fast loop's constants: the vlc-2 block with words 16..31 (escapes there) made shifts for the
      * table's single-pixel (N = 64 + 4 * len) and run (N = 96 + 4 * len) entries; stored big-endian. */

@@ -1527,6 +1527,9 @@ static int32_t cull_dot(const int16_t row[3], const int32_t d[3]) {
  * convex polygon around the origin (sh2z_rspr_yaw_convex, checked once per set; otherwise the scan). */
 volatile int32_t fzx_emit_yaw_convex = -1; /* the racer set: -1 not checked, 0 scan, 1 climb */
 static uint8_t yaw_prev[FZX_FIELD_CARS];
+#if E2_FAR_HYST
+static uint8_t far_prev[FZX_FIELD_CARS]; /* 1: the car drew its far set last picture */
+#endif
 #endif
 #if E2_FASTSPRITE
 /* E2_FASTSPRITE (render only, rivals): sh2z_rspr_pose with the cull's camera-space terms reused
@@ -2217,8 +2220,19 @@ unsigned fzx_drive_cars(vdp1_cmdt_t *commands, unsigned capacity, const fzx_view
                 /* near_scale = scale_num / tz (truncated, saturated at INT32_MAX) < far  <=>  scale_num < far * tz, for tz > 0 and
                  * scale_num >= 0 (a saturated quotient is at least 2^31 > far, and so is scale_num / tz then): no division. */
                 const int32_t far_scale = (int32_t)fzx_e2_far_scale;
-                if (tz > 0 && rs[0].scale_num >= 0 && far_scale >= 0) it->prof = rs[0].scale_num < (int64_t)far_scale * tz ? 1u : 0u;
+                if (tz > 0 && rs[0].scale_num >= 0 && far_scale >= 0) {
+                    int64_t lim = (int64_t)far_scale * tz;
+#if E2_FAR_HYST
+                    /* A car that drew its far set stays on it until it is a sixteenth (1 / 2^E2_FAR_HYST) past the threshold:
+                     * a car at the boundary does not refill its cell in the other set every few pictures. */
+                    if (far_prev[cars[i].id]) lim += lim >> E2_FAR_HYST;
+#endif
+                    it->prof = rs[0].scale_num < lim ? 1u : 0u;
+                }
                 else it->prof = sh2z_divu_div64(rs[0].scale_num, tz, NULL) < far_scale ? 1u : 0u;
+#if E2_FAR_HYST
+                far_prev[cars[i].id] = (uint8_t)it->prof;
+#endif
                 it->ok = fast_pose(&it->pick, &it->place, d, tz, qx, qy, cars[i].basis, rs[it->prof].set, rs[it->prof].scale_num
                                    YAW_HINT(rs[it->prof].convex, cars[i].id)) ? 1u : 0u;
             }

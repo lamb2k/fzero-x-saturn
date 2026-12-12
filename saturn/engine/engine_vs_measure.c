@@ -31,6 +31,7 @@ static vdp1_cmdt_t cmds2[FZX_ROAD_STREAM_MAX_DRAWS + 8u] __attribute__((section(
 static vdp1_cmdt_t pre2[FZX_SLAVE_ROAD_RESERVE] __attribute__((section(".bss.lowcold.vs_pre2")));
 static fzx_floor_rbg_t floor2 __attribute__((section(".bss.lowcold.vs_floor2")));
 static fzx_clouds_rbg_t clouds2 __attribute__((section(".bss.lowcold.vs_clouds2")));
+static uint32_t pre2_n;
 static int16_t orig_clip[4];
 static int32_t orig_center_y;
 
@@ -49,8 +50,13 @@ void fzx_vs_consts_first(fzx_engine_consts_t *k) {
 #if ENG_VS_HALF
     const int mid = (orig_clip[1] + orig_clip[3]) / 2;
     k->viewport[1] /= 2;
+#if ENG_VS_BAND
+    k->center[1] = orig_center_y / 2 + (int32_t)((orig_clip[3] - mid) << 16);
+    k->clip[1] = (int16_t)mid;
+#else
     k->center[1] = orig_center_y / 2;
     k->clip[3] = (int16_t)mid;
+#endif
     fzx_vs_cfg[3] = (uint32_t)(mid - orig_clip[1]); fzx_vs_cfg[4] = (uint32_t)(orig_clip[3] - mid);
     fzx_vs_cfg[5] = (uint32_t)mid; fzx_vs_cfg[6] = (uint32_t)orig_clip[3];
 #else
@@ -111,6 +117,7 @@ void fzx_vs_master_view2(const fzx_engine_consts_t *k, uint32_t tick, const void
         fzx_source_skyline = sk2;
         (void)fzx_skyline_native(pre2, FZX_SLAVE_ROAD_RESERVE - 1u, &fzx_vs_view2, skyline_vram, &n);
         fzx_source_skyline = keep;
+        pre2_n = n;
         if (counting) fzx_vs_master[9][0] += n;
     }
     LAP(2);
@@ -133,6 +140,16 @@ void fzx_vs_master_view2(const fzx_engine_consts_t *k, uint32_t tick, const void
         fzx_vs_master[5][0] += d; if (d > fzx_vs_master[5][1]) fzx_vs_master[5][1] = d;
     }
 #undef LAP
+}
+
+/* Master, after the slave's job is done: the second view's skyline and road commands for the list (ENG_VS_DRAW). */
+unsigned fzx_vs_append(vdp1_cmdt_t *out, unsigned capacity) {
+    const uint32_t raw2 = *(volatile uint32_t *)((uintptr_t)&fzx_vs_slave[2] | 0x20000000u); /* the slave wrote it: through the cache-through window */
+    const unsigned n2 = raw2 > FZX_ROAD_STREAM_MAX_DRAWS + 8u ? 0u : raw2;
+    if (pre2_n + n2 > capacity) return 0u;
+    memcpy(out, pre2, pre2_n * sizeof(vdp1_cmdt_t));
+    memcpy(out + pre2_n, (const void *)((uintptr_t)cmds2 | 0x20000000u), n2 * sizeof(vdp1_cmdt_t));
+    return pre2_n + n2;
 }
 
 /* Slave: the second view's pick and road after the first view's, inside the same job. */

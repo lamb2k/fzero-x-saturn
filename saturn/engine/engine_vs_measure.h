@@ -19,6 +19,12 @@
 #ifndef ENG_VS_SECOND
 #define ENG_VS_SECOND 1
 #endif
+#ifndef ENG_VS_BAND
+#define ENG_VS_BAND 0
+#endif
+#ifndef ENG_VS_DRAW
+#define ENG_VS_DRAW 0
+#endif
 #ifndef ENG_VS_DELAY
 #define ENG_VS_DELAY 150
 #endif
@@ -58,6 +64,7 @@ void fzx_vs_slave_run(void);
 bool fzx_vs_pick2(const fzx_engine_cam_t *cam, const void *plan_out);
 extern fzx_engine_cam_t fzx_vs_cam2;
 extern fzx_view_t fzx_vs_view2;
+unsigned fzx_vs_append(vdp1_cmdt_t *out, unsigned capacity);
 void fzx_vs_step2(uint32_t n);
 void fzx_drive_camera2(fzx_engine_cam_t *cam, const fzx_engine_cam_t *lens);
 void fzx_vs_p2_reset(void);

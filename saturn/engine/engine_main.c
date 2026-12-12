@@ -172,7 +172,11 @@ enum {
      * (close-up arm A: and the 3D model's commands). */
     CLOSEUP_SLOTS = CLOSEUP_COMMANDS,
     DRIVE_SLOTS = FZX_E1_DRIVE ? 3u + CLOSEUP_SLOTS : 0u,
+#if ENG_VS_DRAW
+    CMD_CAPACITY = SCENE_CAPACITY + 3u + DRIVE_SLOTS + FX_COMMANDS + FZX_SLAVE_ROAD_RESERVE + FZX_ROAD_STREAM_MAX_DRAWS + 8u, /* + the second view's list */
+#else
     CMD_CAPACITY = SCENE_CAPACITY + 3u + DRIVE_SLOTS + FX_COMMANDS,
+#endif
     PATH_BASE = 0x00200000u, PATH_CAPACITY = 0x0008C000u, /* Makefile: sat_stub_data_end follows */
     ROW_MAGIC = 0x45305246u, /* "E0RF" */
     ROW_WORDS = 9u + (FZX_E1_DRIVE ? 3u : 0u) + (E1_FIELD ? 3u : 0u)
@@ -1590,6 +1594,9 @@ static void build(row_t *row, const fzx_engine_cam_t *cam, uint32_t tick, uint16
             draws += cdn_n;
         } else fzx_cdn_dropped(cdn_n);
     }
+#endif
+#if ENG_VS_DRAW
+    draws += fzx_vs_append(&commands[CMD_FIRST + draws], CMD_CAPACITY - (CMD_FIRST + draws) - 2u);
 #endif
     vdp1_cmdt_t *end = &commands[CMD_FIRST + draws];
     memset(end, 0, sizeof(*end));

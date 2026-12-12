@@ -2230,6 +2230,7 @@ static void load_draw(void) {}
  * VDP2 VRAM writes, which ran into the display of the first fade-out field and showed on the lines already drawn only (a tear at a line
  * set by the code's timing: the race-audio shipping-disc picture row, field 2670, 2026-12-11). */
 static void load_leave(void *u, uint32_t s) { (void)u; (void)s; leaving = true; fzx_scn_vblank_hook = NULL; }
+static void common_release(void *u, uint32_t s);
 static void load_release(void *u, uint32_t s) { card_release(); common_release(u, s); }
 #else
 static void load_leave(void *u, uint32_t s) { (void)u; (void)s; leaving = true; fzx_scn_vblank_hook = NULL; }

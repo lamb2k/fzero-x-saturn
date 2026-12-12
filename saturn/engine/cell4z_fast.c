@@ -88,7 +88,7 @@ bool fzx_cell4z_fast_build(uint8_t *fast, uint8_t *tmp, const uint8_t *len, cons
 }
 
 #if defined(__sh__)
-typedef struct { uint32_t bits, cnt; const uint8_t *p; volatile uint16_t *dst; uint32_t w; const uint32_t *k; const uint8_t *nt; const uint8_t *runs; const uint32_t *k0; } fzx_c4zf_state_t;
+typedef struct { uint32_t bits, cnt; const uint8_t *p; volatile uint16_t *dst; uint32_t w; const uint32_t *k; const uint8_t *nt; const uint8_t *runs; const uint32_t *k0; const uint8_t *stream; uint32_t row_bits, readable, h, bias; } fzx_c4zf_state_t;
 extern int fzx_cell4z_fast_row(fzx_c4zf_state_t *s);
 /* SH-2 row decoder, hand-written (src/row3.s). r4 = state block S:
  *  +0 bits +4 cnt +8 p +12 dst +16 width +20 fast constants +24 next-block table +28 run lengths +32 vlc-2 constants
@@ -111,15 +111,36 @@ __asm__(
 "    mov.l   @(4,r4),r5\n"
 "    mov.l   @(8,r4),r6\n"
 "    mov.l   @(12,r4),r2\n"
-"    mov.l   @(16,r4),r7\n"
 "    mov.l   @(20,r4),r9\n"
 "    mov.l   @(24,r4),r10\n"
 "    mov.l   @r4,r4\n"
+"    mov     #-1,r11\n"
+"    extu.w  r11,r11\n"
+"fzr_row:\n"
+"    mov.l   @r15,r3\n"
+"    mov     r6,r0\n"
+"    mov.l   @(36,r3),r14\n"
+"    sub     r14,r0\n"
+"    shll2   r0\n"
+"    shll    r0\n"
+"    mov     r5,r14\n"
+"    mov.l   @(52,r3),r13\n"
+"    sub     r13,r14\n"
+"    shlr2   r14\n"
+"    sub     r14,r0\n"
+"    mov.l   @(40,r3),r14\n"
+"    add     r14,r0\n"
+"    add     #31,r0\n"
+"    shlr2   r0\n"
+"    shlr2   r0\n"
+"    shll    r0\n"
+"    mov.l   @(44,r3),r14\n"
+"    cmp/hi  r14,r0\n"
+"    bt      fzr_err\n"
+"    mov.l   @(16,r3),r7\n"
 "    add     #-1,r7\n"
 "    mov     #1,r1\n"
 "    mov.l   @r10,r8\n"
-"    mov     #-1,r11\n"
-"    extu.w  r11,r11\n"
 "fzr_top:\n"
 "    cmp/pl  r7\n"
 "    bf      fzr_slow\n"
@@ -397,6 +418,11 @@ __asm__(
 "    nop\n"
 "fzr_done:\n"
 "    mov.l   @r15,r3\n"
+"    mov.l   @(48,r3),r0\n"
+"    add     #-1,r0\n"
+"    mov.l   r0,@(48,r3)\n"
+"    tst     r0,r0\n"
+"    bf      fzr_row\n"
 "    mov.l   r4,@r3\n"
 "    mov.l   r5,@(4,r3)\n"
 "    mov.l   r6,@(8,r3)\n"
@@ -427,12 +453,9 @@ bool fzx_cell4z_fast_decode(volatile uint16_t *dst, uint32_t w, uint32_t h, cons
     const size_t row_bits = (size_t)w * t->lmax;
     sh2z_vlc2_reader_t r;
     sh2z_vlc2_begin(&r, stream, 0u);
-    fzx_c4zf_state_t st = { r.bits, r.cnt, r.p, dst, w, (const uint32_t *)(const void *)(fast + FZX_C4ZF_K), fast + FZX_C4ZF_NT, sh2z_cell4z_runs, sh2z_vlc2_consts };
-    for (uint32_t y = 0u; y < h; ++y) {
-        r.bits = st.bits; r.cnt = st.cnt; r.p = st.p;
-        if (sh2z_vlc2_reach(0u, sh2z_vlc2_bitpos(&r, stream) + row_bits) > readable) return false;
-        if (!fzx_cell4z_fast_row(&st)) return false;
-    }
+    fzx_c4zf_state_t st = { r.bits, r.cnt, r.p, dst, w, (const uint32_t *)(const void *)(fast + FZX_C4ZF_K), fast + FZX_C4ZF_NT, sh2z_cell4z_runs, sh2z_vlc2_consts,
+                        stream, (uint32_t)row_bits, (uint32_t)readable, h, UINT32_C(0x7FFFFFC0) };
+    if (!fzx_cell4z_fast_row(&st)) return false;
     r.bits = st.bits; r.cnt = st.cnt; r.p = st.p;
     if (bits_used) *bits_used = sh2z_vlc2_bitpos(&r, stream);
     return true;

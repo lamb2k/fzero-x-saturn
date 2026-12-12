@@ -1009,6 +1009,9 @@ static uint32_t ticks2;
 volatile uint32_t fzx_vs_pad2_override;
 volatile int32_t fzx_vs_cfg2[4];   /* gate pokes: [0] scripted start delay (ticks), [1] scripted boost period (0 none), [2] retire tick (0 none) */
 static FzxPadState pad_state2;
+#ifndef FZX_VS_GRID_OFFSET
+#define FZX_VS_GRID_OFFSET 12 /* units to the left of the first machine at the grid */
+#endif
 const sh2z_vd_body_t *fzx_vs_body2(void) { return &body2; }
 uint32_t fzx_vs_ticks2(void) { return ticks2; }
 #endif
@@ -1016,8 +1019,8 @@ void fzx_vs_p2_reset(void) {
     body2 = course.start; prev_n64_2 = 0; ticks2 = 0;
 #if ENG_VS_LIVE
     memset(&pad_state2, 0, sizeof(pad_state2));
-    /* The grid: the second machine one car width to the left of the first (the road frame's left row, Q30; 48 units). */
-    for (unsigned c = 0; c < 3u; ++c) body2.pos[c] += (int32_t)(((int64_t)body2.body[2][c] * (48 << 16)) >> 30);
+    /* The grid: the second machine to the left of the first (the body frame's left row, Q30). */
+    for (unsigned c = 0; c < 3u; ++c) body2.pos[c] += (int32_t)(((int64_t)body2.body[2][c] * (FZX_VS_GRID_OFFSET << 16)) >> 30);
 #endif
 }
 void fzx_vs_step2(uint32_t n) {

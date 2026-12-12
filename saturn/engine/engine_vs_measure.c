@@ -202,6 +202,12 @@ extern sh2z_vdp1_banks_t fzx_dbank_banks;
 extern const sh2z_vd_body_t *fzx_drive_body(void);
 extern const sh2z_vd_body_t *fzx_vs_body2(void);
 enum { VS_CAR_CMDS = 96u };
+#ifndef ENG_VS_LOD_OWN
+#define ENG_VS_LOD_OWN 1u    /* source LOD numbers (1..5) of the second view's own car and of the other human's car in either view */
+#endif
+#ifndef ENG_VS_LOD_OTHER
+#define ENG_VS_LOD_OTHER 5u
+#endif
 static vdp1_cmdt_t vs_car1[VS_CAR_CMDS], vs_car2[2u * VS_CAR_CMDS], vs_clip1;
 static unsigned vs_car1_n, vs_car2_n;
 static void pose_of(const sh2z_vd_body_t *b, int32_t pos[3], int16_t basis[3][3]) {
@@ -219,13 +225,14 @@ static void vs_cars_build(void) {
     const uint32_t bank = sh2z_vdp1_banks_bank(&fzx_dbank_banks);
     int32_t p1[3], p2[3]; int16_t b1[3][3], b2[3][3];
     pose_of(fzx_drive_body(), p1, b1); pose_of(fzx_vs_body2(), p2, b2);
-    fzx_closeup_lod = 1u;
+    fzx_closeup_lod = ENG_VS_LOD_OTHER;   /* the other human in the first view */
     vs_car1_n = fzx_closeup_draw_pose(vs_car1, VS_CAR_CMDS, &fzx_native_view, vs_cam1, bank, 3u, p2, b2);
     /* the second view: the farther machine first (painter's order from this view's eye) */
     const bool own_far = dist2(p2, fzx_vs_cam2.eye) > dist2(p1, fzx_vs_cam2.eye);
     unsigned n = 0;
     for (unsigned k = 0; k < 2u; ++k) {
         const bool own = (k == 0) == own_far;
+        fzx_closeup_lod = own ? ENG_VS_LOD_OWN : ENG_VS_LOD_OTHER;
         n += fzx_closeup_draw_pose(vs_car2 + n, VS_CAR_CMDS, &fzx_vs_view2, &fzx_vs_cam2, bank, own ? 4u : 5u, own ? p2 : p1, own ? b2 : b1);
     }
     vs_car2_n = n;

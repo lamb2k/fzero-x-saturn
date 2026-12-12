@@ -2,6 +2,7 @@
 #include <string.h>
 #include <yaul.h>
 #include "engine_roster.h"
+#include "cell4z_fast.h"
 #include "texture_cd.h"
 #include "rosterz_identity.h"
 #include "roster_identity.h"
@@ -16,6 +17,13 @@ volatile uint32_t fzx_roster_report[16];
 
 #define ARENA_BYTES 8192u
 static uint8_t arena[ARENA_BYTES] __attribute__((aligned(4)));
+#ifndef ENG_CELL4Z_FAST
+#define ENG_CELL4Z_FAST 1
+#endif
+/* The pair tables of the fast decoder sit behind the 16 vlc-2 tables in the same arena (2828 bytes used
+ * of 8192): FAST_AT is 4-byte aligned, then FZX_C4ZF_BYTES of tables and FZX_C4ZF_TMP of build scratch. */
+#define FAST_AT 3072u
+_Static_assert(FAST_AT + FZX_C4ZF_BYTES + FZX_C4ZF_TMP <= ARENA_BYTES, "fast cell tables do not fit the arena");
 #ifndef ENG_LOW_COLD
 #define ENG_LOW_COLD 0
 #endif
@@ -47,7 +55,11 @@ bool fzx_roster_select_load(const uint8_t *families, unsigned n, uintptr_t cart_
     /* The shared code-length block (480 bytes), then the 16 context tables. */
     if (!fzx_texture_cd_load_range("ROSTERZ.PAK", FZX_RZ_BYTES, FZX_RZ_LENS_AT, FZX_RZ_LENS_BYTES, FZX_RZ_LENS_FNV,
                                    lens, scratch, scratch_bytes)) { fzx_roster_report[0] = 2; return false; }
-    if (!sh2z_cell4z_build(arena, sizeof(arena), lens, &tables)) { fzx_roster_report[0] = 3; return false; }
+    const size_t used = sh2z_cell4z_build(arena, sizeof(arena), lens, &tables);
+    if (!used) { fzx_roster_report[0] = 3; return false; }
+#if ENG_CELL4Z_FAST
+    if (used > FAST_AT || !fzx_cell4z_fast_build(arena + FAST_AT, arena + FAST_AT + FZX_C4ZF_BYTES, lens, arena, &tables)) { fzx_roster_report[0] = 3; return false; }
+#endif
     uintptr_t at = (cart_base + 7u) & ~(uintptr_t)7u;
     uint32_t sets = 0, bytes = 0;
     for (unsigned i = 0; i < n; ++i)
@@ -112,7 +124,11 @@ bool fzx_roster_fill(const sh2z_rspr_set_t *set, uint32_t cell, volatile uint16_
     const sh2z_rspr_cell_t *c = sh2z_rspr_cells(set) + from;
     const uint8_t *stream = table + 10u * cells + off;
     const size_t readable = (size_t)((block_at[s] + fzx_rz_sets[s].bytes + FZX_ROSTER_SLACK) - stream);
+#if ENG_CELL4Z_FAST
+    if (!fzx_cell4z_fast_decode(dst, c->width, c->height, stream, readable, arena, &tables, arena + FAST_AT, NULL)) return false;
+#else
     if (!sh2z_cell4z_decode(dst, c->width, c->height, stream, readable, arena, &tables, NULL)) return false;
+#endif
     if (a & 0x8000u) {
         /* Mirror each row in place: reverse the 4-bit pixels of its 16-bit words. */
         const uint32_t words = c->width / 4u;
@@ -145,7 +161,11 @@ bool fzx_roster_cell_decode(uint32_t family, unsigned prof, uint32_t cell, volat
     const uint8_t *stream = streams + off;
     const size_t readable = (size_t)((block_at[s] + fzx_rz_sets[s].bytes + FZX_ROSTER_SLACK) - stream);
     size_t used = 0;
+#if ENG_CELL4Z_FAST
+    if (!fzx_cell4z_fast_decode(dst, c->width, c->height, stream, readable, arena, &tables, arena + FAST_AT, &used)) return false;
+#else
     if (!sh2z_cell4z_decode(dst, c->width, c->height, stream, readable, arena, &tables, &used)) return false;
+#endif
     return used <= (size_t)n * 8u;
 }
 

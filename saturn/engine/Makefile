@@ -87,6 +87,9 @@ ENG_ROSTER_CHECK ?= 0
 # ENG_ROSTER_LOOKUP_CHECK (diagnostic image only): 1 runs every roster slot lookup through the library's search on a copy of the pool and counts differences
 # (fzx_e2_lookup); 2 is its control (a changed tie rule). 0 for every shipping image.
 ENG_ROSTER_LOOKUP_CHECK ?= 0
+# ENG_CELL4Z_FAST: 1 (default) fills roster slots with the pair-table cell4z decoder (cell4z_fast.c, same pixels as sh2z_cell4z_decode, fewer cycles);
+# 0 is the control (the library decoder), kept to measure the gain.
+ENG_CELL4Z_FAST ?= 1
 # Original front-end test mode. Release defaults to fresh-save access.
 FZX_MENU_UNLOCK_ALL ?= 0
 # Guest pack bits 33 (Robotnik) and 34 (Metal Sonic).
@@ -523,7 +526,7 @@ OUTDIR_E1FIELD := $(OUTDIR_E1FIELD)$(if $(filter 1,$(ENG_FX)),-fx$(if $(filter-o
 OUTDIR_E1SCN := -scn$(if $(filter 1,$(FZX_CUP_DIAG_CATALOG)),-gpdiag,)
 OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter 1,$(FZX_MENU_UNLOCK_ALL)),-open,)
 OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter-out 0,$(FZX_GUEST_MASK)),-gm$(FZX_GUEST_MASK),)
-OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter 1,$(ENG_ROSTER)),-ro$(if $(filter-out 0,$(ENG_ROSTER_CHECK)),c$(ENG_ROSTER_CHECK),)$(if $(filter-out 0,$(ENG_ROSTER_LOOKUP_CHECK)),l$(ENG_ROSTER_LOOKUP_CHECK),),)
+OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter 1,$(ENG_ROSTER)),-ro$(if $(filter-out 0,$(ENG_ROSTER_CHECK)),c$(ENG_ROSTER_CHECK),)$(if $(filter-out 0,$(ENG_ROSTER_LOOKUP_CHECK)),l$(ENG_ROSTER_LOOKUP_CHECK),)$(if $(filter 0,$(ENG_CELL4Z_FAST)),f0,),)
 OUTDIR_E1CLOSE := -ab$(E1_CLOSEUP)
 OUTDIR_E1CLOSE := $(OUTDIR_E1CLOSE)$(if $(filter 1,$(E1_CLOSEUP_EARLY)),e,)
 OUTDIR_E1CLOSE := $(OUTDIR_E1CLOSE)$(if $(filter-out 0,$(E1_FIELD)),$(OUTDIR_E1FIELD),)
@@ -748,7 +751,7 @@ SH_SRCS := engine_main.c engine_scene.c engine_path.c \
     $(if $(filter 1,$(FZX_E1_DRIVE)),engine_drive.c ../physics_native.c,) \
     $(if $(filter 1,$(E1_CLOSEUP)),engine_closeup.c ../../src/fzx_vehicle.c ../../src/fzx_vehicle_draw.c,) \
     $(if $(filter-out 0,$(E1_FIELD)),engine_field.c,) $(if $(filter 1,$(ENG_ATTACKS)),engine_attacks.c,) $(if $(filter 1,$(ENG_FX)),engine_fx.c,) \
-    $(if $(filter 1,$(ENG_SCENES)),engine_scenes.c engine_records.c engine_load_fast.c engine_cup.c $(if $(filter 1,$(ENG_MODES)),engine_modes.c engine_mode_entry.c,) $(if $(filter 1,$(ENG_GHOST)),engine_ghost.c engine_ghost_race.c,),) $(if $(filter 1,$(ENG_ROSTER)),engine_roster.c,) \
+    $(if $(filter 1,$(ENG_SCENES)),engine_scenes.c engine_records.c engine_load_fast.c engine_cup.c $(if $(filter 1,$(ENG_MODES)),engine_modes.c engine_mode_entry.c,) $(if $(filter 1,$(ENG_GHOST)),engine_ghost.c engine_ghost_race.c,),) $(if $(filter 1,$(ENG_ROSTER)),engine_roster.c cell4z_fast.c,) \
     $(addprefix $(SH2ZAM_ROOT)/saturn/src/,$(sort $(SH2ZAM_UNITS)))
 ifeq ($(ENG_COUNTDOWN),1)
 ifneq ($(FZX_E1_DRIVE):$(E1_CLOSEUP),1:1)
@@ -936,6 +939,7 @@ endif
 else
 SH_CFLAGS += -I$(G)/$(E1_REBAKE) -I$(G)/$(E1_VEHICLE)
 endif
+SH_CFLAGS += -DENG_CELL4Z_FAST=$(ENG_CELL4Z_FAST)
 # 16 root files plus MACHAB.PAK: the CD loader reads up to 32 root entries (default 16).
 ifeq ($(ENG_P3_UI),1)
 SH_CFLAGS += $$(if $$(filter %/texture_cd.c,$$<),-DFZX_TEXTURE_CD_ROOT_ENTRIES=$(if $(filter 1,$(ENG_SCENES)),416,32),)

@@ -2068,7 +2068,7 @@ bool fzx_race_frame(void) {
 #if ENG_VS_MEASURE
         {   /* the second camera, view and job record, before the slave's kick; counted in the master's physics-side time */
             const uint16_t q0 = cpu_frt_count_get();
-            fzx_vs_prepare(&path.consts, lens, road_pixels, vs_shades2, shown);
+            fzx_vs_prepare(&path.consts, lens, road_pixels, vs_shades2, shown, cam);
             row->phys_ticks = (uint16_t)(row->phys_ticks + (uint16_t)(cpu_frt_count_get() - q0));
         }
 #endif

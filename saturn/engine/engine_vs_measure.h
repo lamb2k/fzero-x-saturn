@@ -62,7 +62,7 @@ extern fzx_vs_job_t fzx_vs_job;
 void fzx_vs_lens(fzx_engine_cam_t *out, const fzx_engine_cam_t *lens);
 void fzx_vs_consts_first(fzx_engine_consts_t *k);
 /* Master, every frame before the slave's kick: the second camera, view and job record. */
-void fzx_vs_prepare(const fzx_engine_consts_t *k, const fzx_engine_cam_t *lens, void *pixels, void *shades, uint32_t tick);
+void fzx_vs_prepare(const fzx_engine_consts_t *k, const fzx_engine_cam_t *lens, void *pixels, void *shades, uint32_t tick, const fzx_engine_cam_t *cam1);
 /* Master, while the slave builds the tracks: the second view's backdrop, sky lines, skyline, floor and clouds (cost only). */
 void fzx_vs_master_view2(const fzx_engine_consts_t *k, uint32_t tick, const void *skyline_vram);
 /* Slave: after the first view's track, the second view's pick and road (engine_main.c holds the pick). */

@@ -7,6 +7,10 @@
 #include "skyline_native.h"
 #include "floor_rbg_native.h"
 #include "clouds_vdp2_native.h"
+#if ENG_VS_LIVE
+#include "engine_closeup.h"
+#include "sh2zam/vdp1_banks_experimental.h"
+#endif
 #include "road_native.h"
 #include "road_stream_native.h"
 #include "slave_road.h"
@@ -35,6 +39,10 @@ static vdp1_cmdt_t pre2[FZX_SLAVE_ROAD_RESERVE] __attribute__((section(".bss.low
 static fzx_floor_rbg_t floor2 __attribute__((section(".bss.lowcold.vs_floor2")));
 static fzx_clouds_rbg_t clouds2 __attribute__((section(".bss.lowcold.vs_clouds2")));
 static uint32_t pre2_n;
+#if ENG_VS_LIVE
+static void vs_cars_build(void);
+#endif
+static const fzx_engine_cam_t *vs_cam1;
 #if ENG_VS_LIVE
 static bool floor2_ok;
 bool fzx_vs_floor2_stage(void *rp, void *window) {
@@ -78,7 +86,8 @@ void fzx_vs_consts_first(fzx_engine_consts_t *k) {
     fzx_vs_p2_reset();
 }
 
-void fzx_vs_prepare(const fzx_engine_consts_t *k, const fzx_engine_cam_t *lens, void *pixels, void *shades, uint32_t tick) {
+void fzx_vs_prepare(const fzx_engine_consts_t *k, const fzx_engine_cam_t *lens, void *pixels, void *shades, uint32_t tick, const fzx_engine_cam_t *cam1) {
+    vs_cam1 = cam1;
     fzx_vs_cfg[7] = tick;
     if (!ENG_VS_SECOND) return;
     const uint16_t t0 = cpu_frt_count_get();
@@ -139,6 +148,8 @@ void fzx_vs_master_view2(const fzx_engine_consts_t *k, uint32_t tick, const void
         pre2_n = 1u + n + f;
         if (counting) { fzx_vs_master[9][0] += n; fzx_vs_master[8][0] += f; }
         LAP(3);
+        vs_cars_build();
+        LAP(4);
         if (counting) {
             const uint32_t d = (uint16_t)(cpu_frt_count_get() - s0);
             fzx_vs_master[5][0] += d; if (d > fzx_vs_master[5][1]) fzx_vs_master[5][1] = d;
@@ -181,15 +192,73 @@ void fzx_vs_master_view2(const fzx_engine_consts_t *k, uint32_t tick, const void
 #undef LAP
 }
 
+
+#if ENG_VS_LIVE
+/* The two humans as 3D cars in both views (the closeup pose draw; the other human in each view and the second view's own car).
+ * Slots: the first view's field cars take 1.., so the second machine in the first view is slot 3, its own car in the second view 4, the
+ * first machine in the second view 5 (a slot's shade tables are written per car, so no two cars share one in a frame). The 3D model is
+ * the resident pack's (the first player's machine) for both humans in this draft. */
+extern sh2z_vdp1_banks_t fzx_dbank_banks;
+extern const sh2z_vd_body_t *fzx_drive_body(void);
+extern const sh2z_vd_body_t *fzx_vs_body2(void);
+enum { VS_CAR_CMDS = 96u };
+static vdp1_cmdt_t vs_car1[VS_CAR_CMDS], vs_car2[2u * VS_CAR_CMDS], vs_clip1;
+static unsigned vs_car1_n, vs_car2_n;
+static void pose_of(const sh2z_vd_body_t *b, int32_t pos[3], int16_t basis[3][3]) {
+    for (unsigned c = 0; c < 3u; ++c) {
+        pos[c] = b->pos[c];
+        for (unsigned r = 0; r < 3u; ++r) basis[r][c] = (int16_t)((b->body[r][c] + (1 << 15)) >> 16);
+    }
+}
+static int64_t dist2(const int32_t a[3], const int32_t b[3]) {
+    int64_t s = 0;
+    for (unsigned c = 0; c < 3u; ++c) { const int64_t d = ((int64_t)a[c] - b[c]) >> 8; s += d * d; }
+    return s;
+}
+static void vs_cars_build(void) {
+    const uint32_t bank = sh2z_vdp1_banks_bank(&fzx_dbank_banks);
+    int32_t p1[3], p2[3]; int16_t b1[3][3], b2[3][3];
+    pose_of(fzx_drive_body(), p1, b1); pose_of(fzx_vs_body2(), p2, b2);
+    fzx_closeup_lod = 1u;
+    vs_car1_n = fzx_closeup_draw_pose(vs_car1, VS_CAR_CMDS, &fzx_native_view, vs_cam1, bank, 3u, p2, b2);
+    /* the second view: the farther machine first (painter's order from this view's eye) */
+    const bool own_far = dist2(p2, fzx_vs_cam2.eye) > dist2(p1, fzx_vs_cam2.eye);
+    unsigned n = 0;
+    for (unsigned k = 0; k < 2u; ++k) {
+        const bool own = (k == 0) == own_far;
+        n += fzx_closeup_draw_pose(vs_car2 + n, VS_CAR_CMDS, &fzx_vs_view2, &fzx_vs_cam2, bank, own ? 4u : 5u, own ? p2 : p1, own ? b2 : b1);
+    }
+    vs_car2_n = n;
+    memset(&vs_clip1, 0, sizeof(vs_clip1)); vdp1_cmdt_user_clip_coord_set(&vs_clip1);
+    vs_clip1.cmd_xa = fzx_native_view.clip[0]; vs_clip1.cmd_ya = fzx_native_view.clip[1];
+    vs_clip1.cmd_xc = fzx_native_view.clip[2] - 1; vs_clip1.cmd_yc = fzx_native_view.clip[3] - 1;
+}
+#endif
+
 /* Master, after the slave's job is done: the second view's skyline and road commands for the list (ENG_VS_DRAW). */
 unsigned fzx_vs_append(vdp1_cmdt_t *out, unsigned capacity) {
     const uint32_t raw2 = *(volatile uint32_t *)((uintptr_t)&fzx_vs_slave[2] | 0x20000000u); /* the slave wrote it: through the cache-through window */
     const unsigned n2 = raw2 > FZX_ROAD_STREAM_MAX_DRAWS + 8u ? 0u : raw2;
+#if ENG_VS_LIVE
+    /* [first view: its clip, the second machine's car] [second view: clip, skyline, floor polygons, road, cars] */
+    const unsigned need_fixed = 1u + vs_car1_n + pre2_n + vs_car2_n;
+    if (need_fixed >= capacity) { ++fzx_vs_cfg[6]; return 0u; }
+    const unsigned take = n2 > capacity - need_fixed ? capacity - need_fixed : n2;
+    if (take < n2) fzx_vs_cfg[6] += 1u;
+    unsigned at = 0;
+    out[at++] = vs_clip1;
+    memcpy(out + at, vs_car1, vs_car1_n * sizeof(vdp1_cmdt_t)); at += vs_car1_n;
+    memcpy(out + at, pre2, pre2_n * sizeof(vdp1_cmdt_t)); at += pre2_n;
+    memcpy(out + at, (const void *)((uintptr_t)cmds2 | 0x20000000u), take * sizeof(vdp1_cmdt_t)); at += take;
+    memcpy(out + at, vs_car2, vs_car2_n * sizeof(vdp1_cmdt_t)); at += vs_car2_n;
+    return at;
+#else
     if (pre2_n >= capacity) return 0u;
     const unsigned take = n2 > capacity - pre2_n ? capacity - pre2_n : n2; /* a longer road is cut at the list's room (the farthest pieces are first in the list, so the nearest are lost: a measurement of command time, not a picture) */
     if (take < n2) fzx_vs_cfg[6] += 1u;
     memcpy(out, pre2, pre2_n * sizeof(vdp1_cmdt_t));
     memcpy(out + pre2_n, (const void *)((uintptr_t)cmds2 | 0x20000000u), take * sizeof(vdp1_cmdt_t));
+#endif
 #ifdef ENG_VS_DBG
     if (pre2_n + take + 2u <= capacity) {   /* debug: flat boxes: red after the block, green inside the block's start */
         static const int16_t box[2][4] = { { 20, 150, 120, 190 }, { 130, 150, 230, 190 } };

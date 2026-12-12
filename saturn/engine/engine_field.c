@@ -1,6 +1,7 @@
 /* Engine E1 close-up 3D-N test: the rival field (see engine_field.h). */
 #include <string.h>
 #include "engine_field.h"
+#include "engine_vs.h"
 #ifdef FZX_ATK_HOST_TESTS
 extern uint32_t fzx_host_seed;   /* fzx-atk --seed (tools/attacks_host): 0 keeps the engine's own seeds */
 #define FIELD_SEED_OF(def) (fzx_host_seed ? fzx_host_seed : (def))
@@ -536,6 +537,10 @@ bool fzx_field_load(const sh2z_vd_track_t *track, const sh2z_vd_body_t *player) 
 #if ENG_MODES
     mode_now = fzx_mode_rules(fzx_session.menu_mode);
     field_solo = mode_now && !mode_now->field;
+#if defined(ENG_VS_LIVE) && ENG_VS_LIVE
+    extern fzx_vs_entry_t fzx_vs_entry;
+    if (!fzx_vs_entry.com_enabled) field_solo = true;   /* VS with COM off: the humans alone (the COM entrants are not built) */
+#endif
     if (field_solo) { fzx_field_report[0] = 1; return true; } /* no line, no rivals: the player alone */
 #endif
     trk = track;
@@ -1014,6 +1019,35 @@ unsigned fzx_field_cars(fzx_field_car_t *out, const sh2z_vd_body_t *player) {
     return FZX_FIELD_CARS;
 }
 
+#if defined(ENG_VS_LIVE) && ENG_VS_LIVE
+/* VS Battle (engine_vs.c): the humans' progress on the field's line and the COM entrants' state. A human's lap is the line view's, with
+ * the player's start-line convention (a body behind the line at the start is lap -1): the same rule player_into_field applies. */
+typedef struct { int32_t last_dist; uint8_t crossed; } vs_prog_t;
+static vs_prog_t vs_prog[2];
+void fzx_vs_progress_reset(void) { memset(vs_prog, 0, sizeof(vs_prog)); }
+int32_t fzx_vs_progress(unsigned human, const sh2z_vd_body_t *p) {
+    sh2z_vd_line_view_t lv;
+    sh2z_vd_line_view(p, trk, &lv);
+    int32_t lap = lv.lap;
+    vs_prog_t *s = &vs_prog[human & 1u];
+    if (!s->crossed) {
+        if (s->last_dist > line.length / 2 && lv.dist < line.length / 2) s->crossed = 1;
+        else if (lv.dist > line.length / 2 && lv.lap == 0) lap = -1;
+        s->last_dist = lv.dist;
+    }
+    return lap * line.length + lv.dist;
+}
+unsigned fzx_vs_com_count(void) { return (fzx_field_report[0] == 1 && !field_solo) ? FZX_FIELD_CARS - 1u : 0u; }
+int32_t fzx_vs_com_progress(unsigned i) { const sh2z_vehicle_t *v = &veh[i + 1u]; return v->t.lap * line.length + v->t.dist; }
+/* The COM's finish time in the race clock (ticks x 50 / 3 ms), -1 while it has not finished; retired: -2. */
+int32_t fzx_vs_com_finish_ms(unsigned i) {
+    const sh2z_vehicle_t *v = &veh[i + 1u];
+    if (v->flags & SH2Z_VEH_RETIRED) return -2;
+    if (!(v->flags & SH2Z_VEH_FINISHED)) return -1;
+    const int32_t t = brain[i + 1u].finish_tick;
+    return t > 0 ? (int32_t)(((int64_t)t * 50) / 3) : 0;
+}
+#endif
 #if defined(ENG_SCENES) && ENG_SCENES
 #if ENG_MODES
 /* Rivals retired right now (Death Race's win rule counts them from the vehicles, not from a tick's report). */

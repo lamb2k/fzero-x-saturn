@@ -6,6 +6,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "engine_scene.h"
+#if ENG_VS_LIVE
+#include "sh2zam/vehicle_dynamics_experimental.h"
+#endif
 
 #ifndef ENG_VS_MEASURE
 #define ENG_VS_MEASURE 0
@@ -71,6 +74,15 @@ extern fzx_view_t fzx_vs_view2;
 #if ENG_VS_LIVE
 /* Master, after fzx_vs_master_view2: view 2's floor rotation table and line window into the cloud stage (parameter B, W1). */
 bool fzx_vs_floor2_stage(void *rp, void *window);
+#endif
+#if ENG_VS_LIVE
+void fzx_vs_begin(uint32_t run_id);          /* every VS run's start (scenes: race begin), a retry included */
+void fzx_vs_update(void);                    /* once a frame after both machines' steps */
+void fzx_vs_quit(void);                      /* the scenes' quit */
+bool fzx_vs_over(void);                      /* both humans have a terminal outcome */
+unsigned fzx_vs_hud_place(unsigned human);
+unsigned fzx_vs_entrants(void);
+const sh2z_vd_body_t *fzx_vs_body2(void);
 #endif
 unsigned fzx_vs_append(vdp1_cmdt_t *out, unsigned capacity);
 void fzx_vs_step2(uint32_t n);

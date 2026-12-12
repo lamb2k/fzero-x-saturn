@@ -82,6 +82,10 @@ static void slave_entry(void){
 #else
     const bool ok=fzx_road_stream_native(a.commands,a.capacity,a.view,a.eye,a.plan,a.pa,a.pb,a.pixels,a.shades,&n);
 #endif
+#if defined(ENG_VS_MEASURE) && ENG_VS_MEASURE
+    extern void fzx_vs_slave_run(void);
+    fzx_vs_slave_run(); /* gate only: the second view's pick and road, counted in this job's ticks */
+#endif
     job.ticks=(uint16_t)(cpu_frt_count_get()-t0);
 #if defined(FZX_ENGINE) && defined(FZX_E1_DRIVE) && FZX_E1_DRIVE
     /* Engine E1: the job's second part (sprite slot fills), timed by its owner. */

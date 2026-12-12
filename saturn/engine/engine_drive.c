@@ -10,6 +10,7 @@
 #include "engine_ghost.h"
 #endif
 #include "engine_drive.h"
+#include "engine_vs_measure.h"
 #include "engine_atk_prof.h"
 #ifndef ENG_COUNTDOWN
 #define ENG_COUNTDOWN 0
@@ -858,6 +859,9 @@ void fzx_drive_step(uint32_t n) {
     ahead.valid = 0;
 #endif
 #endif
+#if ENG_VS_MEASURE
+    fzx_vs_step2(n);
+#endif
     fzx_e1_report[0] = ticks; fzx_e1_report[1] = (uint32_t)body.laps_done; fzx_e1_report[2] = (uint32_t)body.race_time;
     fzx_e1_report[3] = (body.flags & SH2Z_VD_FINISHED) ? 1u : 0u; fzx_e1_report[4] = (uint32_t)body.speed;
     fzx_e1_report[13] = (uint32_t)body.lap_times[0]; fzx_e1_report[14] = (uint32_t)body.lap_times[1];
@@ -988,6 +992,33 @@ void fzx_drive_camera(fzx_engine_cam_t *cam, const fzx_engine_cam_t *lens) {
     uint32_t limited = 0;
     camera_of(cam, lens, &body, &limited);
     fzx_e1_roll_limited += limited;
+}
+#endif
+#if ENG_VS_MEASURE
+/* ENG_VS_MEASURE (gate only): the second player's machine, stepped by the same scripted driver ENG_VS_DELAY ticks after the first
+ * leaves the grid, without contact, effects, sound or the field (its physics step is the cost measured). */
+static sh2z_vd_body_t body2;
+static uint16_t prev_n64_2;
+static uint32_t ticks2;
+void fzx_vs_p2_reset(void) { body2 = course.start; prev_n64_2 = 0; ticks2 = 0; }
+void fzx_vs_step2(uint32_t n) {
+    for (uint32_t k = 0; k < n && ticks2 < RACE_END_TICK; ++k) {
+        uint16_t button = ticks2 >= RACE_START_TICK + ENG_VS_DELAY ? N64_A : 0u;
+        signed char sx = 0;
+        if (body2.intro == 0) sx = driver_stick_of(&body2);
+        sh2z_vd_input_t in;
+        in.held = fzx_phys_buttons_n64(button);
+        in.pressed = fzx_phys_buttons_n64((uint16_t)((prev_n64_2 ^ button) & button));
+        in.released = fzx_phys_buttons_n64((uint16_t)((prev_n64_2 ^ button) & prev_n64_2));
+        in.stick_x = sx; in.stick_y = 0;
+        prev_n64_2 = button;
+        fzx_phys_step(&course, &body2, &fzx_phys_rules, &in);
+        ++ticks2;
+    }
+}
+void fzx_drive_camera2(fzx_engine_cam_t *cam, const fzx_engine_cam_t *lens) {
+    uint32_t limited = 0;
+    camera_of(cam, lens, &body2, &limited);
 }
 #endif
 #if ENG_PICK_AHEAD
@@ -1251,6 +1282,9 @@ static void field_state_reset(void);
 #endif
 void fzx_drive_reset(void) {
     body = course.start; prev_n64 = 0; ticks = 0; finish_timer = 0;
+#if ENG_VS_MEASURE
+    fzx_vs_p2_reset();
+#endif
 #if ENG_PHYS_AHEAD
     ahead.valid = 0;
 #if ENG_PICK_AHEAD

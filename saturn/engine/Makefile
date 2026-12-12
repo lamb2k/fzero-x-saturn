@@ -631,6 +631,17 @@ SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_PICK_AHEAD)),-pka,)
 # the early pick the camera of the state before the prediction (a stale view; the picture must differ).
 ENG_PICK_AHEAD_CONTROL ?= 0
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(ENG_PICK_AHEAD_CONTROL)),-pkc$(ENG_PICK_AHEAD_CONTROL),)
+# ENG_VS_MEASURE (lane claude/vs-measure, GATE-ONLY, never shipped): a second view and a second scripted machine for the VS split-screen
+# cost measurement (engine_vs_measure.c, docs/VS_MEASURE.md). 1: the second view's work runs every frame into scratch buffers (cost only);
+# 0 builds the code as it was (every BIN equals the base's). Needs the drive with ENG_PHYS_AHEAD and ENG_PICK_AHEAD.
+#   ENG_VS_HALF=1  both views are half-height bands (top, bottom; vertical focal and viewport halved, same frustum), 0: both full height
+#   ENG_VS_CLOUDS=1 the second view also prepares its cloud plane (0: the VS arm without clouds; the cost is read from the timer either way)
+#   ENG_VS_DELAY=N the second machine starts N ticks after the first
+ENG_VS_MEASURE ?= 0
+ENG_VS_HALF ?= 1
+ENG_VS_CLOUDS ?= 1
+ENG_VS_DELAY ?= 150
+SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(ENG_VS_MEASURE)),-vsm$(ENG_VS_MEASURE)h$(ENG_VS_HALF)c$(ENG_VS_CLOUDS)d$(ENG_VS_DELAY),)
 # ENG_COUNTDOWN (claude/countdown): the original 3, 2, 1, GO sign on the drive images (engine_countdown.c, docs/COUNTDOWN.md). Its
 # charts (COUNTDN.PAK, COUNTDTX.PAK from generated/countdown_engine) go to VDP1 VRAM below the 3D player's region, its work and
 # metadata to low work RAM ahead of the frame rows; the pose comes from the body and the camera, the panels from body.intro.
@@ -799,6 +810,10 @@ SH_CFLAGS += -DENG_ATK_LAG=$(ENG_ATK_LAG)
 endif
 SH_CFLAGS += -DENG_BAL_CLOUDS=$(ENG_BAL_CLOUDS) -DENG_BAL_EARLY=$(ENG_BAL_EARLY) -DENG_BAL_FORCE=$(ENG_BAL_FORCE) -DENG_BAL_HASH=$(ENG_BAL_HASH) -DENG_BAL_PREWARM=$(ENG_BAL_PREWARM) -DENG_BAL_SPLIT=$(ENG_BAL_SPLIT) -DENG_PHYS_AHEAD=$(ENG_PHYS_AHEAD) -DENG_PICK_AHEAD=$(ENG_PICK_AHEAD) -DENG_PICK_AHEAD_CONTROL=$(ENG_PICK_AHEAD_CONTROL)
 SH_CFLAGS += -DENG_CADENCE_STALL_CONTROL=$(ENG_CADENCE_STALL_CONTROL)
+ifneq ($(ENG_VS_MEASURE),0)
+SH_SRCS += engine_vs_measure.c
+SH_CFLAGS += -DENG_VS_MEASURE=$(ENG_VS_MEASURE) -DENG_VS_HALF=$(ENG_VS_HALF) -DENG_VS_CLOUDS=$(ENG_VS_CLOUDS) -DENG_VS_DELAY=$(ENG_VS_DELAY)
+endif
 SH_CFLAGS += -DENG_PACE=$(ENG_PACE) $(if $(filter 3,$(ENG_PACE)),-DENG_VDP1_INTERVAL=$(ENG_VDP1_INTERVAL),) $(if $(filter 4,$(ENG_PACE)),-DENG_PACE_LEAD=$(ENG_PACE_LEAD) -DENG_PACE_EARLY_CONTROL=$(ENG_PACE_EARLY_CONTROL) -DENG_PACE_HUD_LEAD=$(ENG_PACE_HUD_LEAD),) -DFZX_ENGINE=1 -DFZX_FRAME_PROFILE=1 -DFZX_VDP1_DBANK=$(FZX_VDP1_DBANK) \
     -DFZX_VDP1_DBANK_STALE=$(FZX_VDP1_DBANK_STALE) -DFZX_ROAD_STREAM_CLUT_ALIGN=$(ENG_CLUT_ALIGN) -DENG_CLUT_ALIGN=$(ENG_CLUT_ALIGN) -DENG_CLUT_RACE_CONTROL=$(ENG_CLUT_RACE_CONTROL) -DFZX_ROAD_STREAM_GUARD_MARGIN=$(E0_GUARD_MARGIN) -DFZX_ROAD_STREAM_LINE_START=$(E0_LINE_START) -DFZX_RBG_NEAR0=$(E0_FLOOR_NEAR0) \
     -DFZX_ROAD_STREAM_PHASES=$(E0_PHASES) -DFZX_ROAD_STREAM_FASTTEST=$(E0_FASTTEST) -DFZX_ROAD_STREAM_EMIT32=$(E0_EMIT32) -DE0_ROAD_HASH=$(E0_ROAD_HASH) -DFZX_SCENE_PHASES=$(E0_PHASES) -DFZX_ROAD_STREAM_FAST_CULL=$(E0_FAST_CULL) -DFZX_ROAD_STREAM_LOD_SHIFT=$(E0_LOD_SHIFT) -DFZX_ROAD_STREAM_FAN_FIX=$(E0_FAN_FIX) -DFZX_RBG_LEAN=$(E0_RBG_LEAN) -DFZX_RBG_SHARE=$(E0_PRELUDE_SHARE) -DFZX_RBG_WINDOW=$(E0_PRELUDE_WINDOW) -DFZX_RBG_DIV=$(E0_PRELUDE_DIV) \

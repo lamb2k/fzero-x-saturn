@@ -1,0 +1,165 @@
+/* ENG_VS_MEASURE (lane claude/vs-measure): see engine_vs_measure.h. GATE-ONLY: the second view's work is done for its cost and
+ * thrown away (scratch buffers); nothing here is drawn or shipped. */
+#include "engine_vs_measure.h"
+#if ENG_VS_MEASURE
+#include <string.h>
+#include "sky_native.h"
+#include "skyline_native.h"
+#include "floor_rbg_native.h"
+#include "clouds_vdp2_native.h"
+#include "road_native.h"
+#include "road_stream_native.h"
+#include "slave_road.h"
+#include "fzx_floor_rbg.h"
+#include "fzx_clouds_rbg.h"
+
+extern fzx_view_t fzx_native_view;
+#define NEAR_TICK 420u /* frames from this logic tick on are counted (the gate's race window) */
+
+volatile uint32_t fzx_vs_master[16][2];
+volatile uint32_t fzx_vs_slave[16];
+volatile uint32_t fzx_vs_cfg[8];
+fzx_vs_job_t fzx_vs_job;
+fzx_engine_cam_t fzx_vs_cam2;
+fzx_view_t fzx_vs_view2;
+
+static RefBackdrop bd2;
+static RefSkyline sk2;
+static RefRoadPlan plan2;
+static fzx_engine_consts_t k2;
+static vdp1_cmdt_t cmds2[FZX_ROAD_STREAM_MAX_DRAWS + 8u];
+static vdp1_cmdt_t pre2[FZX_SLAVE_ROAD_RESERVE];
+static uint8_t shades2[FZX_ROAD_STREAM_SHADE_BYTES] __attribute__((aligned(32)));
+static fzx_floor_rbg_t floor2;
+static fzx_clouds_rbg_t clouds2;
+static int16_t orig_clip[4];
+static int32_t orig_center_y;
+
+void fzx_vs_lens(fzx_engine_cam_t *out, const fzx_engine_cam_t *lens) {
+    *out = *lens;
+#if ENG_VS_HALF
+    out->focal[1] = lens->focal[1] / 2; /* the same frustum squashed into a band half as tall, as the original's two-player viewports */
+#endif
+}
+
+void fzx_vs_consts_first(fzx_engine_consts_t *k) {
+    memset((void *)fzx_vs_master, 0, sizeof(fzx_vs_master));
+    memset((void *)fzx_vs_slave, 0, sizeof(fzx_vs_slave));
+    memcpy(orig_clip, k->clip, sizeof(orig_clip));
+    orig_center_y = k->center[1];
+#if ENG_VS_HALF
+    const int mid = (orig_clip[1] + orig_clip[3]) / 2;
+    k->viewport[1] /= 2;
+    k->center[1] = orig_center_y / 2;
+    k->clip[3] = (int16_t)mid;
+    fzx_vs_cfg[3] = (uint32_t)(mid - orig_clip[1]); fzx_vs_cfg[4] = (uint32_t)(orig_clip[3] - mid);
+    fzx_vs_cfg[5] = (uint32_t)mid; fzx_vs_cfg[6] = (uint32_t)orig_clip[3];
+#else
+    fzx_vs_cfg[3] = (uint32_t)(orig_clip[3] - orig_clip[1]); fzx_vs_cfg[4] = fzx_vs_cfg[3];
+#endif
+    fzx_vs_cfg[0] = ENG_VS_HALF; fzx_vs_cfg[1] = ENG_VS_CLOUDS; fzx_vs_cfg[2] = ENG_VS_DELAY;
+    fzx_vs_p2_reset();
+}
+
+void fzx_vs_prepare(const fzx_engine_consts_t *k, const fzx_engine_cam_t *lens, void *pixels, void *shades, uint32_t tick) {
+    (void)shades;
+    const uint16_t t0 = cpu_frt_count_get();
+    fzx_drive_camera2(&fzx_vs_cam2, lens);
+    k2 = *k;
+#if ENG_VS_HALF
+    {
+        const int mid = (orig_clip[1] + orig_clip[3]) / 2;
+        k2.clip[1] = (int16_t)mid; k2.clip[3] = orig_clip[3];
+        k2.center[1] = k->center[1] + (int32_t)((orig_clip[3] - mid) << 16);
+    }
+#endif
+    fzx_engine_view(&fzx_vs_view2, &fzx_vs_cam2, &k2);
+    fzx_vs_job.view = &fzx_vs_view2; fzx_vs_job.cam = &fzx_vs_cam2; fzx_vs_job.plan = &plan2;
+    for (unsigned i = 0; i < 3u; ++i) fzx_vs_job.eye[i] = fzx_vs_cam2.eye[i];
+    fzx_vs_job.pa = k->pa; fzx_vs_job.pb = k->pb;
+    fzx_vs_job.commands = cmds2; fzx_vs_job.capacity = (unsigned)(sizeof(cmds2) / sizeof(cmds2[0]));
+    fzx_vs_job.pixels = pixels; fzx_vs_job.shades = shades2;
+    fzx_vs_cfg[7] = tick;
+    fzx_vs_job.armed = 1u;
+    if (tick >= NEAR_TICK) {
+        const uint32_t d = (uint16_t)(cpu_frt_count_get() - t0);
+        fzx_vs_master[7][0] += d; if (d > fzx_vs_master[7][1]) fzx_vs_master[7][1] = d;
+        fzx_vs_master[12][0] += 1u;
+    }
+}
+
+static bool count_emit(void *context, const fzx_floor_polygon_t *q) { (void)q; ++*(uint32_t *)context; return true; }
+
+#define ACC(i, v) do { if (counting) { const uint32_t d_ = (v); fzx_vs_master[i][0] += d_; if (d_ > fzx_vs_master[i][1]) fzx_vs_master[i][1] = d_; } } while (0)
+
+void fzx_vs_master_view2(const fzx_engine_consts_t *k, uint32_t tick, const void *skyline_vram) {
+    (void)k;
+    const bool counting = tick >= NEAR_TICK;
+    const uint16_t s0 = cpu_frt_count_get();
+    uint16_t m = s0, now;
+#define LAP(i) do { now = cpu_frt_count_get(); ACC(i, (uint16_t)(now - m)); m = now; } while (0)
+    (void)fzx_engine_backdrop(&bd2, &fzx_vs_cam2, &k2, tick);
+    (void)fzx_engine_skyline(&sk2, &fzx_vs_cam2);
+    LAP(0);
+    /* The sky lines are re-run on the first view's own inputs: the same computation at the same size, and the staged lines come out
+     * unchanged (a second view would write its band; this stand-in keeps the first view's picture whole). */
+    (void)fzx_clouds_sky_lines(&fzx_native_view, &fzx_source_backdrop);
+    LAP(1);
+    {
+        uint32_t n = 0;
+        RefSkyline keep = fzx_source_skyline;
+        fzx_source_skyline = sk2;
+        (void)fzx_skyline_native(pre2, FZX_SLAVE_ROAD_RESERVE - 1u, &fzx_vs_view2, skyline_vram, &n);
+        fzx_source_skyline = keep;
+        if (counting) fzx_vs_master[9][0] += n;
+    }
+    LAP(2);
+    {
+        uint32_t n = 0;
+        (void)fzx_floor_rbg_prepare(&fzx_vs_view2, &bd2, &floor2, count_emit, &n);
+        if (counting) fzx_vs_master[8][0] += n;
+    }
+    LAP(3);
+#if ENG_VS_CLOUDS
+    {
+        uint32_t n = 0;
+        (void)fzx_clouds_rbg_prepare(&fzx_vs_view2, &bd2, &clouds2, count_emit, &n);
+        if (counting) fzx_vs_master[10][0] += n;
+    }
+    LAP(4);
+#endif
+    if (counting) {
+        const uint32_t d = (uint16_t)(cpu_frt_count_get() - s0);
+        fzx_vs_master[5][0] += d; if (d > fzx_vs_master[5][1]) fzx_vs_master[5][1] = d;
+    }
+#undef LAP
+}
+
+/* Slave: the second view's pick and road after the first view's, inside the same job. */
+void fzx_vs_slave_run(void) {
+    if (!fzx_vs_job.armed) return;
+    const uint16_t t0 = cpu_frt_count_get();
+    const bool pk = fzx_vs_pick2(fzx_vs_job.cam, fzx_vs_job.plan);
+    const uint16_t t1 = cpu_frt_count_get();
+    uint32_t n = 0;
+    bool rd = false;
+    if (pk) rd = fzx_road_stream_native(fzx_vs_job.commands, fzx_vs_job.capacity, fzx_vs_job.view, fzx_vs_job.eye,
+                                        (const RefRoadPlan *)fzx_vs_job.plan, fzx_vs_job.pa, fzx_vs_job.pb, fzx_vs_job.pixels,
+                                        fzx_vs_job.shades, &n);
+    const uint16_t t2 = cpu_frt_count_get();
+    const uint32_t pt = (uint16_t)(t1 - t0), rt = (uint16_t)(t2 - t1);
+    fzx_vs_slave[0] = pt; fzx_vs_slave[1] = rt; fzx_vs_slave[2] = n;
+    fzx_vs_slave[3] = ((const RefRoadPlan *)fzx_vs_job.plan)->visible_chunks;
+    fzx_vs_slave[4] = ((const RefRoadPlan *)fzx_vs_job.plan)->count;
+    fzx_vs_slave[12] += pk ? 0u : 1u; fzx_vs_slave[13] += rd ? 0u : 1u;
+    ++fzx_vs_slave[5];
+    if (fzx_vs_cfg[7] >= NEAR_TICK) {
+        fzx_vs_slave[6] += pt; fzx_vs_slave[7] += rt; fzx_vs_slave[10] += n; fzx_vs_slave[14] += fzx_vs_slave[3];
+        if (pt > fzx_vs_slave[8]) fzx_vs_slave[8] = pt;
+        if (rt > fzx_vs_slave[9]) fzx_vs_slave[9] = rt;
+        if (n > fzx_vs_slave[11]) fzx_vs_slave[11] = n;
+        if (fzx_vs_slave[3] > fzx_vs_slave[15]) fzx_vs_slave[15] = fzx_vs_slave[3];
+    }
+    fzx_vs_job.armed = 0u;
+}
+#endif

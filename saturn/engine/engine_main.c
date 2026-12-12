@@ -35,6 +35,7 @@
 #endif
 #if FZX_E1_DRIVE
 #include "engine_drive.h"
+#include "engine_vs_measure.h"
 #include "engine_atk_prof.h"
 #endif
 #ifndef E1_CLOSEUP
@@ -678,6 +679,19 @@ static void commands_init(void) {
 }
 
 #include "engine_pick_body.h"
+#if ENG_VS_MEASURE
+/* The second view's pick (slave): the same pick on the second camera into its own plan, with its own cap state. */
+bool fzx_vs_pick2(const fzx_engine_cam_t *cam, const void *plan_out) {
+    const fzx_engine_cam_t *const keep = job_cam;
+    uint32_t save[6];
+    for (unsigned i = 0; i < 6u; ++i) save[i] = fzx_e0_pick[i];
+    job_cam = cam; vs_pick_out = (RefRoadPlan *)(void *)(uintptr_t)plan_out; vs_view = 1u;
+    const bool ok = fzx_engine_slave_pick();
+    vs_view = 0u; vs_pick_out = 0; job_cam = keep;
+    for (unsigned i = 0; i < 6u; ++i) fzx_e0_pick[i] = save[i];
+    return ok;
+}
+#endif
 
 /* The slave's job after the track build (slave_road.c, E1): sprite slot fills. */
 #if FZX_E1_DRIVE && E1_FIELD && E2_EARLY
@@ -1364,6 +1378,13 @@ static void build(row_t *row, const fzx_engine_cam_t *cam, uint32_t tick, uint16
         if (fx_mine[j]) fzx_fx_job(j);
     }
 #endif
+#if ENG_VS_MEASURE
+    {   /* the second view's prelude on the master, in the time it would wait for the slave's tracks */
+        const uint16_t q1 = cpu_frt_count_get();
+        fzx_vs_master_view2(&path.consts, tick, skyline_vram);
+        row->phys_ticks = (uint16_t)(row->phys_ticks + (uint16_t)(cpu_frt_count_get() - q1));
+    }
+#endif
     const uint16_t t1 = cpu_frt_count_get();
 #if E0_QUEUE_STRESS
     road_count = 0;
@@ -1865,6 +1886,14 @@ void fzx_race_load(void) {
 #endif
 #if ENG_SCENES
     scn_hz = hz; scn_lens = lens;
+#if ENG_VS_MEASURE
+    {   /* gate only: both views are half-height bands (ENG_VS_HALF) */
+        static fzx_engine_cam_t lens_vs;
+        fzx_vs_consts_first(&path.consts);
+        fzx_vs_lens(&lens_vs, lens);
+        scn_lens = &lens_vs;
+    }
+#endif
     SCN_STAMP(6);
 }
 
@@ -2003,6 +2032,13 @@ bool fzx_race_frame(void) {
 #endif
 #if E1_FIELD
         row->rival_ticks = (uint16_t)fzx_field_sim_ticks;
+#endif
+#if ENG_VS_MEASURE
+        {   /* the second camera, view and job record, before the slave's kick; counted in the master's physics-side time */
+            const uint16_t q0 = cpu_frt_count_get();
+            fzx_vs_prepare(&path.consts, lens, road_pixels, 0, shown);
+            row->phys_ticks = (uint16_t)(row->phys_ticks + (uint16_t)(cpu_frt_count_get() - q0));
+        }
 #endif
         const uint16_t w0 = cpu_frt_count_get();
         before_slave();

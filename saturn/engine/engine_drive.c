@@ -1067,13 +1067,19 @@ bool fzx_drive_camera_ahead(fzx_engine_cam_t *cam, const fzx_engine_cam_t *lens)
 #define SHADOW_H 16u
 #define VDP1_VRAM_BASE 0x25C00000u
 #define CT(p) ((__typeof__(p))((uintptr_t)(p) | CPU_CACHE_THROUGH))
+/* 1 ms at FRT/128. The roster pool's fast cell decoder does a picture's fills in about 0.81 ms (model and Ymir), so with it the budget is 170 ticks: the same fills a picture, less time. */
+#if E2_ROSTER && ENG_ROSTER && ENG_CELL4Z_FAST
+#define FILL_BUDGET_TICKS_ 170u
+#else
+#define FILL_BUDGET_TICKS_ 210u
+#endif
 #if E1_CLOSEUP == 2
 /* Arm B: the near set's header and 128-cell table (2,216 B) need a larger work RAM copy. */
-enum { CLUT_SETS = 60u, POOL_SLOTS = 90u, FILL_MAX = 32u, SET_TABLE_BYTES = 4096u, FILL_BUDGET_TICKS = 170u /* 0.81 ms at FRT/128 */ };
+enum { CLUT_SETS = 60u, POOL_SLOTS = 90u, FILL_MAX = 32u, SET_TABLE_BYTES = 4096u, FILL_BUDGET_TICKS = FILL_BUDGET_TICKS_ };
 volatile uint32_t fzx_ab_cell[3] = { 0xffffu, 0u, 0u }; /* last cell, changes, last scale (Q16 screen px per cell px) */
 volatile uint32_t fzx_ab_cell_frames[128];           /* frames per cell */
 #else
-enum { CLUT_SETS = 60u, POOL_SLOTS = 90u, FILL_MAX = 32u, SET_TABLE_BYTES = 2048u, FILL_BUDGET_TICKS = 170u /* 0.81 ms at FRT/128 */ };
+enum { CLUT_SETS = 60u, POOL_SLOTS = 90u, FILL_MAX = 32u, SET_TABLE_BYTES = 2048u, FILL_BUDGET_TICKS = FILL_BUDGET_TICKS_ };
 #endif
 static const uint32_t pool_sizes[4] = { 512u, 1024u, 1536u, 2304u }, pool_counts[4] = { 40u, 24u, 20u, 6u };
 typedef struct {sh2z_rspr_set_t header;sh2z_rspr_cell_t cell;uint16_t clut[16];uint8_t pixels[SHADOW_W*SHADOW_H/2];} shadow_set_t;

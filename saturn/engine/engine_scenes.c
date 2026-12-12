@@ -354,7 +354,24 @@ static void fault(uint32_t code, const char *text) {
 #define BACKDROP_DIM 12u
 static bool backdrop;
 static unsigned backdrop_count; /* the race's last list length (END included) */
+#if defined(E2_DIAG) && E2_DIAG == 5
+/* Diagnostic (race-audio LOAD picture row): the last manager events of a load: [0] tag, [1] video fields, [2] FRT, [3] value. */
+enum { FADE_TRACE_ROWS = 64u };
+#if ENG_LOW_COLD
+__attribute__((section(".bss.lowcold.fade_trace")))
+#endif
+volatile uint32_t fzx_fade_trace[FADE_TRACE_ROWS][4];
+volatile uint32_t fzx_fade_trace_n;
+static void fade_trace(uint32_t tag, uint32_t v) {
+    const uint32_t i = fzx_fade_trace_n++ % FADE_TRACE_ROWS;
+    fzx_fade_trace[i][0] = tag; fzx_fade_trace[i][1] = video_fields_get(); fzx_fade_trace[i][2] = cpu_frt_count_get(); fzx_fade_trace[i][3] = v;
+}
+#define FADE_TRACE(tag, v) fade_trace((tag), (v))
+#else
+#define FADE_TRACE(tag, v) ((void)0)
+#endif
 static void apply_fade(uint32_t level) {
+    FADE_TRACE(2u, level);
     vdp2_ioregs_t *r = vdp2_regs_get();
     const uint16_t v = (uint16_t)((0u - level * 8u) & 0x1FFu); /* -8 per step: 32 = -256 (black) */
     if (backdrop && seq.current == FZX_SCN_RESULTS) {
@@ -2199,6 +2216,7 @@ static void load_tick(void *u, uint32_t s) {
     own_frame();
     vdp1_sync_wait();
     vdp2_sync_wait();
+    FADE_TRACE(1u, 0);
     (void)request(FZX_SCN_RACE, RANK_GOTO);
 }
 static void load_draw(void) {}
@@ -2645,6 +2663,7 @@ void fzx_scn_main(void) {
         if (menu_frame_prev && steps > fzx_scn_ctl[6]) fzx_scn_ctl[6] = steps;
         if (menu_frame_prev && steps > 2u) { ++fzx_scn_ctl[7]; fzx_scn_gap_at[fzx_scn_ctl[7] & 7u] = (menu_scene_prev << 16) | menu_phase_prev << 8 | steps; }
         frame_fields = now;
+        FADE_TRACE(3u, steps);
         if (steps == 0u) steps = 1u;
         if (steps > 4u) steps = 4u;
         steps_this_frame = steps;

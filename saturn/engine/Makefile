@@ -90,8 +90,6 @@ ENG_ROSTER_LOOKUP_CHECK ?= 0
 # ENG_CELL4Z_FAST: 1 (default) fills roster slots with the pair-table cell4z decoder (cell4z_fast.c, same pixels as sh2z_cell4z_decode, fewer cycles);
 # 0 is the control (the library decoder), kept to measure the gain.
 ENG_CELL4Z_FAST ?= 1
-# E2_FAR_HYST (needs E2_ROSTER=1): a rival that drew its far set keeps it until its near-set scale passes the threshold by 1/2^E2_FAR_HYST (4: a sixteenth); 0 is the plain threshold.
-E2_FAR_HYST ?= 4
 # Original front-end test mode. Release defaults to fresh-save access.
 FZX_MENU_UNLOCK_ALL ?= 0
 # Guest pack bits 33 (Robotnik) and 34 (Metal Sonic).
@@ -941,7 +939,7 @@ endif
 else
 SH_CFLAGS += -I$(G)/$(E1_REBAKE) -I$(G)/$(E1_VEHICLE)
 endif
-SH_CFLAGS += -DENG_CELL4Z_FAST=$(ENG_CELL4Z_FAST) -DE2_FAR_HYST=$(if $(filter 1,$(E2_ROSTER)),$(E2_FAR_HYST),0)
+SH_CFLAGS += -DENG_CELL4Z_FAST=$(ENG_CELL4Z_FAST)
 # 16 root files plus MACHAB.PAK: the CD loader reads up to 32 root entries (default 16).
 ifeq ($(ENG_P3_UI),1)
 SH_CFLAGS += $$(if $$(filter %/texture_cd.c,$$<),-DFZX_TEXTURE_CD_ROOT_ENTRIES=$(if $(filter 1,$(ENG_SCENES)),416,32),)

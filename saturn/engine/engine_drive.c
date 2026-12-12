@@ -1007,7 +1007,7 @@ static uint16_t prev_n64_2;
 static uint32_t ticks2;
 #if ENG_VS_LIVE
 volatile uint32_t fzx_vs_pad2_override;
-volatile int32_t fzx_vs_cfg2[4];   /* gate pokes: [0] scripted start delay (ticks), [1] scripted boost period (0 none), [2] retire tick (0 none) */
+volatile int32_t fzx_vs_cfg2[4];   /* gate pokes: [0] scripted start delay (ticks), [1] scripted boost period (0 none), [2] retire tick (0 none), [3] grid offset to the left (units; 0: 12 for a pad 2, none for the scripted machine) */
 static FzxPadState pad_state2;
 #ifndef FZX_VS_GRID_OFFSET
 #define FZX_VS_GRID_OFFSET 12 /* units to the left of the first machine at the grid */
@@ -1020,7 +1020,12 @@ void fzx_vs_p2_reset(void) {
 #if ENG_VS_LIVE
     memset(&pad_state2, 0, sizeof(pad_state2));
     /* The grid: the second machine to the left of the first (the body frame's left row, Q30). */
-    for (unsigned c = 0; c < 3u; ++c) body2.pos[c] += (int32_t)(((int64_t)body2.body[2][c] * (FZX_VS_GRID_OFFSET << 16)) >> 30);
+    {   /* a person on pad 2 starts beside the first machine; the gate's scripted second machine (no pad 2) starts on the same spot unless poked (cfg2[3]) */
+        smpc_peripheral_digital_t dg = {0};
+        smpc_peripheral_digital_port(2, &dg);
+        const int32_t off = fzx_vs_cfg2[3] ? fzx_vs_cfg2[3] : (dg.connected ? FZX_VS_GRID_OFFSET : 0);
+        for (unsigned c = 0; c < 3u; ++c) body2.pos[c] += (int32_t)(((int64_t)body2.body[2][c] * ((int64_t)off << 16)) >> 30);
+    }
 #endif
 }
 void fzx_vs_step2(uint32_t n) {

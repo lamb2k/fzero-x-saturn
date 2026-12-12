@@ -1311,7 +1311,11 @@ void fzx_drive_slave_fill(void) {
     const uint32_t count = fill_count;
     uint32_t done = 0, bytes = 0;
     while (done < count) {
+#if defined(ENG_FILL_BYTES) && ENG_FILL_BYTES
+        if (done && bytes >= ENG_FILL_BYTES) break; /* a count of bytes, not of time: which fills a job does never depends on the CPUs' timing */
+#else
         if (done && (uint16_t)(cpu_frt_count_get() - t0) >= FILL_BUDGET_TICKS) break;
+#endif
         const fill_t f = fill_queue[done];
         if (!sh2z_scache_live(c, f.slot)) { (void)sh2z_scache_abandon(c, f.slot); ++fzx_e1_cache[8]; ++done; continue; }
 #if E2_ROSTER && ENG_ROSTER

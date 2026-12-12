@@ -610,6 +610,9 @@ SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 00000,$(BAL_SWITCHES)),-bal$(
 # E2_DIAG (claude/speed-8): diagnostic builds only, never shipped; 1 skips the roster fill's mirror pass, 2 skips the roster fill's decode (pictures wrong).
 E2_DIAG ?= 0
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(E2_DIAG)),-dg$(E2_DIAG),)
+# ENG_FILL_BYTES (claude/speed-8): empty = the code's default (engine_drive.c); a number sets the slave fill job's byte budget (a job stops after the fill that reaches it).
+ENG_FILL_BYTES ?=
+SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(ENG_FILL_BYTES),-fb$(ENG_FILL_BYTES),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(ENG_BAL_SPLIT)),s$(ENG_BAL_SPLIT),)
 # ENG_PHYS_AHEAD (claude/speed-5): the next frame's physics ticks are computed in the master's idle time at the end of the
 # frame (engine_drive.c); the step takes them when the tick count, the start and the pad word agree. 0: steps in the frame.
@@ -672,6 +675,9 @@ IMAGE_1ST_READ_BIN := A.BIN
 
 include $(YAUL_INSTALL_ROOT)/share/build.pre.mk
 SH_CFLAGS += -DE2_DIAG=$(E2_DIAG)
+ifneq ($(ENG_FILL_BYTES),)
+SH_CFLAGS += -DENG_FILL_BYTES=$(ENG_FILL_BYTES)
+endif
 SH_CFLAGS += -DFZX_ROAD_STREAM_PIECE_CULL=$(ENG_PIECE_CULL) -DENG_PIECE_CULL=$(ENG_PIECE_CULL) -DENG_PIECE_CULL_ON=$(ENG_PIECE_CULL_ON) -DENG_PIECE_CULL_OFF=$(ENG_PIECE_CULL_OFF)
 
 ifneq ($(FZX_CD_TRACE),0)

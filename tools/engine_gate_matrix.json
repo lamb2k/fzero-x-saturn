@@ -31,7 +31,11 @@
  },
  "practice": {
   "checkpoint_period": 256,
-  "end_tick": 3780
+  "end_tick": 3780,
+  "guests": {
+   "33": 14,
+   "34": 6
+  }
  },
  "images": {
   "scenes-gp": {
@@ -1162,6 +1166,16 @@
    "clear": "no"
   },
   {
+   "name": "ctl-cup-guest",
+   "check": "cup",
+   "how": "the Jack Cup checked against the guests on the wrong rivals (gp_order --guests 14:34,6:33): the entrants' guest machines fail",
+   "image": "scenes-gp",
+   "kind": "cup",
+   "reuse": "cup-jack",
+   "mutate": "none",
+   "guests": "14:34,6:33"
+  },
+  {
    "name": "ctl-unlock-open",
    "check": "unlock",
    "how": "the unlock script on the image with everything unlocked: the fresh-save lock checks fail",
@@ -1591,6 +1605,26 @@
    "course": "mute-city-1",
    "reuse": "practice-mute-city-1",
    "mutate": "roster"
+  },
+  {
+   "name": "ctl-pr-guest",
+   "check": "fixture",
+   "how": "a copy of the observed sprite families with the guest family moved to a rival that does not start on its grid place (or, in an image with no guests, a guest family on every rival): the fixture fails",
+   "image": "scenes-drv",
+   "kind": "practice",
+   "course": "mute-city-1",
+   "reuse": "practice-mute-city-1",
+   "mutate": "guest"
+  },
+  {
+   "name": "ctl-pr-noguest",
+   "check": "fixture",
+   "how": "a copy of the observed sprite families with the guests left out (every rival drawn as its own machine): the fixture fails",
+   "image": "scenes-drv",
+   "kind": "practice",
+   "course": "mute-city-1",
+   "reuse": "practice-mute-city-1",
+   "mutate": "noguest"
   },
   {
    "name": "ctl-pr-energy",

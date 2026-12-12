@@ -1029,10 +1029,11 @@ unsigned fzx_field_retired_now(void) {
  * floats (the projection's units cancel). The field keeps no rank at retirement: a retired
  * car's rank at the trigger stands in for it. */
 #include "engine_cup.h"
+#include "engine_guest.h"
 bool fzx_field_entrants(fzx_entrants_t *out, uint8_t player_machine, uint8_t player_skin) {
     uint8_t machine[FZX_ENTRANTS_MAX] = { 0 };
 #if E2_PACK
-    for (unsigned i = 1; i < FZX_FIELD_CARS; ++i) machine[i] = (uint8_t)fzx_rivals_field[i][5];
+    for (unsigned i = 1; i < FZX_FIELD_CARS; ++i) machine[i] = (uint8_t)fzx_guest_machine(i, (uint32_t)fzx_rivals_field[i][5]);
 #else
     for (unsigned i = 1; i < FZX_FIELD_CARS; ++i) machine[i] = (uint8_t)(i % 30u);
 #endif

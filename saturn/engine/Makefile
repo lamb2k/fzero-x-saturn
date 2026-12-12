@@ -99,6 +99,13 @@ else
 # 33 Robotnik, 34 Metal Sonic). Owner 2026-11-19 (O-078): both locked in the test build.
 FZX_GUEST_MASK ?= 0
 endif
+# ENG_GUEST_RIVAL (needs ENG_ROSTER=1): Dr. Robotnik and Metal Sonic race as rivals, each when its FZX_GUEST_MASK bit (33, 34) is set: their roster
+# sets (families 33, 34: keys grobos0, gmetals0) are drawn for rival ids ENG_GUEST_R (Robotnik, 14) and ENG_GUEST_M (Metal Sonic, 6): the two rivals
+# that start directly ahead of the player in the Standard grid. Looks only: the row's machine, physics and attacks are unchanged.
+# 0 (and any image whose mask has no guest bit) leaves the image as it was.
+ENG_GUEST_RIVAL ?= $(if $(filter 1,$(ENG_ROSTER)),$(if $(filter-out 0,$(FZX_GUEST_MASK)),1,0),0)
+ENG_GUEST_R ?= 14
+ENG_GUEST_M ?= 6
 # Diagnostic class selection. The player catalog admits Standard Jack GP (C-104).
 FZX_CUP_DIAG_CATALOG ?= 0
 # Engine gate control (tools/engine_gate.py ctl-menus): 1 links a probe that holds one menu frame for 3 fields
@@ -526,7 +533,7 @@ OUTDIR_E1FIELD := $(OUTDIR_E1FIELD)$(if $(filter 1,$(ENG_FX)),-fx$(if $(filter-o
 OUTDIR_E1SCN := -scn$(if $(filter 1,$(FZX_CUP_DIAG_CATALOG)),-gpdiag,)
 OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter 1,$(FZX_MENU_UNLOCK_ALL)),-open,)
 OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter-out 0,$(FZX_GUEST_MASK)),-gm$(FZX_GUEST_MASK),)
-OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter 1,$(ENG_ROSTER)),-ro$(if $(filter-out 0,$(ENG_ROSTER_CHECK)),c$(ENG_ROSTER_CHECK),)$(if $(filter-out 0,$(ENG_ROSTER_LOOKUP_CHECK)),l$(ENG_ROSTER_LOOKUP_CHECK),)$(if $(filter 0,$(ENG_CELL4Z_FAST)),f0,),)
+OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter 1,$(ENG_ROSTER)),-ro$(if $(filter-out 0,$(ENG_ROSTER_CHECK)),c$(ENG_ROSTER_CHECK),)$(if $(filter-out 0,$(ENG_ROSTER_LOOKUP_CHECK)),l$(ENG_ROSTER_LOOKUP_CHECK),)$(if $(filter 0,$(ENG_CELL4Z_FAST)),f0,)$(if $(filter 1,$(ENG_GUEST_RIVAL)),g$(ENG_GUEST_R)x$(ENG_GUEST_M),),)
 OUTDIR_E1CLOSE := -ab$(E1_CLOSEUP)
 OUTDIR_E1CLOSE := $(OUTDIR_E1CLOSE)$(if $(filter 1,$(E1_CLOSEUP_EARLY)),e,)
 OUTDIR_E1CLOSE := $(OUTDIR_E1CLOSE)$(if $(filter-out 0,$(E1_FIELD)),$(OUTDIR_E1FIELD),)
@@ -932,9 +939,9 @@ $(error Missing or stale C8 title/course art: $(C8_ART_CHECK))
 endif
 SH_CFLAGS += -I$(G)/$(ENG_TITLE_ART) -I$(G)/c8_cards -I$(G)/menu_pages -I$(G)/cup_ui -I$(G)/machine_grid -I$(G)/machine_settings -I$(G)/guest_mach3d
 SH_SRCS += machine_tuning.c
-SH_CFLAGS += -DFZX_MENU_UNLOCK_ALL=$(FZX_MENU_UNLOCK_ALL) -DENG_SCENES=1 -DFZX_CUP_DIAG_CATALOG=$(FZX_CUP_DIAG_CATALOG) -DFZX_GUEST_MASK=$(FZX_GUEST_MASK)ull -I$(G)/mach3d -I$(G)/machine_tuning -I$(G)/select_art -DFZX_CD_STREAM=1 -DFZX_LOAD_VERIFIED=1 -DENG_ROSTER=$(ENG_ROSTER) -DENG_ROSTER_CHECK=$(ENG_ROSTER_CHECK) -DENG_ROSTER_LOOKUP_CHECK=$(ENG_ROSTER_LOOKUP_CHECK) -DENG_SCN_STALL_CONTROL=$(ENG_SCN_STALL_CONTROL) -DENG_MODES=$(ENG_MODES) -DENG_GHOST=$(ENG_GHOST) -I$(G)/roster -DFZX_ROAD_PREP_BAKED=1 -I$(GC)/road_prep -I$(GC)/engine_path_ranges
+SH_CFLAGS += -DFZX_MENU_UNLOCK_ALL=$(FZX_MENU_UNLOCK_ALL) -DENG_SCENES=1 -DFZX_CUP_DIAG_CATALOG=$(FZX_CUP_DIAG_CATALOG) -DFZX_GUEST_MASK=$(FZX_GUEST_MASK)ull -I$(G)/mach3d -I$(G)/machine_tuning -I$(G)/select_art -DFZX_CD_STREAM=1 -DFZX_LOAD_VERIFIED=1 -DENG_ROSTER=$(ENG_ROSTER) -DENG_GUEST_RIVAL=$(ENG_GUEST_RIVAL) -DENG_GUEST_R=$(ENG_GUEST_R) -DENG_GUEST_M=$(ENG_GUEST_M) -DENG_ROSTER_CHECK=$(ENG_ROSTER_CHECK) -DENG_ROSTER_LOOKUP_CHECK=$(ENG_ROSTER_LOOKUP_CHECK) -DENG_SCN_STALL_CONTROL=$(ENG_SCN_STALL_CONTROL) -DENG_MODES=$(ENG_MODES) -DENG_GHOST=$(ENG_GHOST) -I$(G)/roster -DFZX_ROAD_PREP_BAKED=1 -I$(GC)/road_prep -I$(GC)/engine_path_ranges
 else
-SH_CFLAGS += -DENG_SCENES=1 -DFZX_CUP_DIAG_CATALOG=$(FZX_CUP_DIAG_CATALOG) -DFZX_GUEST_MASK=$(FZX_GUEST_MASK)ull -I$(G)/mach3d_scn -DFZX_CD_STREAM=1 -DFZX_LOAD_VERIFIED=1 -DENG_ROSTER=$(ENG_ROSTER) -DENG_ROSTER_CHECK=$(ENG_ROSTER_CHECK) -DENG_ROSTER_LOOKUP_CHECK=$(ENG_ROSTER_LOOKUP_CHECK) -DENG_SCN_STALL_CONTROL=$(ENG_SCN_STALL_CONTROL) -DENG_MODES=$(ENG_MODES) -DENG_GHOST=$(ENG_GHOST) -I$(G)/roster -DFZX_ROAD_PREP_BAKED=1 -I$(GC)/road_prep -I$(GC)/engine_path_ranges
+SH_CFLAGS += -DENG_SCENES=1 -DFZX_CUP_DIAG_CATALOG=$(FZX_CUP_DIAG_CATALOG) -DFZX_GUEST_MASK=$(FZX_GUEST_MASK)ull -I$(G)/mach3d_scn -DFZX_CD_STREAM=1 -DFZX_LOAD_VERIFIED=1 -DENG_ROSTER=$(ENG_ROSTER) -DENG_GUEST_RIVAL=$(ENG_GUEST_RIVAL) -DENG_GUEST_R=$(ENG_GUEST_R) -DENG_GUEST_M=$(ENG_GUEST_M) -DENG_ROSTER_CHECK=$(ENG_ROSTER_CHECK) -DENG_ROSTER_LOOKUP_CHECK=$(ENG_ROSTER_LOOKUP_CHECK) -DENG_SCN_STALL_CONTROL=$(ENG_SCN_STALL_CONTROL) -DENG_MODES=$(ENG_MODES) -DENG_GHOST=$(ENG_GHOST) -I$(G)/roster -DFZX_ROAD_PREP_BAKED=1 -I$(GC)/road_prep -I$(GC)/engine_path_ranges
 endif
 else
 SH_CFLAGS += -I$(G)/$(E1_REBAKE) -I$(G)/$(E1_VEHICLE)

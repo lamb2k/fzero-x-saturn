@@ -110,6 +110,13 @@ bool fzx_cup_gp_ready(uint8_t cup) {
 }
 
 /* ---- Entrants ------------------------------------------------------------------------------ */
+/* Guest rivals (engine_guest.h, ENG_GUEST_RIVAL images): machines 33 and 34 may race as rivals; every other image takes the stock roster only. */
+#include "engine_guest.h"
+#if ENG_GUEST_RIVAL
+#define guest_rival_ok(m) ((m) == 33u || (m) == 34u)
+#else
+#define guest_rival_ok(m) 0
+#endif
 bool fzx_entrants_build(fzx_entrants_t *out, unsigned count, uint8_t player_machine, uint8_t player_skin,
                         const uint8_t *rival_machine) {
     memset(out, 0, sizeof(*out));
@@ -117,7 +124,7 @@ bool fzx_entrants_build(fzx_entrants_t *out, unsigned count, uint8_t player_mach
     out->count = (uint8_t)count; out->player_slot = 0u;
     out->e[0] = (fzx_entrant_t){ 0u, player_machine, player_skin, FZX_ENT_PLAYER };
     for (unsigned i = 1; i < count; ++i) {
-        if (!rival_machine || rival_machine[i] > 29u) { memset(out, 0, sizeof(*out)); return false; }
+        if (!rival_machine || (rival_machine[i] > 29u && !guest_rival_ok(rival_machine[i]))) { memset(out, 0, sizeof(*out)); return false; }
         out->e[i] = (fzx_entrant_t){ (uint8_t)i, rival_machine[i], 0u, 0u };
     }
     return true;

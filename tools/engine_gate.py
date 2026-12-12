@@ -341,6 +341,8 @@ def _swap_diff(a):
 # Practice fixture controls: each edits a copy of what the image reported (the expected rows are never touched).
 PR_OBS_MUT = {
     'roster': lambda o: dict(o, machine=_swap(o['machine'], 1, 2)),                   # two rivals' machines swapped: still 29 distinct machines
+    'guest': lambda o: dict(o, family=_swap(list(o.get('family') or [0] * 30), 1, 14) if 33 in (o.get('family') or []) else [0] + [33] * 29),  # a guest on the wrong rival (or, with no guest, one guest family on every rival)
+    'noguest': lambda o: dict(o, family=list(o['machine'])),                          # the guests left out: every rival drawn as its own machine
     'entrants': lambda o: dict(o, machine=_swap(o['machine'], 3, 4)),
     'energy': lambda o: dict(o, energy=_swap(o['energy'], 5, 6)),                     # two rivals' energy ceilings swapped
     'chase': lambda o: dict(o, chase=_swap_diff(o['chase'])),                          # two rivals with different chase targets swapped
@@ -1053,6 +1055,8 @@ class Gate:
         if '_fzx_e2_roster_machine' in sym:
             obs['roster'] = list(mem.raw(sym['_fzx_e2_roster_machine'], 30))
             obs['roster_set'] = list(mem.words('fzx_e2_roster_set', 30))
+            if '_fzx_e2_roster_family' in sym:
+                obs['family'] = list(mem.raw(sym['_fzx_e2_roster_family'], 30))
         return obs
 
     @staticmethod
@@ -1127,6 +1131,20 @@ class Gate:
             if (len(set(rs)) != len(set(mach)) or any(x == 0 or x & 3 for x in rs)
                     or any((rs[a] == rs[b]) != (mach[a] == mach[b]) for a in range(len(rs)) for b in range(a))):
                 why.append('rival sprite sets are not one per machine')
+        if 'family' in obs:
+            # Guest rivals (ENG_GUEST_RIVAL): the matrix's guest ids (practice.guests: family -> rival) are each drawn as that guest and nobody
+            # else is; every other rival is drawn as its own machine.
+            gids = {int(k): v for k, v in self.m['practice'].get('guests', {}).items()}
+            for i in range(1, 30):
+                fam = obs['family'][i]
+                if fam in gids:
+                    if gids[fam] != i:
+                        why.append('rival %d drawn as guest family %d (it belongs to rival %d)' % (i, fam, gids[fam]))
+                elif fam != exp['machine'][i] and not (i in gids.values() and fam in (33, 34)):
+                    why.append('rival %d drawn from family %d, its machine is %d' % (i, fam, exp['machine'][i]))
+            for fam, i in gids.items():
+                if obs['family'][i] != fam:
+                    why.append('guest family %d is not drawn: rival %d is drawn from family %d' % (fam, i, obs['family'][i]))
         if obs['src'] != 1:
             why.append('grid source %d, want 1 (the course header)' % obs['src'])
         if obs['grid'] != exp['grid']:
@@ -1362,6 +1380,9 @@ class Gate:
             args += ['--places', run['places']]
         if run.get('clear'):
             args += ['--clear', run['clear']]
+        guests = run.get('guests', ','.join('%d:%s' % (v, k) for k, v in self.m['practice'].get('guests', {}).items()))
+        if guests:
+            args += ['--guests', guests]
         r = subprocess.run(args, capture_output=True, text=True)
         out = r.stdout.splitlines()
         fails = [l[5:] for l in out if l.startswith('FAIL ')]
@@ -1856,7 +1877,7 @@ class Gate:
                 rd = self.ev / 'runs' / c['reuse']
                 bd = builds[c['image']]['dir']
                 lines = read_result(rd)
-                self.score_cup(dict(name=name, control=c['mutate'], places=c.get('places'), clear=c.get('clear')), rd, bd, lines, marks(lines), load_syms(Path(bd) / 'fzs-engine.sym'), sink)
+                self.score_cup(dict(name=name, control=c['mutate'], places=c.get('places'), clear=c.get('clear'), guests=c.get('guests')), rd, bd, lines, marks(lines), load_syms(Path(bd) / 'fzs-engine.sym'), sink)
             elif chk == 'ghost' and c.get('reuse'):
                 rd = self.ev / 'runs' / c['reuse']
                 bd = builds[c['image']]['dir']

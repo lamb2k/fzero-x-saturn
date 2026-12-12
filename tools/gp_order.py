@@ -69,6 +69,10 @@ if '--places' in sys.argv:
 clear = None   # --clear yes|no: the cup clear after the final round was judged first overall (yes) or not (no): the gate word fzx_gate_cup
 if '--clear' in sys.argv:
     clear = sys.argv[sys.argv.index('--clear') + 1]; args.remove(clear)
+guests = {}   # --guests 14:33,6:34: the rival entrant -> the guest machine (guest rivals): the cup's entrants carry them, so results, standings and the podium name them
+if '--guests' in sys.argv:
+    v = sys.argv[sys.argv.index('--guests') + 1]; args.remove(v)
+    guests = {int(x.split(':')[0]): int(x.split(':')[1]) for x in v.split(',')}
 run, symf = args[0], args[1]
 R = int(args[2]) if len(args) > 2 else 6
 sym = {}
@@ -231,6 +235,9 @@ for r in range(1, R + 1):
     # DISPLAY: the standings page the harness captured at this mark against the order sorted from the cup record.
     ordered = sorted(range(30), key=lambda e: (-c['total'][e], 0 if e == 0 else 1, c['last_place'][e]))
     machine = {ent: c_ent for ent, c_ent in ((c['entrants'][i][0], c['entrants'][i][1]) for i in range(c['count']))} if c['count'] else {}
+    for ent, want_m in guests.items():
+        check(machine.get(ent) == want_m, 'round %d: entrant %d is machine %s, want the guest %d' % (r, ent, machine.get(ent), want_m))
+    check(not guests or all(m < 30 for e, m in machine.items() if e not in guests), 'round %d: a rival other than the guests is not a stock machine' % r)
     def expect(first):
         out = []
         for k in range(first, min(first + 10, 30)):

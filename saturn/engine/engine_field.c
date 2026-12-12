@@ -913,6 +913,22 @@ static uint32_t dist_units(const int32_t a[3], const int32_t b[3]) {
 }
 #endif
 
+#if ENG_ATTACKS
+/* The player's own spin attack, as seen: racer.c turns the model's forward axis about the up axis by the attack angle (a 12-bit angle, 0x1000 a
+ * whole turn): modelBasis.x = x cos + z sin, here forward' = forward cos + left sin and left' = left cos - forward sin. The side attack does not
+ * turn the model (modelBasis.x = trueBasis.x). Picture only: the body's own state is untouched. */
+static void player_spin_pose(fzx_field_car_t *o, const sh2z_vd_body_t *player) {
+    if (player->attack != SH2Z_VD_ATTACK_SPIN) return;
+    int32_t s, c;
+    sh2z_sincos12_u30((uint32_t)player->attack_angle & 0xfffu, &s, &c);
+    for (int k = 0; k < 3; ++k) {
+        const int64_t f = o->basis[0][k], l = o->basis[2][k];
+        o->basis[0][k] = (int16_t)((f * c + l * s) >> 30);
+        o->basis[2][k] = (int16_t)((l * c - f * s) >> 30);
+    }
+}
+#endif
+
 unsigned fzx_field_cars(fzx_field_car_t *out, const sh2z_vd_body_t *player) {
     if (fzx_field_report[0] != 1) return 0;
 #if ENG_MODES
@@ -922,6 +938,9 @@ unsigned fzx_field_cars(fzx_field_car_t *out, const sh2z_vd_body_t *player) {
             out[0].pos[c] = player->pos[c];
             for (int r = 0; r < 3; ++r) out[0].basis[r][c] = q14(player->body[r][c]);
         }
+#if ENG_ATTACKS
+        player_spin_pose(&out[0], player);
+#endif
         out[0].id = 0; out[0].is3d = (fzx_field_k & 0xffu) >= 1u; out[0].slot = 0;
         fzx_field_report[6] = 0; fzx_field_report[7] = out[0].is3d;
         return 1;
@@ -937,6 +956,9 @@ unsigned fzx_field_cars(fzx_field_car_t *out, const sh2z_vd_body_t *player) {
         out[0].pos[c] = player->pos[c];
         for (int r = 0; r < 3; ++r) out[0].basis[r][c] = q14(player->body[r][c]);
     }
+#if ENG_ATTACKS
+    player_spin_pose(&out[0], player);
+#endif
     out[0].id = 0; dist[0] = 0;
     for (uint32_t i = 1; i < FZX_FIELD_CARS; ++i) {
 #if E2_FASTPOSE

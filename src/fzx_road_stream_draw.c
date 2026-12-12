@@ -327,6 +327,15 @@ static bool fail(draw_t *d,unsigned fault){d->stats->fault=fault;return false;}
 #ifndef FZX_ROAD_STREAM_PIECE_CULL
 #define FZX_ROAD_STREAM_PIECE_CULL 0
 #endif
+#if FZX_ROAD_STREAM_PIECE_CULL>=2
+/* 2: the cull is switched per call by the flag (the engine's adaptive mode). 1: always on, as the attacks images were before the flag
+ * existed (no flag, no test: those images stay byte-identical). */
+#define FZX_RS_CULL_FLAG FZX_RS_PIECE_CULL
+#define FZX_RS_CULL_TEST(d) ((d)->flags&FZX_RS_PIECE_CULL)&&
+#else
+#define FZX_RS_CULL_FLAG 0
+#define FZX_RS_CULL_TEST(d)
+#endif
 #if FZX_ROAD_STREAM_GUARD_MARGIN
 static int16_t rs_guard[4]; /* set per frame from the view's clip rectangle */
 #define RS_GX0 rs_guard[0]
@@ -560,7 +569,7 @@ static bool piece(draw_t *d,const vref_t v[4],unsigned quad,unsigned piece_id,
              if(!area(fan,4))continue;}
 #endif
 #if FZX_ROAD_STREAM_PIECE_CULL
-            if(fan_outside(d,corners[0],corners[first],corners[first+1],corners[first+2<count?first+2:count-1]))continue;
+            if(FZX_RS_CULL_TEST(d) fan_outside(d,corners[0],corners[first],corners[first+1],corners[first+2<count?first+2:count-1]))continue;
 #endif
             const uint32_t at=d->stats->commands;
 #if FZX_ROAD_STREAM_BUDGET
@@ -595,7 +604,7 @@ static bool piece(draw_t *d,const vref_t v[4],unsigned quad,unsigned piece_id,
 #else
     for(unsigned first=1;first+1<count;first+=2){
 #if FZX_ROAD_STREAM_PIECE_CULL
-        if(fan_outside(d,corners[0],corners[first],corners[first+1],corners[first+2<count?first+2:count-1]))continue;
+        if(FZX_RS_CULL_TEST(d) fan_outside(d,corners[0],corners[first],corners[first+1],corners[first+2<count?first+2:count-1]))continue;
 #endif
 #if FZX_ROAD_STREAM_BUDGET
         FZX_RS_KEEP()
@@ -993,7 +1002,7 @@ static bool draw_any(fzx_road_stream_draw_work_t *w,const sh2z_view_center_t *vi
     if(!stats)return false;
     *stats=(fzx_road_stream_draw_stats_t){0};stats->fault=FZX_RS_INVALID;
     if(!count||!w||!w->prepared||!w->pack||!view||!plan||(!commands&&!emit)||!capacity||
-       (flags&~(unsigned)(FZX_RS_FORCE_FIRST|FZX_RS_AUDIT_UNALIGNED|FZX_RS_BUDGET_FLAGS))||plan->faults||
+       (flags&~(unsigned)(FZX_RS_FORCE_FIRST|FZX_RS_AUDIT_UNALIGNED|FZX_RS_CULL_FLAG|FZX_RS_BUDGET_FLAGS))||plan->faults||
        plan->count>REF_ROAD_GROUPS||plan->outer>1||plan->fog_start<0||plan->fog_start>996||pb>0||
        view->view.clip[0]<-900||view->view.clip[1]<-900||view->view.clip[2]>900||view->view.clip[3]>900)return false;
     draw_t d={.work=w,.plan=plan,.view=*view,.commands=commands,.capacity=capacity,.flags=flags,.stats=stats,.emit=emit,

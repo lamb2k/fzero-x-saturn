@@ -3,14 +3,30 @@
  "limits": {
   "over_two": 0,
   "critical_budget_ms": 33.3,
+  "critical_max_ms": 33.4,
   "critical_margin": 1.36,
   "master_stack_min": 20480,
   "slave_stack_min": 4096,
   "slave_guard_trips": 0,
   "menu_worst_fields": 2,
   "race_window_tick": 420,
-  "countdown": {"drawn_min": 100, "commands_max": 30, "first_min": 458, "last_max": 3},
-  "fx_colour": {"box": [112, 160, 208, 224], "width": 320, "tolerance": 12, "ramp_min": 24},
+  "countdown": {
+   "drawn_min": 100,
+   "commands_max": 30,
+   "first_min": 458,
+   "last_max": 3
+  },
+  "fx_colour": {
+   "box": [
+    112,
+    160,
+    208,
+    224
+   ],
+   "width": 320,
+   "tolerance": 12,
+   "ramp_min": 24
+  },
   "root_entries": 416
  },
  "practice": {
@@ -18,6 +34,30 @@
   "end_tick": 3780
  },
  "images": {
+  "scenes-gp": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
+    "E1_DRIVER=2",
+    "ENG_GATE_COURSE=1",
+    "ENG_GATE_DRV_POKE=1",
+    "E1_RACE_TICKS=12000"
+   ],
+   "kind": "scenes",
+   "note": "scenes, the R03 driver with the R01 driver's gains poked per round (claude/gp-cups): a Grand Prix cup races each course with its own documented driver; never shipped",
+   "sound": true
+  },
+  "scenes-fresh": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "E1_DRIVER=1"
+   ],
+   "kind": "scenes",
+   "note": "scenes with every cup, course and machine as on a fresh save (FZX_MENU_UNLOCK_ALL off): the unlock flow",
+   "sound": false
+  },
   "e0": {
    "vars": [],
    "kind": "race",
@@ -97,6 +137,123 @@
    ],
    "kind": "scenes",
    "note": "scenes, driver; sound on",
+   "sound": true
+  },
+  "fe-off": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
+    "E1_DRIVER=1",
+    "ENG_GATE_COURSE=1",
+    "ENG_MODES=0"
+   ],
+   "kind": "scenes",
+   "note": "scenes, driver, modes off: the front-end routes' control image (the confirm path must refuse the signs)",
+   "sound": false
+  },
+  "nomenu": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
+    "E1_DRIVER=1",
+    "ENG_GATE_COURSE=1",
+    "ENG_SND_MENU=0"
+   ],
+   "kind": "scenes",
+   "note": "scenes, driver, menu audio off: the menu-audio cadence control",
+   "sound": true
+  },
+  "menu-test": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
+    "E1_DRIVER=1",
+    "ENG_GATE_COURSE=1",
+    "ENG_SND_MENU_TEST=1"
+   ],
+   "kind": "scenes",
+   "note": "scenes, driver, capture-only menu-audio hooks (a disc read under a hold, probe words); never shipped",
+   "sound": true
+  },
+  "menu-test2": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
+    "E1_DRIVER=1",
+    "ENG_GATE_COURSE=1",
+    "ENG_SND_MENU_TEST=2"
+   ],
+   "kind": "scenes",
+   "note": "scenes, driver, menu-audio control: leaving does not stop the effects; never shipped",
+   "sound": true
+  },
+  "menu-test3": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
+    "E1_DRIVER=1",
+    "ENG_GATE_COURSE=1",
+    "ENG_SND_MENU_TEST=3"
+   ],
+   "kind": "scenes",
+   "note": "scenes, driver, menu-audio test: the effect pack fails to load; never shipped",
+   "sound": true
+  },
+  "menu-test4": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
+    "E1_DRIVER=1",
+    "ENG_GATE_COURSE=1",
+    "ENG_SND_MENU_TEST=4"
+   ],
+   "kind": "scenes",
+   "note": "scenes, driver, menu-audio test: no TOC; never shipped",
+   "sound": true
+  },
+  "rt1": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
+    "E1_DRIVER=1",
+    "ENG_GATE_COURSE=1",
+    "ENG_SND_RACE_TEST=1"
+   ],
+   "kind": "scenes",
+   "note": "scenes, driver, race audio test 1: no countdown cue posted (the base arm of the cue difference)",
+   "sound": true
+  },
+  "rt2": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
+    "E1_DRIVER=1",
+    "ENG_GATE_COURSE=1",
+    "ENG_SND_RACE_TEST=2"
+   ],
+   "kind": "scenes",
+   "note": "scenes, driver, race audio test 2: no course music at timer 1",
+   "sound": true
+  },
+  "rt3": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
+    "E1_DRIVER=1",
+    "ENG_GATE_COURSE=1",
+    "ENG_SND_RACE_TEST=3"
+   ],
+   "kind": "scenes",
+   "note": "scenes, driver, race audio test 3: cues 20 timer values late",
    "sound": true
   },
   "scenes-drv-r03": {
@@ -207,6 +364,20 @@
    "kind": "scenes",
    "note": "scenes, driver; sound off",
    "sound": false
+  },
+  "scenes-drv-rc": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
+    "E1_DRIVER=1",
+    "ENG_GATE_COURSE=1",
+    "ENG_ROSTER_CHECK=1",
+    "ENG_ROSTER_LOOKUP_CHECK=1"
+   ],
+   "kind": "scenes",
+   "note": "scenes, driver, roster LOAD self-check on (the diagnostic image: its 60 KiB buffer is in low work RAM); never shipped",
+   "sound": true
   }
  },
  "identity": {
@@ -377,9 +548,115 @@
    "slug": "big-hand",
    "index": 23,
    "tubes": false
+  },
+  {
+   "slug": "mute-city-1",
+   "row": "mute-city-1-aside",
+   "index": 0,
+   "tubes": false,
+   "only_run": "atkplay-*",
+   "play": [500, 1],
+   "host_args": "--play 500,1"
+  },
+  {
+   "slug": "mute-city-1",
+   "row": "mute-city-1-aspin",
+   "index": 0,
+   "tubes": false,
+   "only_run": "atkplay-*",
+   "play": [500, 2],
+   "host_args": "--play 500,2"
+  },
+  {
+   "slug": "sand-ocean-1",
+   "row": "sand-ocean-1-aside",
+   "index": 2,
+   "tubes": true,
+   "only_run": "atkplay-*",
+   "play": [500, 1],
+   "host_args": "--play 500,1"
+  },
+  {
+   "slug": "sand-ocean-1",
+   "row": "sand-ocean-1-aspin",
+   "index": 2,
+   "tubes": true,
+   "only_run": "atkplay-*",
+   "play": [500, 2],
+   "host_args": "--play 500,2"
   }
  ],
  "runs": [
+  {
+   "name": "cup-jack",
+   "image": "scenes-gp",
+   "kind": "cup",
+   "script": "cup-jack.txt",
+   "cap": 130000,
+   "modes": [
+    "full"
+   ],
+   "places": "x,1,3,1,2,1",
+   "clear": "yes"
+  },
+  {
+   "name": "cup-queen",
+   "image": "scenes-gp",
+   "kind": "cup",
+   "script": "cup-queen.txt",
+   "cap": 130000,
+   "modes": [
+    "full"
+   ],
+   "places": "x,2,1,3,1,1",
+   "clear": "yes"
+  },
+  {
+   "name": "cup-king",
+   "image": "scenes-gp",
+   "kind": "cup",
+   "script": "cup-king.txt",
+   "cap": 130000,
+   "modes": [
+    "full"
+   ],
+   "places": "x,1,1,2,1,3",
+   "clear": "yes"
+  },
+  {
+   "name": "cup-joker",
+   "image": "scenes-gp",
+   "kind": "cup",
+   "script": "cup-joker.txt",
+   "cap": 130000,
+   "modes": [
+    "full"
+   ],
+   "places": "x,3,1,1,1,2",
+   "clear": "yes"
+  },
+  {
+   "name": "cup-notfirst",
+   "image": "scenes-gp",
+   "kind": "cup",
+   "script": "cup-notfirst.txt",
+   "cap": 130000,
+   "places": "x,8,12,5,20,9",
+   "clear": "no",
+   "modes": [
+    "full"
+   ]
+  },
+  {
+   "name": "gp-unlock",
+   "image": "scenes-fresh",
+   "kind": "unlock",
+   "script": "gp-unlock.txt",
+   "cap": 20000,
+   "modes": [
+    "full"
+   ]
+  },
   {
    "name": "race-field",
    "image": "field",
@@ -490,10 +767,34 @@
    ]
   },
   {
+   "name": "rostercheck",
+   "image": "scenes-drv-rc",
+   "kind": "fxcolor",
+   "script": "rostercheck.txt",
+   "modes": [
+    "full"
+   ]
+  },
+  {
    "name": "cancel-snd0",
    "image": "scenes-drv-snd0",
    "kind": "cancel",
    "script": "cancel.txt",
+   "modes": [
+    "full"
+   ]
+  },
+  {
+   "name": "atkplay-*",
+   "image": "scenes-drv",
+   "kind": "course",
+   "script": "course_play.txt",
+   "courses": [
+    "mute-city-1-aside",
+    "mute-city-1-aspin",
+    "sand-ocean-1-aside",
+    "sand-ocean-1-aspin"
+   ],
    "modes": [
     "full"
    ]
@@ -566,9 +867,318 @@
    "modes": [
     "full"
    ]
+  },
+  {
+   "name": "front-practice",
+   "image": "scenes-drv",
+   "kind": "front",
+   "script": "front-practice.txt",
+   "modes": [
+    "full"
+   ],
+   "cap": 20000
+  },
+  {
+   "name": "front-death",
+   "image": "scenes-drv",
+   "kind": "front",
+   "script": "front-death.txt",
+   "modes": [
+    "full"
+   ],
+   "cap": 20000
+  },
+  {
+   "name": "front-vs",
+   "image": "scenes-drv",
+   "kind": "front",
+   "script": "front-vs.txt",
+   "modes": [
+    "full"
+   ],
+   "cap": 20000
+  },
+  {
+   "name": "front-practice-off",
+   "must_fail": true,
+   "image": "fe-off",
+   "kind": "front",
+   "script": "front-practice.txt",
+   "modes": [
+    "full"
+   ],
+   "cap": 20000
+  },
+  {
+   "name": "front-death-off",
+   "must_fail": true,
+   "image": "fe-off",
+   "kind": "front",
+   "script": "front-death.txt",
+   "modes": [
+    "full"
+   ],
+   "cap": 20000
+  },
+  {
+   "name": "maudio-a",
+   "image": "menu-test",
+   "kind": "maudio",
+   "script": "menu-audio.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "maudio-fx",
+   "image": "menu-test",
+   "kind": "maudio",
+   "script": "menu-audio-fx.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "maudio-load",
+   "image": "menu-test",
+   "kind": "maudio",
+   "script": "menu-audio-load.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "maudio-cad-on",
+   "image": "scenes-drv",
+   "kind": "maudio",
+   "script": "menu-audio-cadence.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "maudio-cad-off",
+   "image": "nomenu",
+   "kind": "maudio",
+   "script": "menu-audio-cadence.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "maudio-fail-pack",
+   "image": "menu-test3",
+   "kind": "maudio",
+   "script": "menu-audio-fail.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "maudio-fail-toc",
+   "image": "menu-test4",
+   "kind": "maudio",
+   "script": "menu-audio-fail.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "maudio-ctl-read",
+   "image": "menu-test",
+   "kind": "maudio",
+   "script": "menu-audio-ctl-read.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "maudio-ctl-stuck",
+   "image": "menu-test",
+   "kind": "maudio",
+   "script": "menu-audio-ctl-stuck.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "maudio-ctl-fx",
+   "image": "menu-test",
+   "kind": "maudio",
+   "script": "menu-audio-ctl-fx.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "maudio-ctl-load",
+   "image": "menu-test2",
+   "kind": "maudio",
+   "script": "menu-audio-load.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "raudio-new-data",
+   "image": "scenes-drv",
+   "kind": "raudio",
+   "script": "race-start.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav",
+   "disc": "data"
+  },
+  {
+   "name": "raudio-new-ship",
+   "image": "scenes-drv",
+   "kind": "raudio",
+   "script": "race-start.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "raudio-base-data",
+   "image": "rt1",
+   "kind": "raudio",
+   "script": "race-start.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav",
+   "disc": "data"
+  },
+  {
+   "name": "raudio-base-ship",
+   "image": "rt1",
+   "kind": "raudio",
+   "script": "race-start.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "raudio-ctl2-ship",
+   "image": "rt2",
+   "kind": "raudio",
+   "script": "race-start.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav"
+  },
+  {
+   "name": "raudio-ctl3-data",
+   "image": "rt3",
+   "kind": "raudio",
+   "script": "race-start.txt",
+   "modes": [
+    "full"
+   ],
+   "audio": "wav",
+   "disc": "data"
   }
  ],
  "controls": [
+  {
+   "name": "ctl-cup-retire",
+   "check": "cup",
+   "how": "the King Cup with round 1 forced to retire (fzx_scn_force_end): the cup does not reach round 2 (state, standings and points checks fail)",
+   "image": "scenes-gp",
+   "kind": "cup",
+   "script": "ctl-cup-retire.txt",
+   "cap": 40000
+  },
+  {
+   "name": "ctl-cup-points",
+   "check": "cup",
+   "how": "the Queen Cup's second round scored with a monotone but wrong schedule (gp_order --control wrong-points)",
+   "image": "scenes-gp",
+   "kind": "cup",
+   "reuse": "cup-queen",
+   "mutate": "wrong-points"
+  },
+  {
+   "name": "ctl-cup-round",
+   "check": "cup",
+   "how": "the Joker Cup's last standings dump removed (gp_order --control missing-round): a missing round fails",
+   "image": "scenes-gp",
+   "kind": "cup",
+   "reuse": "cup-joker",
+   "mutate": "missing-round"
+  },
+  {
+   "name": "ctl-cup-tied",
+   "check": "cup",
+   "how": "two tied standings rows swapped on the King Cup's final page (gp_order --control swap-tied)",
+   "image": "scenes-gp",
+   "kind": "cup",
+   "reuse": "cup-king",
+   "mutate": "swap-tied"
+  },
+  {
+   "name": "ctl-cup-place",
+   "check": "cup",
+   "how": "the Queen Cup scored against places the script did not set (gp_order --places with round 2 as 5th): the place check fails",
+   "image": "scenes-gp",
+   "kind": "cup",
+   "reuse": "cup-queen",
+   "mutate": "none",
+   "places": "x,5,1,3,1,1"
+  },
+  {
+   "name": "ctl-cup-clear",
+   "check": "cup",
+   "how": "the not-first cup judged as a win (gp_order --clear yes on cup-notfirst): a cup clear that was not marked fails",
+   "image": "scenes-gp",
+   "kind": "cup",
+   "reuse": "cup-notfirst",
+   "mutate": "none",
+   "clear": "yes"
+  },
+  {
+   "name": "ctl-cup-noclear",
+   "check": "cup",
+   "how": "the Jack Cup judged as not cleared (gp_order --clear no on cup-jack): a marked cup clear fails",
+   "image": "scenes-gp",
+   "kind": "cup",
+   "reuse": "cup-jack",
+   "mutate": "none",
+   "clear": "no"
+  },
+  {
+   "name": "ctl-unlock-open",
+   "check": "unlock",
+   "how": "the unlock script on the image with everything unlocked: the fresh-save lock checks fail",
+   "image": "scenes-drv",
+   "kind": "unlock",
+   "script": "gp-unlock.txt",
+   "cap": 20000
+  },
+  {
+   "name": "ctl-unlock-king",
+   "check": "unlock",
+   "how": "the King Cup clear left out: the unlock level stays 0 and the Joker Cup stays locked",
+   "image": "scenes-fresh",
+   "kind": "unlock",
+   "script": "gp-unlock-noking.txt",
+   "cap": 20000
+  },
   {
    "name": "ctl-identity",
    "check": "identity",
@@ -763,6 +1373,28 @@
    ]
   },
   {
+   "name": "ctl-rostercheck",
+   "check": "rostercheck",
+   "how": "the diagnostic image built with ENG_ROSTER_CHECK=2: one bit of the inflated set is wrong before it is hashed, so the self-check must report a mismatch",
+   "image": "scenes-drv-rc",
+   "kind": "fxcolor",
+   "script": "rostercheck.txt",
+   "vars": [
+    "ENG_ROSTER_CHECK=2"
+   ]
+  },
+  {
+   "name": "ctl-rosterlookup",
+   "check": "rostercheck",
+   "how": "the diagnostic image built with ENG_ROSTER_LOOKUP_CHECK=2: the claim breaks ties the other way, so a lookup must differ from the library's search",
+   "image": "scenes-drv-rc",
+   "kind": "fxcolor",
+   "script": "rostercheck.txt",
+   "vars": [
+    "ENG_ROSTER_LOOKUP_CHECK=2"
+   ]
+  },
+  {
    "name": "ctl-course",
    "check": "host",
    "how": "Silence raced but judged against Mute City's HOST reference",
@@ -771,6 +1403,156 @@
    "course": "silence-1",
    "host_course": "mute-city-1",
    "script": "course.txt"
+  },
+  {
+   "name": "ctl-play-kind",
+   "check": "host",
+   "how": "the player's side-attack race judged against HOST's spin-attack reference (a wrong kind: the rivals' contact differs from the first attack)",
+   "image": "scenes-drv",
+   "kind": "course",
+   "course": "mute-city-1-aside",
+   "host_course": "mute-city-1-aspin",
+   "script": "course_play.txt",
+   "play": [500, 1]
+  },
+  {
+   "name": "ctl-play-off",
+   "check": "host",
+   "how": "the scripted player left off in the image (kind 0) but judged against HOST's side-attack reference",
+   "image": "scenes-drv",
+   "kind": "course",
+   "course": "mute-city-1-aside",
+   "host_course": "mute-city-1-aside",
+   "script": "course_play.txt",
+   "play": [500, 0]
+  },
+  {
+   "name": "ctl-play-late",
+   "check": "host",
+   "how": "the scripted player taking over 60 ticks late in the image, judged against HOST's reference",
+   "image": "scenes-drv",
+   "kind": "course",
+   "course": "mute-city-1-aspin",
+   "host_course": "mute-city-1-aspin",
+   "script": "course_play.txt",
+   "play": [560, 2]
+  },
+  {
+   "name": "ctl-wait",
+   "check": "critmax",
+   "how": "the 2026-12-10 wait word (65431) written into one row of the Sand Ocean 1 course run's results dump: the unsigned reader (before the fix) reads a 93.77 ms critical maximum and fails; the signed reader passes the same dump",
+   "image": "scenes-drv",
+   "kind": "course",
+   "course": "sand-ocean-1",
+   "reuse": "course-sand-ocean-1"
+  },
+  {
+   "name": "ctl-front-practice-as-death",
+   "check": "front",
+   "how": "the Practice route judged as Death Race",
+   "image": "scenes-drv",
+   "kind": "front",
+   "reuse": "front-practice",
+   "ctl": "practice-as-death"
+  },
+  {
+   "name": "ctl-front-death-as-practice",
+   "check": "front",
+   "how": "the Death Race route judged as Practice",
+   "image": "scenes-drv",
+   "kind": "front",
+   "reuse": "front-death",
+   "ctl": "death-as-practice"
+  },
+  {
+   "name": "ctl-front-practice-off",
+   "check": "front",
+   "how": "the Practice script on an ENG_MODES=0 image (the confirm path must refuse)",
+   "image": "scenes-drv",
+   "kind": "front",
+   "reuse": "front-practice-off",
+   "ctl": "practice-off"
+  },
+  {
+   "name": "ctl-front-death-off",
+   "check": "front",
+   "how": "the Death Race script on an ENG_MODES=0 image",
+   "image": "scenes-drv",
+   "kind": "front",
+   "reuse": "front-death-off",
+   "ctl": "death-off"
+  },
+  {
+   "name": "ctl-front-vs-as-entered",
+   "check": "front",
+   "how": "the VS Battle sign judged as a route that must enter a race",
+   "image": "scenes-drv",
+   "kind": "front",
+   "reuse": "front-vs",
+   "ctl": "vs-as-entered"
+  },
+  {
+   "name": "ctl-menu-disc",
+   "check": "menu-audio",
+   "how": "a disc read with no hold (the menu-test probe): the read-under-music check fails",
+   "image": "scenes-drv",
+   "kind": "menu-audio",
+   "reuse": "maudio-ctl-read",
+   "ctl": "ctl-disc"
+  },
+  {
+   "name": "ctl-menu-resume",
+   "check": "menu-audio",
+   "how": "the hold never released: the music does not resume, the resume check fails",
+   "image": "scenes-drv",
+   "kind": "menu-audio",
+   "reuse": "maudio-ctl-stuck",
+   "ctl": "ctl-resume"
+  },
+  {
+   "name": "ctl-menu-effects",
+   "check": "menu-audio",
+   "how": "the effects switched off: the effect peaks fail",
+   "image": "scenes-drv",
+   "kind": "menu-audio",
+   "reuse": "maudio-ctl-fx",
+   "ctl": "ctl-effects"
+  },
+  {
+   "name": "ctl-menu-load",
+   "check": "menu-audio",
+   "how": "ENG_SND_MENU_TEST=2: leaving does not stop the effects; the load check fails",
+   "image": "scenes-drv",
+   "kind": "menu-audio",
+   "reuse": "maudio-ctl-load",
+   "ctl": "ctl-load"
+  },
+  {
+   "name": "ctl-race-cue",
+   "check": "race-audio",
+   "how": "ENG_SND_RACE_TEST=1: no countdown cue posted; the four-bursts check fails",
+   "image": "scenes-drv",
+   "kind": "race-audio",
+   "reuse": "raudio-base-data",
+   "ctl": "ctl-cue"
+  },
+  {
+   "name": "ctl-race-late",
+   "check": "race-audio",
+   "how": "ENG_SND_RACE_TEST=3: cues 20 timer values late; the onset band fails",
+   "image": "scenes-drv",
+   "kind": "race-audio",
+   "reuse": "raudio-ctl3-data",
+   "ctl": "ctl-late"
+  },
+  {
+   "name": "ctl-race-music",
+   "check": "race-audio",
+   "how": "ENG_SND_RACE_TEST=2: no course music at timer 1; the music check fails",
+   "image": "scenes-drv",
+   "kind": "race-audio",
+   "reuse": "raudio-ctl2-ship",
+   "ctl": "ctl-music"
   },
   {
    "name": "ctl-disc",
@@ -1115,7 +1897,7 @@
   },
   {
    "receipt": "generated/courses/select/course_ids.receipt",
-   "cmd": "python3 tools/course_bundle.py",
+   "cmd": "sh {bundle_regen}",
    "rom": false
   },
   {

@@ -68,12 +68,16 @@ class Run:
         return (last + 1) * blk
 
 
-def checks(ev, build):
+BUILDS = dict(cad_on='menu-scenes', cad_off='nomenu', fail_pack='menu-test3', fail_toc='menu-test4', ctl_load='menu-test2')
+
+
+def checks(ev, build, prefix='', builds=BUILDS):
+    """prefix goes before the run names (the gate's are maudio-a, maudio-fx, ...); builds names the image of each arm that has its own."""
     out = []   # (name, ok, detail)
     def add(name, ok, detail):
         out.append((name, bool(ok), detail))
 
-    a = Run(ev, 'a', build)
+    a = Run(ev, prefix + 'a', build)
     m = a.marks
     # status and the reads counter
     add('status', a.word('m_race2', 'engine_snd_menu_report', 0) == 1, 'status %d' % a.word('m_race2', 'engine_snd_menu_report', 0))
@@ -100,7 +104,7 @@ def checks(ev, build):
         'effects played %d of %d posted (six route effects, two skin changes, balance, then 62 and 33), dropped %d' % (
             a.word('m_confirm', 'engine_snd_menu_report', 2), a.word('m_confirm', 'engine_snd_menu_report', 1), a.word('m_confirm', 'engine_snd_menu_report', 3)))
 
-    f = Run(ev, 'fx', build)
+    f = Run(ev, prefix + 'fx', build)
     fm = f.marks
     seq = [30, 16, 33, 32, 22, 62, 17]
     quiet = f.rms(fm['f_quiet'] - 20, fm['f_quiet'])
@@ -116,7 +120,7 @@ def checks(ev, build):
     add('unknown', f.word('f_end', 'engine_snd_menu_report', 3) == 1 and f.peak(fm['p17'], fm['f_end']) == 0,
         'id 17 dropped %d, silent; played %d' % (f.word('f_end', 'engine_snd_menu_report', 3), f.word('f_end', 'engine_snd_menu_report', 2)))
 
-    l = Run(ev, 'load', build)
+    l = Run(ev, prefix + 'load', build)
     lm = l.marks
     aud = l.audible_fields(lm['l_confirm'], lm['l_confirm'] + 200)
     after = l.audible_fields(lm['l_load'], lm['l_load'] + 120)
@@ -124,19 +128,19 @@ def checks(ev, build):
         'confirm effect audible %d fields from the confirm; %d of them after LOAD began (field %d, confirm %d)' % (
             aud, after, lm['l_load'], lm['l_confirm']))
 
-    on, off = Run(ev, 'cad-on', 'menu-scenes'), Run(ev, 'cad-off', 'nomenu')
+    on, off = Run(ev, prefix + 'cad-on', builds['cad_on']), Run(ev, prefix + 'cad-off', builds['cad_off'])
     g = lambda r: (r.word('c_race2', 'fzx_scn_ctl', 7), r.word('c_race2', 'fzx_scn_ctl', 6))
     add('cadence', g(on)[0] == 0 and g(on)[1] <= 2 and g(on) == g(off),
         'menu gaps over two %d, worst gap %d fields (menu audio off: %d, %d)' % (g(on) + g(off)))
 
     # failed boot assets: navigation continues (the run reaches the race), the other half keeps working
-    p = Run(ev, 'fail-pack', 'menu-test3')
+    p = Run(ev, prefix + 'fail-pack', builds['fail_pack'])
     add('fail-pack', p.word('x_race2', 'engine_snd_menu_report', 0) == 2 and p.rms(p.marks['x_title'] - 40, p.marks['x_title']) > 200 and
         p.word('x_race2', 'engine_snd_menu_report', 2) == 0 and p.word('x_race2', 'fzx_menu_test', 3) == 1,
         'no effect pack: status %d, music rms %.0f, effects played %d of %d posted, the hold read ok, race reached at field %d' % (
             p.word('x_race2', 'engine_snd_menu_report', 0), p.rms(p.marks['x_title'] - 40, p.marks['x_title']),
             p.word('x_race2', 'engine_snd_menu_report', 2), p.word('x_race2', 'engine_snd_menu_report', 1), p.marks['x_race2']))
-    t = Run(ev, 'fail-toc', 'menu-test4')
+    t = Run(ev, prefix + 'fail-toc', builds['fail_toc'])
     add('fail-toc', t.word('x_race2', 'engine_snd_menu_report', 0) == 3 and t.rms(t.marks['x_title'] - 40, t.marks['x_title']) < 1.0 and
         t.word('x_read', 'fzx_menu_test', 4) == 0 and t.word('x_read', 'fzx_menu_test', 3) == 1 and t.word('x_race2', 'engine_snd_menu_report', 2) >= 1,
         'no TOC: status %d, silent title (rms %.1f), the hold was granted after %d frames and the read was ok, effects played %d, race reached at field %d' % (
@@ -145,20 +149,20 @@ def checks(ev, build):
     return out
 
 
-def controls(ev, build):
+def controls(ev, build, prefix='', builds=BUILDS):
     out = []
     def add(name, failed, detail):
         out.append((name, failed, detail))
-    r = Run(ev, 'ctl-read', build)
+    r = Run(ev, prefix + 'ctl-read', build)
     v = r.word('r_read_done', 'engine_snd_disc', 1)
     add('ctl-disc (read with no hold)', v >= 1, 'reads while music not quiet %d (the disc check needs 0)' % v)
-    s = Run(ev, 'ctl-stuck', build)
+    s = Run(ev, prefix + 'ctl-stuck', build)
     rr = s.rms(s.marks['s_stuck'] - 60, s.marks['s_stuck'])
     add('ctl-resume (hold never released)', rr < 200, 'rms %.0f in the 60 fields before the mark (the resume check needs > 200)' % rr)
-    x = Run(ev, 'ctl-fx', build)
+    x = Run(ev, prefix + 'ctl-fx', build)
     pk = x.peak(x.marks['f_quiet'], x.marks['f_end'])
     add('ctl-effects (effects switched off)', pk <= 500, 'peak %d across all effects (the effect check needs > 500 each)' % pk)
-    c = Run(ev, 'ctl-load', 'menu-test2')
+    c = Run(ev, prefix + 'ctl-load', builds['ctl_load'])
     lm = c.marks
     aud = c.audible_fields(lm['l_load'], lm['l_load'] + 120)
     add('ctl-load (leave stops the effects)', aud < 40, 'effect audible %d fields after LOAD began (the load check needs >= 40)' % aud)

@@ -30,7 +30,12 @@
 #include "cards.h"
 #include "menu_pages.h"
 #include "cup_ui.h"
+#define FZX_GRID_GUEST_BINDING 1
 #include "machine_grid.h"
+#include "guest_grid.h"
+#ifndef GRID_COMPACT_PATCHES
+#define GRID_COMPACT_PATCHES 0
+#endif
 #include "machine_settings.h"
 #include <fiber.h>
 #ifndef ENG_SND
@@ -61,54 +66,18 @@ _Static_assert(FZX_MODE_REC_TA == FZX_REC_TA && FZX_MODE_REC_DEATH == FZX_REC_DE
 #ifndef ENG_ROSTER
 #define ENG_ROSTER 0
 #endif
+#ifndef ENG_ROSTER_CHECK
+#define ENG_ROSTER_CHECK 0
+#endif
 #if ENG_ROSTER
 #include "engine_roster.h"
-#include "rosterz_identity.h"
 /* The roster LOAD phase's field: the stock families of a full grid (time attack has no
  * rivals; this measures the E2 field's load). [0] fields, [1] raw FNV of the inflated
  * check set (family 0 near), [2] its expected FNV, [3] check result (1 equal). */
+#if defined(ENG_LOW_COLD) && ENG_LOW_COLD
+__attribute__((section(".bss.lowcold.scn_roster")))
+#endif
 volatile uint32_t fzx_scn_roster[8];
-/* ENG_ROSTER_CHECK (default 1): the 60 KiB inflate-and-hash self-check of the first loaded set. 0 drops it (and its buffer) from the
- * image: the scenes image's work RAM does not hold the roster with it (ee14a85: over by 45,584 B). */
-#ifndef ENG_ROSTER_CHECK
-#define ENG_ROSTER_CHECK 1
-#endif
-#if ENG_ROSTER_CHECK
-static uint8_t roster_check[60u * 1024u] __attribute__((aligned(4)));
-static void nibble_mirror(uint8_t *row, uint32_t bytes) {
-    for (uint32_t i = 0, j = bytes - 1u; i < j; ++i, --j) {
-        const uint8_t a = row[i], b = row[j];
-        row[i] = (uint8_t)((b << 4) | (b >> 4)); row[j] = (uint8_t)((a << 4) | (a >> 4));
-    }
-    if (bytes & 1u) row[bytes / 2u] = (uint8_t)((row[bytes / 2u] << 4) | (row[bytes / 2u] >> 4));
-}
-/* Inflates every cell of a loaded set back into the RSP1 1.1 layout and returns its FNV. */
-static uint32_t roster_inflate_fnv(uint32_t family, unsigned prof) {
-    const sh2z_rspr_set_t *set = fzx_roster_set(family, prof);
-    if (!set || set->bytes > sizeof(roster_check)) return 0;
-    const uint8_t *src = (const uint8_t *)set;
-    uint32_t header = 0;
-    {   /* The header region (header, cell table, CLUTs) as stored; the rest zero, then the cells. */
-        static const char names[2][4] = { { 'n', 'e', 'a', 'r' }, { 'f', 'a', 'r', 0 } };
-        const char key[8] = { 'c', (char)('0' + family / 10u), (char)('0' + family % 10u), 's', '1', 0, 0, 0 };
-        for (unsigned i = 0; i < FZX_RZ_SETS; ++i)
-            if (!memcmp(fzx_rz_sets[i].key, key, 8) && !memcmp(fzx_rz_sets[i].prof, names[prof & 1u], 4)) header = fzx_rz_sets[i].header_bytes;
-    }
-    for (uint32_t i = 0; i < set->bytes; ++i) roster_check[i] = i < header ? src[i] : 0u;
-    const uint32_t cells = (uint32_t)set->yaw_count * set->pitch_count;
-    const sh2z_rspr_cell_t *ct = sh2z_rspr_cells(set);
-    for (uint32_t c = 0; c < cells; ++c) {
-        uint32_t from; bool flip;
-        if (!fzx_roster_cell_source(family, prof, c, &from, &flip)) return 0;
-        uint8_t *dst = roster_check + ct[c].pixel_offset;
-        if (!fzx_roster_cell_decode(family, prof, from, (volatile uint16_t *)(void *)dst)) return 0;
-        if (flip) for (uint32_t y = 0; y < ct[c].height; ++y) nibble_mirror(dst + y * (ct[c].width / 2u), ct[c].width / 2u);
-    }
-    uint32_t h = 2166136261u;
-    for (uint32_t i = 0; i < set->bytes; ++i) h = (h ^ roster_check[i]) * 16777619u;
-    return h;
-}
-#endif
 #endif
 #include "engine_drive.h"
 #ifndef ENG_FX
@@ -185,6 +154,13 @@ volatile uint32_t fzx_scn_force_end;  /* captures: nonzero ends the race now wit
 #if ENG_SCN_STALL_CONTROL
 volatile uint32_t fzx_scn_stall_ctl; /* engine gate control: see the main loop */
 #endif
+#ifndef ENG_GATE_DRV_POKE
+#define ENG_GATE_DRV_POKE 0
+#endif
+#if ENG_GATE_DRV_POKE
+volatile uint32_t fzx_gate_place;  /* gate builds: see gate_place_time */
+volatile uint32_t fzx_gate_cup;
+#endif
 volatile uint32_t fzx_scn_probe;      /* captures: 0x100 | machine id, tried in SELECT */
 /* SCENES.md 11.3 (captures): nonzero classifies a Time Attack race at the GP trigger, as GP
  * does. [0] the tick that set the finish, [1] the finish timer, [2] the trigger frame,
@@ -204,9 +180,9 @@ fzx_run_result_t fzx_scn_result;
 
 /* ---- arenas ---------------------------------------------------------------- */
 /* The menu scenes' structures (a few hundred bytes of each scene's arena; nothing reads it in a race, and no DMA reads
- * it). With the race effects (ENG_FX) the scenes image keeps it in low work RAM: the effects' buffers took the
- * master's headroom (lane fx-3). */
-#if ENG_FX && ENG_LOW_COLD
+ * it). With the race effects (ENG_FX) or the roster the scenes image keeps it in low work RAM: the effects' buffers took the
+ * master's headroom (lane fx-3), the roster's load verification the rest. */
+#if (ENG_FX || ENG_ROSTER) && ENG_LOW_COLD
 __attribute__((section(".bss.lowcold.menu_heap")))
 #endif
 static uint8_t menu_heap[8192] __attribute__((aligned(16)));
@@ -217,9 +193,22 @@ static sh2z_arena_t *const race_arenas[1] = { &race_arena };
 
 /* ---- session and identity ------------------------------------------------ */
 #ifndef FZX_P3_BASELINE
+/* What the saved cup clears open (common.c func_8007E2B4, machine.c sMachinesUnlocked): machines 0..(clears / 3) * 6 + 5, and the Joker Cup once
+ * Jack, Queen and King are each cleared twice (course_select.c: unlock level >= 1). FZX_MENU_UNLOCK_ALL opens everything. */
+#if ENG_MODES
+static unsigned machines_open(void) {
+    if (FZX_MENU_UNLOCK_ALL) return 30u;
+    const unsigned n = (fzx_records_clears() / 3u) * 6u + 6u;
+    return n > 30u ? 30u : n;
+}
+static bool joker_open(void) { return FZX_MENU_UNLOCK_ALL || fzx_records_unlock_level() >= 1u; }
+#else
+static unsigned machines_open(void) { return FZX_MENU_UNLOCK_ALL ? 30u : 6u; }
+static bool joker_open(void) { return FZX_MENU_UNLOCK_ALL; }
+#endif
 static bool machine_allowed(uint32_t id) {
     if (id == 33u || id == 34u) return ((FZX_GUEST_MASK >> id) & 1ull) != 0ull;
-    return id < (FZX_MENU_UNLOCK_ALL ? 30u : 6u);
+    return id < machines_open();
 #else
 typedef struct { uint16_t id; const char *name; } machine_t;
 /* C-069 test entrants, then the guests (each behind its FZX_GUEST_MASK bit). */
@@ -279,7 +268,7 @@ static uint8_t mode_avail(unsigned mode) { return mode == 0u ? FZX_AVAIL_GP : FZ
 static bool course_ok(uint32_t course, unsigned mode) {
     const fzx_course_row_t *row = course < 256u ? fzx_course_find((uint8_t)course) : NULL;
 #ifndef FZX_P3_BASELINE
-    if (!FZX_MENU_UNLOCK_ALL && course >= 18u) return false; /* Joker is locked on a fresh save. */
+    if (course >= 18u && course < 24u && !joker_open()) return false; /* Joker is locked until Jack, Queen and King are cleared twice. */
 #endif
     return row && (row->avail & mode_avail(mode)) != 0;
 }
@@ -740,6 +729,11 @@ static const char *course_name(uint8_t course) {
 #endif
 }
 
+static const char *cup_name(unsigned cup) {
+    static const char *const names[] = { "JACK CUP", "QUEEN CUP", "KING CUP", "JOKER CUP" };
+    return cup < 4u ? names[cup] : "CUP";
+}
+
 static bool jack_ready(void) {
     return E1_FIELD == 29 && fzx_cup_gp_ready(FZX_CUP_JACK);
 }
@@ -943,12 +937,16 @@ static unsigned cups_span(vdp1_cmdt_t *span, unsigned capacity) {
 /* The stationary C8 grid is shared. Each selection adds only the source
  * pixels that differ (portrait, miniature highlight, grades and name). */
 _Static_assert(GRID_BYTES <= PAGES_UI_BYTES, "machine grid exceeds the shared cartridge bank");
-_Static_assert(GRID_MAX_SPRITES + 1 <= FZX_SCN_MENU_SPAN, "machine grid exceeds the menu list");
+_Static_assert(GRID_MAX_SPRITES + 2 <= FZX_SCN_MENU_SPAN, "machine grid exceeds the menu list");
 static uint8_t grid_slot, grid_pick;
+static unsigned grid_entry = 26u;
+#if GRID_SLOT_COUNT == 32
+_Static_assert(SETTINGS_BANK_COUNT == 32u, "rebake both guest menu banks");
+#endif
 static bool from_grid, grid_uploaded;
 static void grid_home(void) {
     grid_slot = 0;
-    for (unsigned i = 0; i < 30; ++i)
+    for (unsigned i = 0; i < sizeof(grid_identity); ++i)
         if (grid_identity[i] == fzx_session.machine_id) grid_slot = i;
 }
 static unsigned grid_run_at, grid_pixels;
@@ -957,10 +955,15 @@ _Static_assert(sizeof(grid_patch_t) == 8, "grid descriptor layout");
 _Static_assert(SETTINGS_MAX_COMMANDS <= FZX_SCN_MENU_SPAN, "settings command budget");
 _Static_assert(SETTINGS_MAX_BYTES <= PAGES_UI_BYTES, "settings exceed the shared cartridge bank");
 static uint8_t cached_settings_id;
-static bool stock_settings(void) { return from_grid && grid_pick < 30u; }
+static unsigned settings_index(void) {
+    return grid_pick >= 33u ? 30u + grid_pick - 33u : grid_pick;
+}
+static bool native_settings(void) {
+    return from_grid && settings_index() < sizeof(settings_banks)/sizeof(settings_banks[0]);
+}
 static bool settings_preload(uint32_t budget) {
-    if (!stock_settings()) return select_preload(budget);
-    const settings_bank_t *bank = &settings_banks[grid_pick];
+    if (!native_settings()) return select_preload(budget);
+    const settings_bank_t *bank = &settings_banks[settings_index()];
     if (loaded_bank != BANK_SETTINGS || cached_settings_id != grid_pick) {
         if (!bank_step("SETTINGS.PAK", SETTINGS_FILE_BYTES, bank->offset, bank->bytes, bank->hash, true))
             return false;
@@ -970,8 +973,8 @@ static bool settings_preload(uint32_t budget) {
     return art_preload(budget, pages_base(), bank->descriptors);
 }
 static unsigned settings_span(vdp1_cmdt_t *span, unsigned capacity) {
-    if (!stock_settings()) return select_span(span, capacity);
-    const settings_bank_t *bank = &settings_banks[grid_pick];
+    if (!native_settings()) return select_span(span, capacity);
+    const settings_bank_t *bank = &settings_banks[settings_index()];
     const unsigned first = bank->first[select_skin], end = bank->first[select_skin+1];
     if (capacity < 2u + end - first) return 0;
     sprite(span, 0, 320, 224, 0, 0);
@@ -1010,38 +1013,56 @@ static bool grid_preload(uint32_t budget) {
 }
 
 static unsigned grid_span(vdp1_cmdt_t *span, unsigned capacity) {
+    const unsigned scrolled = grid_slot >= 30u;
+    const unsigned layers = 1u + scrolled;
     unsigned first = grid_first[grid_slot], end = grid_first[grid_slot+1];
-    if (end - first + 1 > capacity) return 0;
+    if (end - first + layers > capacity) return 0;
     sprite(span, GRID_ART_BYTES, 320, 224, 0, 0);
+    if (scrolled) {
+        sprite(span+1, GRID_ART_BYTES + 640u*63u, 320, 136, 0, 29);
+    }
+#if GRID_COMPACT_PATCHES
+    typedef struct { uint16_t lut8, texture8; uint8_t x, y, width8, height; } grid_lut_patch_t;
+    _Static_assert(sizeof(grid_lut_patch_t) == 8, "compact grid descriptor layout");
+#else
     typedef struct { uint16_t lut8, texture8, x, y; uint8_t width8, height; } grid_lut_patch_t;
     _Static_assert(sizeof(grid_lut_patch_t) == 10, "grid LUT descriptor layout");
+#endif
     const grid_lut_patch_t *patches = (const void *)(pages_base() + GRID_ART_BYTES);
     const vdp1_cmdt_draw_mode_t mode = {.end_code_disable=1, .color_mode=VDP1_CMDT_CM_CLUT_16};
     for (unsigned i = first; i < end; ++i) {
         const grid_lut_patch_t *p = &patches[i];
-        vdp1_cmdt_t *cmd = &span[1+i-first];
-        sprite(cmd, p->texture8*8u, p->width8*8u, p->height, p->x, p->y);
+        vdp1_cmdt_t *cmd = &span[layers+i-first];
+        sprite(cmd, p->texture8*8u, p->width8*8u, p->height, GRID_COMPACT_PATCHES ? 8u*p->x : p->x, p->y);
+        if (p->lut8 == UINT16_MAX) continue;
         vdp1_cmdt_draw_mode_set(cmd, mode);
         cmd->cmd_colr = ((title_vram + p->lut8*8u) & 0x7ffffu) >> 3;
     }
-    return 1 + end - first;
+    return layers + end - first;
 }
 static const fzx_scn_menu_hooks_t grid_hooks = {grid_preload, grid_cancel, grid_span};
 static void grid_tick(void *u, uint32_t scene) {
     (void)u; (void)scene;
     if (input.edges & PAD_B) { if (request(board_direct(mode_cursor) ? FZX_SCN_MODES : FZX_SCN_CUPS, RANK_GOTO)) MENU_SE(16u); return; }
-    unsigned row = grid_slot / 6, col = grid_slot % 6;
-    if (input.repeat & PAD_LEFT) col = (col + 5) % 6;
-    else if (input.repeat & PAD_RIGHT) col = (col + 1) % 6;
-    if (input.repeat & PAD_UP) row = (row + 4) % 5;
-    else if (input.repeat & PAD_DOWN) row = (row + 1) % 5;
-    if (grid_slot != row*6 + col) MENU_SE(30u);
-    grid_slot = row*6 + col;
+    const unsigned previous = grid_slot;
+    const bool guest_cells = sizeof(grid_identity) > 30u;
+    if (input.repeat & (PAD_LEFT | PAD_RIGHT))
+        grid_slot = guest_grid_move(grid_slot, input.repeat & PAD_LEFT ? GRID_LEFT : GRID_RIGHT,
+                                    guest_cells, &grid_entry);
+    if (input.repeat & (PAD_UP | PAD_DOWN))
+        grid_slot = guest_grid_move(grid_slot, input.repeat & PAD_UP ? GRID_UP : GRID_DOWN,
+                                    guest_cells, &grid_entry);
+    if (previous != grid_slot) { MENU_SE(30u); text_dirty = true; }
     uint8_t pick = grid_identity[grid_slot];
     if (input.edges & PAD_Y) {
         if (machine_allowed(33)) pick = 33;
         else if (machine_allowed(34)) pick = 34;
         else { MENU_SE(32u); return; }
+        if (guest_cells) {
+            if (grid_slot < 30u) grid_entry = grid_slot;
+            grid_slot = 30u + pick - 33u;
+            text_dirty = true;
+        }
     } else if (!(input.edges & (PAD_A | PAD_C | PAD_START))) return;
     if (!machine_allowed(pick)) { MENU_SE(32u); return; }
     if (request(FZX_SCN_SELECT, RANK_GOTO)) { MENU_SE(33u); grid_pick = pick; from_grid = true; picked_mode = true; }
@@ -1062,7 +1083,7 @@ static void cups_tick(void *u, uint32_t scene) {
         text_dirty = true;
     }
     if (!(input.edges & (PAD_A | PAD_START))) return;
-    if (!FZX_MENU_UNLOCK_ALL && cup_cursor == 3u) { MENU_SE(32u); return; }
+    if (cup_cursor == 3u && !joker_open()) { MENU_SE(32u); return; }
     if (mode_cursor && !browsing_courses) {
         MENU_SE(33u);
         browsing_courses = true;
@@ -1081,7 +1102,7 @@ static void cups_draw(void) {
     dbgio_printf("\x1b[H\x1b[2J");
     if (browsing_courses) {
         if (!course_ok(cup_course(), board_mode(mode_cursor))) dbgio_printf("\x1b[27;15HUNAVAILABLE");
-    } else if ((!FZX_MENU_UNLOCK_ALL && cup_cursor == 3u) ||
+    } else if ((cup_cursor == 3u && !joker_open()) ||
                (!mode_cursor && !fzx_cup_gp_ready(cup_cursor))) dbgio_printf("\x1b[27;15HUNAVAILABLE");
 }
 static const fzx_scn_menu_hooks_t cups_hooks = {cups_preload, title_cancel, cups_span};
@@ -1111,8 +1132,8 @@ static bool select_enter(void *u, uint32_t s) {
     (void)sh2z_arena_alloc(&menu_arena, 1024u, 16u);
 #ifndef FZX_P3_BASELINE
     cursor = from_grid ? grid_pick : (machine_allowed(fzx_session.machine_id) ? fzx_session.machine_id : 0);
-    select_skin = stock_settings() ? 0u : 1u;
-    if (stock_settings() && fzx_session.confirmed && fzx_session.machine_id == cursor)
+    select_skin = native_settings() ? 0u : 1u;
+    if (native_settings() && cursor < 30u && fzx_session.confirmed && fzx_session.machine_id == cursor)
         select_skin = fzx_session.skin & 3u;
     memcpy(&select_balance, &fzx_session.slider_bits, sizeof(select_balance));
 #else
@@ -1245,7 +1266,7 @@ static void select_tick(void *u, uint32_t s) {
         POKED(fzx_scn_probe) = 0;
     }
 #ifndef FZX_P3_BASELINE
-    if (from_grid && cursor >= 33u && (input.repeat & (PAD_UP | PAD_DOWN))) {
+    if (from_grid && !native_settings() && cursor >= 33u && (input.repeat & (PAD_UP | PAD_DOWN))) {
         unsigned other = cursor == 33u ? 34u : 33u;
         if (machine_allowed(other)) { cursor = other; MENU_SE(30u); }
         text_dirty = true;
@@ -1256,16 +1277,21 @@ static void select_tick(void *u, uint32_t s) {
         text_dirty = true;
         MENU_SE(30u);
     }
-    if (stock_settings()) {
+    #ifdef SETTINGS_BANK_COUNT
+    const unsigned paints = native_settings() ? settings_paint_count[settings_index()] : 0u;
+#else
+    const unsigned paints = native_settings() ? 4u : 0u;
+#endif
+    if (paints > 1u) {
         if (input.edges & (PAD_R | PAD_L)) MENU_SE(30u);
-        if (input.edges & PAD_R) select_skin = (select_skin + 1u) & 3u;
-        else if (input.edges & PAD_L) select_skin = (select_skin + 3u) & 3u;
+        if (input.edges & PAD_R) select_skin = (select_skin + 1u) % paints;
+        else if (input.edges & PAD_L) select_skin = (select_skin + paints - 1u) % paints;
     }
     float previous = select_balance;
     if (input.edges & PAD_X) select_balance = 0;
     else if (input.edges & PAD_Z) select_balance = 1;
-    else if (input.held & (stock_settings() ? PAD_LEFT : PAD_L)) select_balance -= 1.f/128.f;
-    else if (input.held & (stock_settings() ? PAD_RIGHT : PAD_R)) select_balance += 1.f/128.f;
+    else if (input.held & (native_settings() ? PAD_LEFT : PAD_L)) select_balance -= 1.f/128.f;
+    else if (input.held & (native_settings() ? PAD_RIGHT : PAD_R)) select_balance += 1.f/128.f;
     if (select_balance < 0) select_balance = 0;
     if (select_balance > 1) select_balance = 1;
 #if ENG_SND_MENU
@@ -1305,7 +1331,7 @@ static void select_draw(void) {
     if (!text_dirty) return;
     text_dirty = false;
 #ifndef FZX_P3_BASELINE
-    if (stock_settings()) { dbgio_printf("\x1b[H\x1b[2J"); return; }
+    if (native_settings()) { dbgio_printf("\x1b[H\x1b[2J"); return; }
     if (from_grid) {
         const fzx_machine_grade_t g = fzx_machine_grade(cursor);
         dbgio_printf("\x1b[H\x1b[2J\n\n   MACHINE SETTINGS\x1b[12;4H%s\n", machine_name(cursor));
@@ -1322,7 +1348,7 @@ static void select_draw(void) {
     if (!fzx_mode_rules(select_mode)->cup)
         dbgio_printf("   %s\n   COURSE  < %s >\n", mode_name(select_mode), course_name(course_cursor));
     else
-        dbgio_printf("   %s   JACK CUP\n", mode_name(select_mode));
+        dbgio_printf("   %s   %s\n", mode_name(select_mode), cup_name(course_cursor / 6u));
     if (mode_picks_class(select_mode))
         dbgio_printf("   CLASS   < %s >%s\n", levels[select_difficulty], fzx_mode_rules(select_mode)->cup ? "" : "  START");
     else if (select_mode == FZX_MODE_GP)
@@ -1427,6 +1453,10 @@ static void records_draw(void) {
             dbgio_printf(" MAX %lu KM/H   %s\n", (unsigned long)row->max_speed,
                          machine_name(row->max_speed_machine_id));
         else dbgio_printf(" MAX SPEED  --\n");
+#if ENG_GHOST
+        const int ghost_machine = fzx_records_ghost_machine(course);
+        if (ghost_machine >= 0) dbgio_printf(" GHOST  %s\n", machine_name((unsigned)ghost_machine));
+#endif
     } else {
         dbgio_printf(" BEST TIME\n ");
 #if ENG_MODES
@@ -1457,6 +1487,10 @@ typedef struct {
     char name[4];
     bool editing, standings;
     unsigned first_row;
+#if ENG_MODES
+    uint8_t cc_due, cc_judged, cc_idle, cc_difficulty, cc_cup;   /* the cup clear of a won cup (written on an idle frame) */
+    uint16_t cc_machine;
+#endif
 } results_ui_t;
 static results_ui_t *results;
 
@@ -1512,8 +1546,23 @@ static void name_tick(void) {
     }
 }
 
+#if ENG_MODES
+/* The clear's backup-RAM write blocks its caller for about 11 ms: RESULTS does it on an idle frame, or on leaving if the player was quicker.
+ * Its state lives in the RESULTS arena (static words moved .bss and with it the LOAD timing of the no-cue race-audio images). */
+static void cup_clear_commit(void) {
+    results->cc_judged = 0u; results->cc_idle = 0u;
+    if (results->cc_due) (void)fzx_records_cup_clear(results->cc_difficulty, results->cc_cup, results->cc_machine);
+#if ENG_GATE_DRV_POKE
+    fzx_gate_cup = 1u | (results->cc_due ? 2u : 0u) | (fzx_records_clears() << 8);
+#endif
+    results->cc_due = 0u;
+}
+#endif
 static void results_release(void *u, uint32_t s) {
     (void)u; (void)s;
+#if ENG_MODES
+    if (results && results->cc_judged) cup_clear_commit();
+#endif
     /* The retained backdrop goes back with RESULTS: VDP2 to the baseline. */
     if (backdrop) { backdrop = false; *vdp2_regs_get() = baseline_regs; }
     dbgio_printf("\x1b[H\x1b[2J");
@@ -1580,7 +1629,7 @@ static void ending_draw(void) {
     if (!text_dirty) return;
     text_dirty = false;
     const fzx_cup_t *cup = fzx_cup();
-    dbgio_printf("\x1b[H\x1b[2J\n   JACK CUP    FINAL CLASSIFICATION\n");
+    dbgio_printf("\x1b[H\x1b[2J\n   %s    FINAL CLASSIFICATION\n", cup_name(cup->cup));
     if (ending_place != 1u || !ending_page_ready) {
         unsigned podium[3] = {FZX_ENTRANTS_MAX, FZX_ENTRANTS_MAX, FZX_ENTRANTS_MAX};
         for (unsigned i = 0; i < cup->last.count; ++i) {
@@ -1619,7 +1668,7 @@ static void gp_draw(const fzx_cup_t *cup) {
     };
 #endif
     const fzx_classification_t *race = &cup->last;
-    dbgio_printf("\x1b[H\x1b[2J\n JACK CUP  %u/6   %s\n", cup->round + 1u, course_name(race->course));
+    dbgio_printf("\x1b[H\x1b[2J\n %s  %u/6   %s\n", cup_name(cup->cup), cup->round + 1u, course_name(race->course));
     if (race->outcome != FZX_OUT_FINISH) {
         dbgio_printf("\n %s\n", race->outcome == FZX_OUT_QUIT ? "QUIT" : "RETIRED");
         if (cup->state == FZX_CUP_RETIRED)
@@ -1676,7 +1725,8 @@ static bool results_enter(void *u, uint32_t s) {
             const fzx_cup_t *cup = fzx_cup();
             bool first = true;
             for (unsigned i = 1; i < cup->entrants.count; ++i) first &= !gp_ahead(cup, i, 0u);
-            if (first) (void)fzx_records_cup_clear(cup->difficulty, cup->cup, cup->entrants.e[0].machine_id);
+            /* The clear's backup-RAM write blocks the caller for about 11 ms: it waits for an idle RESULTS frame instead of stretching a drawing frame. */
+            results->cc_due = first; results->cc_difficulty = cup->difficulty; results->cc_cup = cup->cup; results->cc_machine = cup->entrants.e[0].machine_id; results->cc_judged = 1u;
         }
 #endif
         text_dirty = true;
@@ -1696,6 +1746,9 @@ static void results_tick(void *u, uint32_t s) {
         static uint32_t pumped_at = 0xFFFFFFFFu;
         if (frame_fields != pumped_at) { pumped_at = frame_fields; fzx_ghost_race_pump(); }
     }
+#endif
+#if ENG_MODES
+    if (results->cc_judged && !text_dirty && ++results->cc_idle >= 20u) cup_clear_commit();   /* an idle frame: the page is drawn */
 #endif
     if (results->editing) { name_tick(); return; }
     if ((input.edges & PAD_C) && (results->save == FZX_REC_FULL || results->save == FZX_REC_FAILED)) {
@@ -2086,22 +2139,17 @@ static void load_tick(void *u, uint32_t s) {
         ending_cache();
 #endif
         fzx_race_load();
-#if ENG_ROSTER
+#if ENG_ROSTER && ENG_ROSTER_CHECK
         {   /* The roster: fzx_race_load has loaded the field's families selectively
              * (fzx_drive_roster_load, fzx_scn_roster[0] its fields). Check: the first
              * loaded family's near set, inflated back to RSP1 1.1, against its raw FNV. */
-#if ENG_ROSTER_CHECK
             uint32_t fam = 0;
             while (fam < 30u && !fzx_roster_set(fam, FZX_ROSTER_NEAR)) ++fam;
-            const char key[5] = { 'c', (char)('0' + fam / 10u), (char)('0' + fam % 10u), 's', '1' };
-            fzx_scn_roster[1] = fam < 30u ? roster_inflate_fnv(fam, FZX_ROSTER_NEAR) : 0u;
-            fzx_scn_roster[2] = 0;
-            for (unsigned i = 0; i < FZX_RZ_SETS; ++i)
-                if (!memcmp(fzx_rz_sets[i].key, key, 5) && !memcmp(fzx_rz_sets[i].prof, "near", 4))
-                    fzx_scn_roster[2] = fzx_rz_sets[i].raw_fnv;
+            uint32_t expected = 0;
+            fzx_scn_roster[1] = fzx_roster_check_fnv(fam, FZX_ROSTER_NEAR, &expected);
+            fzx_scn_roster[2] = expected;
             fzx_scn_roster[3] = fzx_scn_roster[1] && fzx_scn_roster[1] == fzx_scn_roster[2];
             fzx_scn_roster[4] = fam;
-#endif
             fzx_scn_stamp(7);
         }
 #endif
@@ -2161,6 +2209,31 @@ static fzx_cl_key_t cls_key(uint8_t outcome) {
     k.course = load_course; k.outcome = outcome; k.player_kos = cup->live.kos;
     return k;
 }
+#ifndef ENG_GATE_DRV_POKE
+#define ENG_GATE_DRV_POKE 0
+#endif
+#if ENG_GATE_DRV_POKE
+/* Gate and test builds only (ENG_GATE_DRV_POKE=1, the Grand Prix cup rows): a script pokes fzx_gate_place (1..30) mid-race and the race ends there
+ * as a finish with the player classified at that place: the player's official time is set between the rivals' (finished and projected) times, and
+ * the classification, scoring and standings are the engine's own. fzx_gate_cup is the cup-clear observation: bit 0 the final round was judged,
+ * bit 1 the player was first overall, bits 8.. the difficulties cleared over the four cups after it. */
+static uint32_t gate_place_want;
+static void gate_place_time(fzx_cl_in_t *in, unsigned n, const fzx_cl_key_t *k) {
+    fzx_classification_t t;
+    uint32_t tm[FZX_ENTRANTS_MAX];
+    unsigned m = 0;
+    if (!gate_place_want || !fzx_classify(&t, k, in, n)) return;
+    for (unsigned p = 0; p < t.count; ++p)
+        if (t.row[p].entrant != 0u && t.row[p].status != FZX_CL_RETIRED && t.row[p].time_ms) tm[m++] = t.row[p].time_ms;
+    if (!m) return;
+    unsigned w = gate_place_want > m + 1u ? m + 1u : gate_place_want;
+    uint32_t T;
+    if (w == 1u) T = tm[0] > 1u ? tm[0] - 1u : 1u;
+    else if (w == m + 1u) T = tm[m - 1u] + 1u;
+    else T = (tm[w - 2u] + tm[w - 1u]) / 2u;
+    for (unsigned i = 0; i < n; ++i) if (in[i].entrant == 0u) { in[i].state = FZX_CLIN_FINISHED; in[i].race_ms = (int32_t)T; }
+}
+#endif
 static void race_finish_hook(uint32_t timer, uint32_t tick) {
     if (timer == 1u) fzx_scn_cls[0] = tick;
     if (cls_done || timer < FZX_FINISH_TRIGGER_TICKS) return;
@@ -2170,6 +2243,9 @@ static void race_finish_hook(uint32_t timer, uint32_t tick) {
     const unsigned n = fzx_field_classify_in(in, fzx_drive_state()->race_time, &k);
 #else
     const unsigned n = 0u; /* no rival field: nothing to classify */
+#endif
+#if ENG_GATE_DRV_POKE
+    if (n) gate_place_time(in, n, &k);
 #endif
     cls_done = true;
     if (!n || !fzx_classify(&scn_cls, &k, in, n)) { fzx_scn_cls[3] = 0xBADu; return; }
@@ -2197,6 +2273,9 @@ static bool race_enter(void *u, uint32_t s) {
 #endif
     fzx_race_begin();
     end_reason = FZX_END_NONE; end_wait = 0; max_kmh = 0;
+#if ENG_GATE_DRV_POKE
+    POKED(fzx_gate_place) = 0u; /* a poke that came after its race ended must not end the next one */
+#endif
     ++run_counter;
     fzx_scn_report[12] = (fzx_records_boot_id() << 16) | (run_counter & 0xFFFFu);
     race_run_id = fzx_scn_report[12];
@@ -2297,6 +2376,13 @@ static void race_tick(void *u, uint32_t s) {
         const uint32_t forced = POKED(fzx_scn_force_end);
         if (forced) { end_reason = forced & 3u; POKED(fzx_scn_force_end) = 0; end_wait = 30u; }
         else if (b->flags & SH2Z_VD_FINISHED) { end_reason = FZX_END_FINISH; end_wait = 120u; }
+#if ENG_GATE_DRV_POKE
+        else if (POKED(fzx_gate_place) && cls_armed && !cls_done && fzx_cup()->state == FZX_CUP_RACING && fzx_drive_tick() >= 480u) {
+            gate_place_want = POKED(fzx_gate_place); POKED(fzx_gate_place) = 0u;
+            end_reason = FZX_END_FINISH; end_wait = 120u;
+            race_finish_hook(FZX_FINISH_TRIGGER_TICKS, fzx_drive_tick());
+        }
+#endif
 #if ENG_MODES && E1_FIELD
         /* Death Race: every rival retired is the win (racer.c ~979); the player's time at that tick is the record. */
         else if (fzx_mode_rules(fzx_session.menu_mode) && fzx_mode_rules(fzx_session.menu_mode)->win_all_retired &&
@@ -2480,7 +2566,12 @@ static void draw_current(void) {
     case FZX_SCN_MACHINE_GRID:
         if (text_dirty) {
             dbgio_printf("\x1b[H\x1b[2J");
-            if (machine_allowed(33) || machine_allowed(34)) dbgio_printf("\x1b[28;2HY: GUESTS");
+            if (sizeof(grid_identity) > 30u && grid_slot >= 30u && !machine_allowed(grid_identity[grid_slot]))
+                dbgio_printf("\x1b[28;2HLOCKED");
+            else if (sizeof(grid_identity) > 30u && grid_slot < 30u)
+                dbgio_printf("\x1b[28;2H%s: GUESTS", "DOWN");
+            else if (sizeof(grid_identity) == 30u && (machine_allowed(33) || machine_allowed(34)))
+                dbgio_printf("\x1b[28;2HY: GUESTS");
             text_dirty = false;
         }
         break;

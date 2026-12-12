@@ -247,7 +247,10 @@ volatile uint32_t fzx_e0_hold_tick;
 /* Diagnostic (E2_PROF=1; changes timing slightly): the master's phases per frame row, FRT units:
  * [0] backdrop + skyline (VDP2 words), [1] present wait + sky lines, [2] clouds, [3] skyline draw,
  * [4] floor, [5] field poses and selection, [6] 3D cars, [7] sprite emit and sort. */
-enum { E2_PROF_ROWS = 6144u };
+enum { E2_PROF_ROWS = 2048u };
+#if ENG_LOW_COLD
+__attribute__((section(".bss.lowcold.e2_prof"))) /* the scenes image's high work RAM does not hold it */
+#endif
 uint16_t fzx_e2_prof[E2_PROF_ROWS][8];
 static uint32_t prof_row;
 #define PROF_MARK(v) uint16_t v = cpu_frt_count_get()
@@ -375,6 +378,15 @@ static void hw_count(void) {
 
 #ifndef ENG_PACE
 #define ENG_PACE 0
+#endif
+#ifndef ENG_PIECE_CULL
+#define ENG_PIECE_CULL 0
+#endif
+#ifndef ENG_PIECE_CULL_ON
+#define ENG_PIECE_CULL_ON 85
+#endif
+#ifndef ENG_PIECE_CULL_OFF
+#define ENG_PIECE_CULL_OFF 70
 #endif
 #if ENG_PACE
 /* ENG_PACE: 1 adaptive (when the last presented frame's VDP1 draw ran past fzx_pace_limit FRT
@@ -752,6 +764,9 @@ volatile uint32_t fzx_bal_split[16];
 #endif
 /* Per frame row: slave cloud ticks in master FRT units, bit 15 set when the slave ran them. */
 enum { BAL_ROWS = 6144u };
+#if ENG_LOW_COLD
+__attribute__((section(".bss.lowcold.bal_rows"))) /* written once a picture by the master: low work RAM (the scenes image's master stack headroom) */
+#endif
 uint16_t fzx_bal_rows[BAL_ROWS];
 static uint32_t bal_row = BAL_ROWS, bal_ratio;
 
@@ -1015,6 +1030,15 @@ static void kick(const fzx_engine_cam_t *cam, uint32_t tick) {
     fzx_engine_view(&fzx_native_view, cam, k);
 #if ENG_PICK_AHEAD
     fzx_slave_road_pick_wait(); /* an early pick still reads job_cam, job_tick and job_outer */
+#endif
+#if ENG_PIECE_CULL == 2 && ENG_PACE
+    {   /* The road's piece cull is exact and costs the slave a test per fan piece; it is switched on while the last VDP1 draw ran past
+         * ENG_PIECE_CULL_ON percent of a field and off again below ENG_PIECE_CULL_OFF percent (the draw is longer without it). */
+        extern volatile uint32_t fzx_road_cull_on;
+        const uint32_t draw = fzx_pace_last_draw * 100u, field = (uint32_t)field_frt;
+        if (field && draw > field * ENG_PIECE_CULL_ON) fzx_road_cull_on = 1u;
+        else if (field && draw < field * ENG_PIECE_CULL_OFF) fzx_road_cull_on = 0u;
+    }
 #endif
     job_cam = cam; job_tick = tick;
 #if FZX_PHYS_TUBES
@@ -1822,6 +1846,14 @@ void fzx_race_load(void) {
         scu_ic_mask_chg(SCU_IC_MASK_ALL & ~SCU_IC_MASK_SPRITE_END, SCU_IC_MASK_NONE);
         cpu_intc_mask_set(mask);
     }
+#if ENG_SCENES
+    /* The clear of the loading card (NBG3's whole map) is written by DMA from wherever the load's last read left the code in its field:
+     * the lines drawn after the write show it and the lines before do not, so which line is the tear depended on the code's timing
+     * (one scan line of 20 pixels differed for one field between two builds, race-audio shipping-disc picture row, field 2670,
+     * 2026-12-11). From the start of a blanking interval the whole clear lands before the display's first line. */
+    while (vdp2_tvmd_vblank_in()) {}
+    while (!vdp2_tvmd_vblank_in()) {}
+#endif
     dbgio_printf("\x1b[H\x1b[2J");
     dbgio_flush(); vdp2_sync(); vdp2_sync_wait();
     /* VRAM use for the memory report: texture partition bytes used by E0. */

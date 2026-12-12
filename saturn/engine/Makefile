@@ -80,15 +80,16 @@ ENG_SCENES ?= 0
 ENG_P3_UI ?= $(ENG_SCENES)
 # Roster LOAD phase (scenes, with E2_ROSTER): the field's sets from ROSTERZ.PAK, compressed and read
 # selectively (tools/racer_stream.py pack + tools/roster_select_identity.py into generated/roster, local only).
-ENG_ROSTER ?= 0
-# ENG_GUEST_RIVAL (gate and measurement only, default 0; needs ENG_ROSTER=1): draw rival id ENG_GUEST_R from Dr. Robotnik's roster
-# sets (family 33, keys grobos0) and rival id ENG_GUEST_M from Metal Sonic's (family 34, gmetals0). Sprites only: the rival's machine,
-# physics, tuning and attacks are the row's own. 0 leaves the image as it was.
-ENG_GUEST_RIVAL ?= 0
-# ENG_ROSTER_CHECK: 1 (default) keeps the scenes image's 60 KiB inflate-and-hash roster self-check; 0 drops it (needed for the roster to link in the scenes image).
-ENG_ROSTER_CHECK ?= 1
-ENG_GUEST_R ?= 0
-ENG_GUEST_M ?= 0
+ENG_ROSTER ?= $(if $(filter 1,$(ENG_SCENES)),$(E2_ROSTER),0)
+# ENG_ROSTER_CHECK (needs ENG_ROSTER=1): 1 keeps the LOAD-time self-check (the first loaded set inflated back and hashed against its pack
+# checksum; its 60 KiB buffer is low work RAM); 0 (shipping) drops the check and its buffer. The check-on image is the diagnostic.
+ENG_ROSTER_CHECK ?= 0
+# ENG_ROSTER_LOOKUP_CHECK (diagnostic image only): 1 runs every roster slot lookup through the library's search on a copy of the pool and counts differences
+# (fzx_e2_lookup); 2 is its control (a changed tie rule). 0 for every shipping image.
+ENG_ROSTER_LOOKUP_CHECK ?= 0
+# ENG_CELL4Z_FAST: 1 (default) fills roster slots with the pair-table cell4z decoder (cell4z_fast.c, same pixels as sh2z_cell4z_decode, fewer cycles);
+# 0 is the control (the library decoder), kept to measure the gain.
+ENG_CELL4Z_FAST ?= 1
 # Original front-end test mode. Release defaults to fresh-save access.
 FZX_MENU_UNLOCK_ALL ?= 0
 # Guest pack bits 33 (Robotnik) and 34 (Metal Sonic).
@@ -98,6 +99,13 @@ else
 # 33 Robotnik, 34 Metal Sonic). Owner 2026-11-19 (O-078): both locked in the test build.
 FZX_GUEST_MASK ?= 0
 endif
+# ENG_GUEST_RIVAL (needs ENG_ROSTER=1): Dr. Robotnik and Metal Sonic race as rivals, each when its FZX_GUEST_MASK bit (33, 34) is set: their roster
+# sets (families 33, 34: keys grobos0, gmetals0) are drawn for the rival ids that start directly ahead of the player (grid places 29 and 28), or for
+# the ids ENG_GUEST_R / ENG_GUEST_M when those are not 0 (measurement builds). Looks only: the row's machine, physics and attacks are unchanged.
+# 0 (and any image whose mask has no guest bit) leaves the image as it was.
+ENG_GUEST_RIVAL ?= $(if $(filter 1,$(ENG_ROSTER)),$(if $(filter-out 0,$(FZX_GUEST_MASK)),1,0),0)
+ENG_GUEST_R ?= 0
+ENG_GUEST_M ?= 0
 # Diagnostic class selection. The player catalog admits Standard Jack GP (C-104).
 FZX_CUP_DIAG_CATALOG ?= 0
 # Engine gate control (tools/engine_gate.py ctl-menus): 1 links a probe that holds one menu frame for 3 fields
@@ -107,6 +115,9 @@ ENG_SCN_STALL_CONTROL ?= 0
 # course LOAD takes in a Grand Prix, so any course runs as a GP race with rivals (the cup decides the course otherwise). Needs ENG_SCENES=1
 # and ENG_ATTACKS=1 (the attacks gate is its only user); 0 (default) compiles nothing, and ENG_ATTACKS=0 forces it off.
 ENG_GATE_COURSE ?= 0
+# ENG_GATE_DRV_POKE (gate and test builds only; claude/gp-cups): 1 makes the R01 test driver's gains and lateral target run-time words (fzx_gate_drv),
+# so one image races a whole cup with each round's documented driver. 0 (default) compiles nothing.
+ENG_GATE_DRV_POKE ?= 0
 ifeq ($(filter 0 1,$(ENG_GATE_COURSE)),)
 $(error ENG_GATE_COURSE must be 0 or 1)
 endif
@@ -203,11 +214,12 @@ $(error ENG_FX=1 needs E1_FIELD with E2_PACK=1 E2_EARLY=1)
 endif
 endif
 # E2_FASTSPRITE (needs E2_CULL): rival sprite poses reuse the cull's camera-space terms; one division for the up vector.
-E2_FASTSPRITE ?= 0
+# On in the scenes image with the field (lane speed-6: each rival drawn from its own machine's sprite set).
+E2_FASTSPRITE ?= $(if $(filter 1,$(ENG_SCENES)),$(E2_FIELD_ON),0)
 # E2_ROSTER (needs E2_PACK, E2_CULL, E2_FASTSPRITE, E2_EARLY): each rival drawn from its own machine's
 #   near/far rotation-sprite sets in the private roster pack (generated/roster/ROSTER.PAK and
 #   roster_identity.h from tools/roster_identity.py, which refuses a pack with the wrong SHA-256).
-E2_ROSTER ?= 0
+E2_ROSTER ?= $(if $(filter 1,$(ENG_SCENES)),$(E2_FIELD_ON),0)
 # Sprite emit lane (claude/e2-emit, generated/E2-EMIT.md), field images; each 0 = the emit as it was.
 # E2_EMIT_EXACT: every exact switch below that the image allows (HINT CMD SHADOW POSE SETUP LINK CULL YAW).
 # Default 1 (coordinator 2026-11-19, generated/E2-EMIT.md); E2_EMIT_EXACT=0 is the emit as it was.
@@ -242,6 +254,23 @@ ENG_ATK_DEFER ?= 1
 #   waits behind the field tick too, and the player's share of it (push, damage, regain, hit) reaches the player one tick later. Rivals exact.
 #   0 default: P1 FAILED the powered outcome check (tools/attacks_lag_freeze2.md: 10 of 30 rows break, player damage and the place statistic); 1 builds the lagged arm (HOST: fzx-atk --order lag).
 ENG_ATK_LAG ?= 0
+# ENG_PIECE_CULL (lane claude/speed-6): the road's fan pieces wholly outside the picture are not emitted (src/fzx_road_stream_draw.c,
+# FZX_ROAD_STREAM_PIECE_CULL; same commands for every other piece, so the picture is the same). It costs the slave a test per piece
+# and saves VDP1 time (up to 2.6 ms of draw at Devil's Forest 1), which only matters where VDP1 is the long pole. 2 (default): on while
+# the last VDP1 draw ran past ENG_PIECE_CULL_ON percent of a field, off below ENG_PIECE_CULL_OFF percent (needs ENG_PACE); 1 always on
+# (the 2026-12-10 behaviour of the attacks images); 0 never (measurement and identity control).
+ENG_PIECE_CULL ?= $(if $(filter 1,$(ENG_ATTACKS)),$(if $(filter 1,$(ENG_SCENES)),$(ENG_PIECE_CULL_SCENES),1),0)
+# The default is what each image had before the flag: the attacks images always on and compiled unconditionally (1), the others none (0);
+# the scenes images with the field take ENG_PIECE_CULL_SCENES (2 adaptive; 1 is the identity control for the gate).
+ENG_PIECE_CULL_SCENES ?= 2
+ENG_PIECE_CULL_ON ?= 85
+ENG_PIECE_CULL_OFF ?= 70
+ifeq ($(filter 0 1 2,$(ENG_PIECE_CULL)),)
+$(error ENG_PIECE_CULL must be 0, 1 or 2)
+endif
+ifeq ($(filter 1 2,$(ENG_PIECE_CULL_SCENES)),)
+$(error ENG_PIECE_CULL_SCENES must be 1 or 2)
+endif
 ENG_ATTACKS ?= $(if $(filter-out 0,$(E1_FIELD)),$(if $(and $(filter 1,$(E2_PACK)),$(filter 1,$(E2_FASTPOSE))),1,0),0)
 # ENG_PACE: frame pacing. 0 as built (a frame as soon as it is ready); 1 adaptive (a two-field gap
 #   after a VDP1 draw longer than a field); 2 the 30 fps lock (presents never one field apart);
@@ -504,7 +533,7 @@ OUTDIR_E1FIELD := $(OUTDIR_E1FIELD)$(if $(filter 1,$(ENG_FX)),-fx$(if $(filter-o
 OUTDIR_E1SCN := -scn$(if $(filter 1,$(FZX_CUP_DIAG_CATALOG)),-gpdiag,)
 OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter 1,$(FZX_MENU_UNLOCK_ALL)),-open,)
 OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter-out 0,$(FZX_GUEST_MASK)),-gm$(FZX_GUEST_MASK),)
-OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter 1,$(ENG_ROSTER)),-ro$(if $(filter 0,$(ENG_ROSTER_CHECK)),n,),)$(if $(filter 1,$(ENG_GUEST_RIVAL)),-gr$(ENG_GUEST_R)x$(ENG_GUEST_M),)
+OUTDIR_E1SCN := $(OUTDIR_E1SCN)$(if $(filter 1,$(ENG_ROSTER)),-ro$(if $(filter-out 0,$(ENG_ROSTER_CHECK)),c$(ENG_ROSTER_CHECK),)$(if $(filter-out 0,$(ENG_ROSTER_LOOKUP_CHECK)),l$(ENG_ROSTER_LOOKUP_CHECK),)$(if $(filter 0,$(ENG_CELL4Z_FAST)),f0,)$(if $(filter 1,$(ENG_GUEST_RIVAL)),g$(ENG_GUEST_R)x$(ENG_GUEST_M),),)
 OUTDIR_E1CLOSE := -ab$(E1_CLOSEUP)
 OUTDIR_E1CLOSE := $(OUTDIR_E1CLOSE)$(if $(filter 1,$(E1_CLOSEUP_EARLY)),e,)
 OUTDIR_E1CLOSE := $(OUTDIR_E1CLOSE)$(if $(filter-out 0,$(E1_FIELD)),$(OUTDIR_E1FIELD),)
@@ -546,6 +575,7 @@ SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 0,$(E0_PRELUDE_WINDOW)),-pw0,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 0,$(E0_PRELUDE_DIV)),-pd0,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_CDDA)),-cdda$(ENG_CDDA_MUSIC)$(if $(filter-out 0,$(ENG_CDDA_LOOPTEST)),-lt$(ENG_CDDA_LOOPTEST),),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_SND)),-snd$(ENG_SND_MUSIC)$(if $(filter-out 0,$(ENG_SND_FADETEST)),-ft$(ENG_SND_FADETEST),),)
+SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter command line environment,$(origin ENG_PIECE_CULL)),-pc$(ENG_PIECE_CULL),)$(if $(filter command line environment,$(origin ENG_PIECE_CULL_SCENES)),-pcs$(ENG_PIECE_CULL_SCENES),)$(if $(filter-out 85:70,$(ENG_PIECE_CULL_ON):$(ENG_PIECE_CULL_OFF)),-pco$(ENG_PIECE_CULL_ON)-$(ENG_PIECE_CULL_OFF),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_ATTACKS)),-atk$(if $(filter 0,$(ENG_ATK_DEFER)),0,),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(and $(filter 1,$(ENG_ATTACKS)),$(filter 0,$(ENG_ATK_LAG))),-lag0,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_RIVAL_RECHARGE)),-rch,)
@@ -623,6 +653,7 @@ SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_RIVAL_CLASS)),-cls,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_MODES)),-modes,)$(if $(filter 1,$(ENG_GHOST)),-ghost,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_CADENCE_STALL_CONTROL)),-cadstall,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_SCN_STALL_CONTROL)),-stallctl,)
+SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_GATE_DRV_POKE)),-gdp,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(and $(filter 1,$(ENG_GATE_COURSE)),$(filter 1,$(ENG_ATTACKS)),$(filter 1,$(ENG_SCENES))),-gatecourse,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(ENG_SMPC_OVERLAP_CONTROL)),-smpcctl$(ENG_SMPC_OVERLAP_CONTROL),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_LOW_HOT_CONTROL)),-hotctl,)
@@ -647,6 +678,7 @@ IMAGE_DIRECTORY := $(SH_OUTPUT_DIR)/cd
 IMAGE_1ST_READ_BIN := A.BIN
 
 include $(YAUL_INSTALL_ROOT)/share/build.pre.mk
+SH_CFLAGS += -DFZX_ROAD_STREAM_PIECE_CULL=$(ENG_PIECE_CULL) -DENG_PIECE_CULL=$(ENG_PIECE_CULL) -DENG_PIECE_CULL_ON=$(ENG_PIECE_CULL_ON) -DENG_PIECE_CULL_OFF=$(ENG_PIECE_CULL_OFF)
 
 ifneq ($(FZX_CD_TRACE),0)
 SH_CFLAGS += -DFZX_CD_TRACE=$(FZX_CD_TRACE)
@@ -726,7 +758,7 @@ SH_SRCS := engine_main.c engine_scene.c engine_path.c \
     $(if $(filter 1,$(FZX_E1_DRIVE)),engine_drive.c ../physics_native.c,) \
     $(if $(filter 1,$(E1_CLOSEUP)),engine_closeup.c ../../src/fzx_vehicle.c ../../src/fzx_vehicle_draw.c,) \
     $(if $(filter-out 0,$(E1_FIELD)),engine_field.c,) $(if $(filter 1,$(ENG_ATTACKS)),engine_attacks.c,) $(if $(filter 1,$(ENG_FX)),engine_fx.c,) \
-    $(if $(filter 1,$(ENG_SCENES)),engine_scenes.c engine_records.c engine_load_fast.c engine_cup.c $(if $(filter 1,$(ENG_MODES)),engine_modes.c engine_mode_entry.c,) $(if $(filter 1,$(ENG_GHOST)),engine_ghost.c engine_ghost_race.c,),) $(if $(filter 1,$(ENG_ROSTER)),engine_roster.c,) \
+    $(if $(filter 1,$(ENG_SCENES)),engine_scenes.c engine_records.c engine_load_fast.c engine_cup.c $(if $(filter 1,$(ENG_MODES)),engine_modes.c engine_mode_entry.c,) $(if $(filter 1,$(ENG_GHOST)),engine_ghost.c engine_ghost_race.c,),) $(if $(filter 1,$(ENG_ROSTER)),engine_roster.c cell4z_fast.c,) \
     $(addprefix $(SH2ZAM_ROOT)/saturn/src/,$(sort $(SH2ZAM_UNITS)))
 ifeq ($(ENG_COUNTDOWN),1)
 ifneq ($(FZX_E1_DRIVE):$(E1_CLOSEUP),1:1)
@@ -780,7 +812,7 @@ SH_CFLAGS += -DENG_PACE=$(ENG_PACE) $(if $(filter 3,$(ENG_PACE)),-DENG_VDP1_INTE
     -I$(GC)/engine_path -DFZX_SH2_DIVU=1 -O2 -std=c11 -Wall -Wextra \
     -I. -I.. -I../../include -I../../ref -I$(SH2ZAM_ROOT)/saturn/include -DSH2Z_REQUIRE_SH2=1 \
     -ffunction-sections -fdata-sections \
-    -DE0_ISR_MAC_SAVE=$(E0_ISR_MAC_SAVE) -DE0_MAC_PROBE=$(E0_MAC_PROBE) -DFZX_DBANK_QUEUE_ATOMIC=$(E0_QUEUE_ATOMIC) -DE0_QUEUE_STRESS=$(E0_QUEUE_STRESS) -DFZX_DBANK_QUEUE_WIDEN=$(E0_QUEUE_WIDEN) -DFZX_E1_DRIVE=$(FZX_E1_DRIVE) -DE1_DRIVER=$(E1_DRIVER) -DE1_DRIVER_BOOST=$(E1_DRIVER_BOOST) $(if $(E1_DRIVER_KH),-DE1_DRIVER_KH=$(E1_DRIVER_KH)f,) $(if $(E1_DRIVER_KL),-DE1_DRIVER_KL=$(E1_DRIVER_KL)f,) $(if $(E1_RACE_TICKS),-DE1_RACE_TICKS=$(E1_RACE_TICKS)u,) $(if $(E1_DRIVER_TARGET),-DE1_DRIVER_TARGET=$(E1_DRIVER_TARGET)f,) \
+    -DE0_ISR_MAC_SAVE=$(E0_ISR_MAC_SAVE) -DE0_MAC_PROBE=$(E0_MAC_PROBE) -DFZX_DBANK_QUEUE_ATOMIC=$(E0_QUEUE_ATOMIC) -DE0_QUEUE_STRESS=$(E0_QUEUE_STRESS) -DFZX_DBANK_QUEUE_WIDEN=$(E0_QUEUE_WIDEN) -DFZX_E1_DRIVE=$(FZX_E1_DRIVE) -DE1_DRIVER=$(E1_DRIVER) -DENG_GATE_DRV_POKE=$(ENG_GATE_DRV_POKE) -DE1_DRIVER_BOOST=$(E1_DRIVER_BOOST) $(if $(E1_DRIVER_KH),-DE1_DRIVER_KH=$(E1_DRIVER_KH)f,) $(if $(E1_DRIVER_KL),-DE1_DRIVER_KL=$(E1_DRIVER_KL)f,) $(if $(E1_RACE_TICKS),-DE1_RACE_TICKS=$(E1_RACE_TICKS)u,) $(if $(E1_DRIVER_TARGET),-DE1_DRIVER_TARGET=$(E1_DRIVER_TARGET)f,) \
     $(if $(filter 1,$(FZX_E1_DRIVE)),-I$(GC)/physics -I$(G)/$(E1_SPRITES),)
 ifeq ($(ENG_CDDA),1)
 ifeq ($(wildcard $(G)/cdda/cdda_tracks.h),)
@@ -854,7 +886,6 @@ ifneq ($(strip $(ATK_RECEIPT_CHECK)),)
 $(error Missing or stale attack tables; run tools/attacks_tables.py DECOMP generated/attacks)
 endif
 SH_CFLAGS += -DENG_ATTACKS=1 -I$(G)/attacks
-SH_CFLAGS += -DFZX_ROAD_STREAM_PIECE_CULL=1   # the road's fan pieces wholly outside the picture are not emitted (src/fzx_road_stream_draw.c)
 ifeq ($(ENG_GATE_COURSE),1)
 SH_CFLAGS += -DENG_GATE_COURSE=1   # gate and test builds only: the GP course probe word (engine_scenes.c)
 endif
@@ -892,12 +923,6 @@ $(error E2_ROSTER needs generated/roster/roster_identity.h (tools/roster_identit
 endif
 SH_CFLAGS += -I$(G)/roster
 endif
-ifeq ($(ENG_ROSTER_CHECK),0)
-SH_CFLAGS += -DENG_ROSTER_CHECK=0
-endif
-ifeq ($(ENG_GUEST_RIVAL),1)
-SH_CFLAGS += -DENG_GUEST_RIVAL=1 -DENG_GUEST_R=$(ENG_GUEST_R) -DENG_GUEST_M=$(ENG_GUEST_M)
-endif
 endif
 endif
 ifeq ($(E1_CLOSEUP),1)
@@ -914,13 +939,14 @@ $(error Missing or stale C8 title/course art: $(C8_ART_CHECK))
 endif
 SH_CFLAGS += -I$(G)/$(ENG_TITLE_ART) -I$(G)/c8_cards -I$(G)/menu_pages -I$(G)/cup_ui -I$(G)/machine_grid -I$(G)/machine_settings -I$(G)/guest_mach3d
 SH_SRCS += machine_tuning.c
-SH_CFLAGS += -DFZX_MENU_UNLOCK_ALL=$(FZX_MENU_UNLOCK_ALL) -DENG_SCENES=1 -DFZX_CUP_DIAG_CATALOG=$(FZX_CUP_DIAG_CATALOG) -DFZX_GUEST_MASK=$(FZX_GUEST_MASK)ull -I$(G)/mach3d -I$(G)/machine_tuning -I$(G)/select_art -DFZX_CD_STREAM=1 -DFZX_LOAD_VERIFIED=1 -DENG_ROSTER=$(ENG_ROSTER) -DENG_SCN_STALL_CONTROL=$(ENG_SCN_STALL_CONTROL) -DENG_MODES=$(ENG_MODES) -DENG_GHOST=$(ENG_GHOST) -I$(G)/roster -DFZX_ROAD_PREP_BAKED=1 -I$(GC)/road_prep -I$(GC)/engine_path_ranges
+SH_CFLAGS += -DFZX_MENU_UNLOCK_ALL=$(FZX_MENU_UNLOCK_ALL) -DENG_SCENES=1 -DFZX_CUP_DIAG_CATALOG=$(FZX_CUP_DIAG_CATALOG) -DFZX_GUEST_MASK=$(FZX_GUEST_MASK)ull -I$(G)/mach3d -I$(G)/machine_tuning -I$(G)/select_art -DFZX_CD_STREAM=1 -DFZX_LOAD_VERIFIED=1 -DENG_ROSTER=$(ENG_ROSTER) -DENG_GUEST_RIVAL=$(ENG_GUEST_RIVAL) -DENG_GUEST_R=$(ENG_GUEST_R) -DENG_GUEST_M=$(ENG_GUEST_M) -DENG_ROSTER_CHECK=$(ENG_ROSTER_CHECK) -DENG_ROSTER_LOOKUP_CHECK=$(ENG_ROSTER_LOOKUP_CHECK) -DENG_SCN_STALL_CONTROL=$(ENG_SCN_STALL_CONTROL) -DENG_MODES=$(ENG_MODES) -DENG_GHOST=$(ENG_GHOST) -I$(G)/roster -DFZX_ROAD_PREP_BAKED=1 -I$(GC)/road_prep -I$(GC)/engine_path_ranges
 else
-SH_CFLAGS += -DENG_SCENES=1 -DFZX_CUP_DIAG_CATALOG=$(FZX_CUP_DIAG_CATALOG) -DFZX_GUEST_MASK=$(FZX_GUEST_MASK)ull -I$(G)/mach3d_scn -DFZX_CD_STREAM=1 -DFZX_LOAD_VERIFIED=1 -DENG_ROSTER=$(ENG_ROSTER) -DENG_SCN_STALL_CONTROL=$(ENG_SCN_STALL_CONTROL) -DENG_MODES=$(ENG_MODES) -DENG_GHOST=$(ENG_GHOST) -I$(G)/roster -DFZX_ROAD_PREP_BAKED=1 -I$(GC)/road_prep -I$(GC)/engine_path_ranges
+SH_CFLAGS += -DENG_SCENES=1 -DFZX_CUP_DIAG_CATALOG=$(FZX_CUP_DIAG_CATALOG) -DFZX_GUEST_MASK=$(FZX_GUEST_MASK)ull -I$(G)/mach3d_scn -DFZX_CD_STREAM=1 -DFZX_LOAD_VERIFIED=1 -DENG_ROSTER=$(ENG_ROSTER) -DENG_GUEST_RIVAL=$(ENG_GUEST_RIVAL) -DENG_GUEST_R=$(ENG_GUEST_R) -DENG_GUEST_M=$(ENG_GUEST_M) -DENG_ROSTER_CHECK=$(ENG_ROSTER_CHECK) -DENG_ROSTER_LOOKUP_CHECK=$(ENG_ROSTER_LOOKUP_CHECK) -DENG_SCN_STALL_CONTROL=$(ENG_SCN_STALL_CONTROL) -DENG_MODES=$(ENG_MODES) -DENG_GHOST=$(ENG_GHOST) -I$(G)/roster -DFZX_ROAD_PREP_BAKED=1 -I$(GC)/road_prep -I$(GC)/engine_path_ranges
 endif
 else
 SH_CFLAGS += -I$(G)/$(E1_REBAKE) -I$(G)/$(E1_VEHICLE)
 endif
+SH_CFLAGS += -DENG_CELL4Z_FAST=$(ENG_CELL4Z_FAST)
 # 16 root files plus MACHAB.PAK: the CD loader reads up to 32 root entries (default 16).
 ifeq ($(ENG_P3_UI),1)
 SH_CFLAGS += $$(if $$(filter %/texture_cd.c,$$<),-DFZX_TEXTURE_CD_ROOT_ENTRIES=$(if $(filter 1,$(ENG_SCENES)),416,32),)

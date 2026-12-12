@@ -100,6 +100,15 @@ enum { RACE_START_TICK = 460u, RACE_END_TICK = 460u + E1_RACE_TICKS, CHECKPOINT_
 #define N64_B 0x4000u
 
 volatile uint32_t fzx_e1_driver = E1_DRIVER;
+#ifndef ENG_GATE_DRV_POKE
+#define ENG_GATE_DRV_POKE 0
+#endif
+#if ENG_GATE_DRV_POKE
+/* A script poke lands in memory, not in the cache: the gate build reads the driver word and the gains cache-through. */
+#define DRV_MODE (*(volatile uint32_t *)((uintptr_t)&fzx_e1_driver | 0x20000000u))
+#else
+#define DRV_MODE fzx_e1_driver
+#endif
 volatile uint32_t fzx_e1_pad_override;
 volatile uint32_t fzx_e1_report[16];
 /* FNV-1a 64 of the body alone after every CHECKPOINT_EVERY-th step (hi, lo):
@@ -144,11 +153,23 @@ static double dot30(const int32_t a[3], const int32_t b[3]) {
 #ifndef E1_DRIVER_TARGET
 #define E1_DRIVER_TARGET 0.0f
 #endif
+#if ENG_GATE_DRV_POKE
+/* Gate and test builds only (ENG_GATE_DRV_POKE=1, the Grand Prix cup rows): the R01 driver's gains and lateral target are words a gate script pokes
+ * between rounds (a cup races six courses, each with its own documented driver, COURSES.md), starting at the build's constants. */
+volatile float fzx_gate_drv[3] = { E1_DRIVER_KL, E1_DRIVER_KH, E1_DRIVER_TARGET };
+#define DRV_KL (*(volatile float *)((uintptr_t)&fzx_gate_drv[0] | 0x20000000u))
+#define DRV_KH (*(volatile float *)((uintptr_t)&fzx_gate_drv[1] | 0x20000000u))
+#define DRV_TARGET (*(volatile float *)((uintptr_t)&fzx_gate_drv[2] | 0x20000000u))
+#else
+#define DRV_KL E1_DRIVER_KL
+#define DRV_KH E1_DRIVER_KH
+#define DRV_TARGET E1_DRIVER_TARGET
+#endif
 #if ENG_PHYS_AHEAD
 static signed char driver_stick_of(const sh2z_vd_body_t *b) {
     const float lateral = (float)(sh2z_vd_body_lateral(b) / 65536.0);
     const float heading = (float)dot30(b->body[0], b->road[2]);
-    float steer = E1_DRIVER_KL * (lateral - E1_DRIVER_TARGET) + E1_DRIVER_KH * heading;
+    float steer = DRV_KL * (lateral - DRV_TARGET) + DRV_KH * heading;
     if (steer > 1.0f) steer = 1.0f;
     if (steer < -1.0f) steer = -1.0f;
     return (signed char)(steer >= 0.0f ? (int)(steer * 63.0f + 0.5f) : -(int)(-steer * 63.0f + 0.5f));
@@ -158,7 +179,7 @@ static signed char driver_stick(void) { return driver_stick_of(&body); }
 static signed char driver_stick(void) {
     const float lateral = (float)(sh2z_vd_body_lateral(&body) / 65536.0);
     const float heading = (float)dot30(body.body[0], body.road[2]);
-    float steer = E1_DRIVER_KL * (lateral - E1_DRIVER_TARGET) + E1_DRIVER_KH * heading;
+    float steer = DRV_KL * (lateral - DRV_TARGET) + DRV_KH * heading;
     if (steer > 1.0f) steer = 1.0f;
     if (steer < -1.0f) steer = -1.0f;
     return (signed char)(steer >= 0.0f ? (int)(steer * 63.0f + 0.5f) : -(int)(-steer * 63.0f + 0.5f));
@@ -170,7 +191,7 @@ static signed char driver_stick(void) {
 #if E1_DRIVER == 2
 #define ATK_HUNTER_ON() (0)
 #else
-#define ATK_HUNTER_ON() (fzx_e1_driver == 2u)
+#define ATK_HUNTER_ON() (DRV_MODE == 2u)
 #endif
 #endif
 
@@ -239,7 +260,7 @@ void fzx_drive_field_run(void) {
 #if ENG_ATTACKS && ENG_ATK_DEFER
 void fzx_drive_contact_ahead(void) {
     if (ahead_ok || field_pending) return;
-    if (fzx_e1_driver && ticks >= RACE_END_TICK) return;
+    if (DRV_MODE && ticks >= RACE_END_TICK) return;
     if (ATK_HUNTER_ON()) return;   /* the scripted hunter reads the attack state before the next contact */
     fzx_atk_hold_hooks(true);
     fzx_atk_contact(&body, &ahead_contact);
@@ -546,17 +567,20 @@ void fzx_drive_ahead_prepare(uint32_t req) {
     sh2z_vd_body_t b = body;
     uint16_t pv = prev_n64;
     uint32_t k = 0, t = ticks;
-    if (fzx_e1_driver) {
+    if (DRV_MODE) {
         for (; k < req && t < RACE_END_TICK; ++k, ++t) {
             uint16_t button = t >= RACE_START_TICK ? N64_A : 0u;
             signed char sx = 0;
             if (b.intro == 0) {
 #if E1_DRIVER == 2
-                sx = fzx_e1_driver == 2u ? fzx_drive_ahead(&course.track, &b, 0.1f, &button) : driver_stick_of(&b);
+                sx = DRV_MODE == 2u ? fzx_drive_ahead(&course.track, &b, 0.1f, &button) : driver_stick_of(&b);
 #else
                 sx = driver_stick_of(&b);
 #endif
                 if (E1_DRIVER_BOOST > 0 && t % E1_DRIVER_BOOST == 0u) button |= N64_B;
+#if ENG_ATTACKS
+                button |= fzx_atk_play_buttons(t);
+#endif
             }
             sh2z_vd_input_t in;
             in.held = fzx_phys_buttons_n64(button);
@@ -635,17 +659,20 @@ void fzx_drive_ahead_prepare(uint32_t req) {
     sh2z_vd_body_t b = body;
     uint16_t pv = prev_n64;
     uint32_t k = 0, t = ticks;
-    if (fzx_e1_driver) {
+    if (DRV_MODE) {
         for (; k < req && t < RACE_END_TICK; ++k, ++t) {
             uint16_t button = t >= RACE_START_TICK ? N64_A : 0u;
             signed char sx = 0;
             if (b.intro == 0) {
 #if E1_DRIVER == 2
-                sx = fzx_e1_driver == 2u ? fzx_drive_ahead(&course.track, &b, 0.1f, &button) : driver_stick_of(&b);
+                sx = DRV_MODE == 2u ? fzx_drive_ahead(&course.track, &b, 0.1f, &button) : driver_stick_of(&b);
 #else
                 sx = driver_stick_of(&b);
 #endif
                 if (E1_DRIVER_BOOST > 0 && t % E1_DRIVER_BOOST == 0u) button |= N64_B;
+#if ENG_ATTACKS
+                button |= fzx_atk_play_buttons(t);
+#endif
             }
             sh2z_vd_input_t in;
             in.held = fzx_phys_buttons_n64(button);
@@ -687,14 +714,14 @@ void fzx_drive_step(uint32_t n) {
         const bool same = ahead.from_ticks == ticks && ahead.req == n;
         ahead.valid = 0;
         if (!same) ++fzx_e1_ahead[3];
-        else if (!fzx_e1_driver && pad_read() != ahead.pad) ++fzx_e1_ahead[2];
+        else if (!DRV_MODE && pad_read() != ahead.pad) ++fzx_e1_ahead[2];
         else {
-            if (!fzx_e1_driver) pad_state = ahead.pad_after;
+            if (!DRV_MODE) pad_state = ahead.pad_after;
             for (uint32_t k = 0; k < ahead.n; ++k) {
                 body = ahead.after[k];
-                if (fzx_e1_driver) prev_n64 = ahead.prev_after[k];
+                if (DRV_MODE) prev_n64 = ahead.prev_after[k];
                 after_step(AFTER_ARG(ahead.accel[k] != 0u));
-                if (fzx_e1_driver && ticks == RACE_END_TICK) {
+                if (DRV_MODE && ticks == RACE_END_TICK) {
                     const uint64_t h = fnv64_body(&body);
                     fzx_e1_report[5] = ticks; fzx_e1_report[6] = (uint32_t)(h >> 32); fzx_e1_report[7] = (uint32_t)h;
                 }
@@ -709,17 +736,20 @@ void fzx_drive_step(uint32_t n) {
     if (!taken)
 #endif
     {
-    if (fzx_e1_driver) {
+    if (DRV_MODE) {
         for (uint32_t k = 0; k < n && ticks < RACE_END_TICK; ++k) {
             uint16_t button = ticks >= RACE_START_TICK ? N64_A : 0u;
             signed char sx = 0;
             if (body.intro == 0) {
 #if E1_DRIVER == 2
-                sx = fzx_e1_driver == 2u ? fzx_drive_ahead(&course.track, &body, 0.1f, &button) : driver_stick();
+                sx = DRV_MODE == 2u ? fzx_drive_ahead(&course.track, &body, 0.1f, &button) : driver_stick();
 #else
                 sx = driver_stick();
 #endif
                 if (E1_DRIVER_BOOST > 0 && ticks % E1_DRIVER_BOOST == 0u) button |= N64_B;
+#if ENG_ATTACKS
+                button |= fzx_atk_play_buttons(ticks);
+#endif
             }
             sh2z_vd_input_t in;
             in.held = fzx_phys_buttons_n64(button);
@@ -748,7 +778,7 @@ void fzx_drive_step(uint32_t n) {
 #if ENG_PHYS_AHEAD
     if (ahead.valid && !(ahead.from_ticks == ticks && ahead.req == n)) { ahead.valid = 0; ++fzx_e1_ahead[3]; }
 #endif
-    if (fzx_e1_driver) {
+    if (DRV_MODE) {
         for (uint32_t k = 0; k < n && ticks < RACE_END_TICK; ++k) {
 #if ENG_PHYS_AHEAD && ENG_ATTACKS
             if (ahead.valid && ahead.cursor == k && k < ahead.n && ticks == ahead.from_ticks + k) {
@@ -769,14 +799,17 @@ void fzx_drive_step(uint32_t n) {
             signed char sx = 0;
             if (body.intro == 0) {
 #if E1_DRIVER == 2
-                sx = fzx_e1_driver == 2u ? fzx_drive_ahead(&course.track, &body, 0.1f, &button) : driver_stick();
+                sx = DRV_MODE == 2u ? fzx_drive_ahead(&course.track, &body, 0.1f, &button) : driver_stick();
 #else
                 sx = driver_stick();
 #endif
                 if (E1_DRIVER_BOOST > 0 && ticks % E1_DRIVER_BOOST == 0u) button |= N64_B;
+#if ENG_ATTACKS
+                button |= fzx_atk_play_buttons(ticks);
+#endif
             }
 #if ENG_ATTACKS
-            /* fzx_e1_driver 2: the scripted hunter (engine_attacks.c), the 5-KO scenario. */
+            /* DRV_MODE 2: the scripted hunter (engine_attacks.c), the 5-KO scenario. */
             if (ATK_HUNTER_ON() && body.intro == 0) {
                 uint16_t hb; int8_t hs;
 #if E1_FIELD && ENG_BAL_EARLY
@@ -1034,13 +1067,19 @@ bool fzx_drive_camera_ahead(fzx_engine_cam_t *cam, const fzx_engine_cam_t *lens)
 #define SHADOW_H 16u
 #define VDP1_VRAM_BASE 0x25C00000u
 #define CT(p) ((__typeof__(p))((uintptr_t)(p) | CPU_CACHE_THROUGH))
+/* 1 ms at FRT/128. The roster pool's fast cell decoder does a picture's fills in about 0.81 ms (model and Ymir), so with it the budget is 170 ticks: the same fills a picture, less time. */
+#if E2_ROSTER && ENG_ROSTER && ENG_CELL4Z_FAST
+#define FILL_BUDGET_TICKS_ 170u
+#else
+#define FILL_BUDGET_TICKS_ 210u
+#endif
 #if E1_CLOSEUP == 2
 /* Arm B: the near set's header and 128-cell table (2,216 B) need a larger work RAM copy. */
-enum { CLUT_SETS = 60u, POOL_SLOTS = 90u, FILL_MAX = 32u, SET_TABLE_BYTES = 4096u, FILL_BUDGET_TICKS = 210u /* 1 ms at FRT/128 */ };
+enum { CLUT_SETS = 60u, POOL_SLOTS = 90u, FILL_MAX = 32u, SET_TABLE_BYTES = 4096u, FILL_BUDGET_TICKS = FILL_BUDGET_TICKS_ };
 volatile uint32_t fzx_ab_cell[3] = { 0xffffu, 0u, 0u }; /* last cell, changes, last scale (Q16 screen px per cell px) */
 volatile uint32_t fzx_ab_cell_frames[128];           /* frames per cell */
 #else
-enum { CLUT_SETS = 60u, POOL_SLOTS = 90u, FILL_MAX = 32u, SET_TABLE_BYTES = 2048u, FILL_BUDGET_TICKS = 210u /* 1 ms at FRT/128 */ };
+enum { CLUT_SETS = 60u, POOL_SLOTS = 90u, FILL_MAX = 32u, SET_TABLE_BYTES = 2048u, FILL_BUDGET_TICKS = FILL_BUDGET_TICKS_ };
 #endif
 static const uint32_t pool_sizes[4] = { 512u, 1024u, 1536u, 2304u }, pool_counts[4] = { 40u, 24u, 20u, 6u };
 typedef struct {sh2z_rspr_set_t header;sh2z_rspr_cell_t cell;uint16_t clut[16];uint8_t pixels[SHADOW_W*SHADOW_H/2];} shadow_set_t;
@@ -1051,6 +1090,9 @@ static uint16_t racer_pmod, shadow_pmod;
 static sh2z_rspr_camera_t racer_camera, shadow_camera;
 static uint32_t set_table[SET_TABLE_BYTES / 4u];
 static sh2z_scache_slot_t pool_slots[POOL_SLOTS];
+#if E2_ROSTER && E2_EMIT_HINT
+static void roster_pool_reset(void);
+#endif
 static sh2z_scache_t pool;
 #if E2_ROSTER
 typedef struct { uint16_t slot, cell; const sh2z_rspr_set_t *set; } fill_t; /* set NULL: the player's set */
@@ -1171,6 +1213,9 @@ bool fzx_drive_sprites_load(const vdp1_vram_partitions_t *parts, uint32_t clut_u
     const uint32_t n = sh2z_scache_layout(pool_slots, POOL_SLOTS, pool_base, tex_base + parts->texture_size - pool_base,
                                           pool_sizes, pool_counts, 4u, &pool_end);
     if (!n || !sh2z_scache_init(&pool, CT(&pool_slots[0]), n, 2u /* vdp1-banks-1 double banks */)) { fzx_e1_status = 7; return false; }
+#if E2_ROSTER && E2_EMIT_HINT
+    roster_pool_reset();
+#endif
     for (uint32_t i = 0; i < full->yaw_count * full->pitch_count; ++i) if (cell_bytes(i) > pool_sizes[3]) { fzx_e1_status = 8; return false; }
     fill_count = 0; fill_done = 0;
     {
@@ -1244,6 +1289,9 @@ void fzx_drive_reset(void) {
             slot->key = SH2Z_SCACHE_NO_KEY; slot->last_use = 0; slot->state = SH2Z_SCACHE_FREE;
         }
         (void)sh2z_scache_init(c, CT(&pool_slots[0]), n, 2u);
+#if E2_ROSTER && E2_EMIT_HINT
+        roster_pool_reset();
+#endif
     }
     fill_count = 0; fill_done = 0;
     drawn_slot = UINT32_MAX; drawn_cell = 0;
@@ -1445,9 +1493,14 @@ volatile uint32_t fzx_e2_emit_split[4];
 /* Diagnostic (E2_EMIT_PROF=1; changes timing slightly): one row per fzx_drive_cars call, FRT units:
  * [0] physics tick (low 16 bits), [1] setup (fill queue, cache frame, camera), [2] cull, [3] pose and
  * sort, [4] shadow pose, [5] shadow emit, [6] cache lookup and fill queue, [7] sprite emit, [8] 3D
- * copies, [9] the whole call; counts: [10] sprites posed, [11] shadows drawn. */
-enum { EMIT_PROF_ROWS = 4800u };
-uint16_t fzx_emit_prof[EMIT_PROF_ROWS][12];
+ * copies, [9] the whole call; counts: [10] sprites posed, [11] shadows drawn, [12] rivals not drawn, never drawn before (entering), [13] rivals
+ * not drawn that had a cell before (a flicker), [14] rivals drawn from their previous cell (a miss with the old cell still held), [15] refused,
+ * [16] flicker with the other set (near/far) than the last drawn cell's, [17] flicker with the same set (its cell not held), [18] the slave's fill ticks of the previous picture, [19] fills done so far (low 16 bits). */
+enum { EMIT_PROF_ROWS = 2048u };
+#if ENG_LOW_COLD
+__attribute__((section(".bss.lowcold.emit_prof"))) /* the scenes image's high work RAM does not hold it */
+#endif
+uint16_t fzx_emit_prof[EMIT_PROF_ROWS][20];
 volatile uint32_t fzx_emit_prof_n;
 #define EP(k) do { const uint16_t now_ = cpu_frt_count_get(); ep_acc[k] += (uint16_t)(now_ - ep_t); ep_t = now_; } while (0)
 #else
@@ -1616,9 +1669,6 @@ static bool sprite_camera_memo(const fzx_view_t *view, const fzx_engine_cam_t *c
 fzx_emit_seg_t fzx_emit_segs[2u * FZX_FIELD_K_MAX + 2u];
 unsigned fzx_emit_nsegs;
 #endif
-#ifndef ENG_GUEST_RIVAL
-#define ENG_GUEST_RIVAL 0
-#endif
 #if E2_ROSTER
 /* ---- E2_ROSTER: each rival from its own machine's sets ------------------------------
  * The private roster pack (directory of 32-byte entries, sets 2,048-aligned) goes whole into
@@ -1627,6 +1677,9 @@ unsigned fzx_emit_nsegs;
  * stock family 0..29) picks its near (20 yaw x 3 pitch) and far (8 yaw) sets; guest and Super
  * families are never bound. Each set's CLUT goes to the CLUT slots after the player's. */
 #include "roster_identity.h"
+#ifndef FZX_STOCK_RIVAL_SKIN
+#define FZX_STOCK_RIVAL_SKIN '1' /* earlier generated roster headers */
+#endif
 #include "rivals_field.h"
 typedef struct { const sh2z_rspr_set_t *set; int64_t scale_num; uint16_t clut; uint8_t convex; } roster_set_t;
 static roster_set_t roster[FZX_FIELD_CARS][2]; /* [id][0 near, 1 far] */
@@ -1638,7 +1691,14 @@ volatile uint32_t fzx_e2_roster[8];
 #if FZX_FIELD_IDENT
 /* What each rival's sprites were bound from, read back by the Practice fixture: the machine (stock family) and the near set's
  * address in the cartridge, per vehicle (0, the player, stays 0xFF / 0). */
+/* Written once at LOAD, read by captures: low work RAM (the master's headroom is the stack). */
+#if defined(ENG_LOW_COLD) && ENG_LOW_COLD
+__attribute__((section(".bss.lowcold.roster_machine")))
+#endif
 volatile uint8_t fzx_e2_roster_machine[FZX_FIELD_CARS];
+#if defined(ENG_LOW_COLD) && ENG_LOW_COLD
+__attribute__((section(".bss.lowcold.roster_set")))
+#endif
 volatile uint32_t fzx_e2_roster_set[FZX_FIELD_CARS];
 #endif
 volatile uint32_t fzx_e2_far_scale = 0x5000; /* below this near-set scale (Q16) a rival draws its far set */
@@ -1654,17 +1714,45 @@ static const sh2z_rspr_set_t *roster_find(const uint8_t *pak, const char key[8],
     }
     return 0;
 }
-/* ENG_GUEST_RIVAL (gate and measurement builds only, default 0; needs ENG_ROSTER=1): the sprite family of a rival id.
- * The row's machine (physics, tuning, attacks, the Practice fixture) is never changed: only which roster sets the
- * rival is drawn from. ENG_GUEST_R and ENG_GUEST_M are the rival ids drawn as Dr. Robotnik (family 33, roster keys
- * grobos0) and Metal Sonic (family 34, gmetals0); 0 leaves a guest out. */
+/* ENG_GUEST_RIVAL (needs ENG_ROSTER=1 and FZX_GUEST_MASK): Dr. Robotnik (family 33, roster key grobos0) and Metal Sonic (family 34,
+ * gmetals0) race as computer rivals, each enabled by its own FZX_GUEST_MASK bit (33, 34). They take the two rival slots that start directly
+ * ahead of the player's (grid places 29 and 28 of the row table the race uses; ENG_GUEST_R / ENG_GUEST_M name a fixed rival id instead, for
+ * measurement builds). Only the sprite family of those two ids changes: the row's machine, physics, tuning, attacks and finish all stay the
+ * row's own (a guest is a look, as the stock machines are for the rival ids). The ids are chosen once at LOAD (guest_ids), so the
+ * choice follows each course's row table. */
+#ifndef ENG_GUEST_RIVAL
+#define ENG_GUEST_RIVAL 0
+#endif
+#ifndef ENG_ROSTER
+#define ENG_ROSTER 0
+#endif
+#ifndef ENG_GUEST_R
+#define ENG_GUEST_R 0
+#endif
+#ifndef ENG_GUEST_M
+#define ENG_GUEST_M 0
+#endif
 #if ENG_GUEST_RIVAL
 #if !ENG_ROSTER
 #error "ENG_GUEST_RIVAL needs ENG_ROSTER=1"
 #endif
+#ifndef FZX_GUEST_MASK
+#define FZX_GUEST_MASK 0ull
+#endif
+static uint8_t guest_id[2]; /* the rival id drawn as Robotnik (0) and Metal Sonic (1), 0 none */
+static void guest_ids(void) {
+    guest_id[0] = guest_id[1] = 0;
+    for (unsigned g = 0; g < 2u; ++g) {
+        if (!((FZX_GUEST_MASK >> (33u + g)) & 1ull)) continue;
+        const uint32_t fixed = g ? ENG_GUEST_M : ENG_GUEST_R;
+        if (fixed) { guest_id[g] = (uint8_t)fixed; continue; }
+        for (uint32_t id = 1; id < FZX_FIELD_CARS; ++id)
+            if (CSEL(field,fzx_rivals_field)[id][0] == (int32_t)(29u - g)) { guest_id[g] = (uint8_t)id; break; }
+    }
+}
 static int32_t rival_family(uint32_t id) {
-    if (ENG_GUEST_R && id == (uint32_t)ENG_GUEST_R) return 33;
-    if (ENG_GUEST_M && id == (uint32_t)ENG_GUEST_M) return 34;
+    if (id && id == guest_id[0]) return 33;
+    if (id && id == guest_id[1]) return 34;
     return CSEL(field,fzx_rivals_field)[id][5];
 }
 #define RIVAL_FAMILY(id) rival_family(id)
@@ -1676,6 +1764,9 @@ static int32_t rival_family(uint32_t id) {
 #define RIVAL_FAMILY_BAD(f) ((f) < 0 || (f) > 29)
 #endif
 bool fzx_drive_roster_load(void *scratch, uint32_t scratch_bytes, uintptr_t cart_limit) {
+#if ENG_GUEST_RIVAL
+    guest_ids();
+#endif
     const uintptr_t base = (set_cart + FZX_RACER_SPRITE_BYTES + 2047u) & ~(uintptr_t)2047u;
 #if ENG_ROSTER
     /* Scenes image: only the field's families, compressed (engine_roster.c, ROSTERZ.PAK). */
@@ -1708,7 +1799,7 @@ bool fzx_drive_roster_load(void *scratch, uint32_t scratch_bytes, uintptr_t cart
     for (uint32_t id = 1; id < FZX_FIELD_CARS; ++id) {
         const int32_t fam = RIVAL_FAMILY(id);
         if (RIVAL_FAMILY_BAD(fam)) { fzx_e2_roster[0] = 3; return false; }
-        const char key[8] = { 'c', (char)('0' + fam / 10), (char)('0' + fam % 10), 's', '1', 0, 0, 0 };
+        const char key[8] = { 'c', (char)('0' + fam / 10), (char)('0' + fam % 10), 's', FZX_STOCK_RIVAL_SKIN, 0, 0, 0 };
         for (unsigned k = 0; k < 2u; ++k) {
 #if ENG_ROSTER
             (void)key; (void)prof;
@@ -1756,6 +1847,24 @@ static uint32_t set_cell_bytes(const sh2z_rspr_set_t *set, uint32_t cell) {
 #ifndef E2_EMIT_SHADOW
 #define E2_EMIT_SHADOW 0
 #endif
+/* The previous cell of a rival whose wanted cell is not drawable yet: found if its slot still holds it and is READY, never claimed. (A
+ * lookup that claims on a miss left a slot FILLING for a cell nobody fills: lane speed-6b found 60 of the 90 slots stuck that way after a
+ * Practice race, and the rivals whose cells were stuck vanished.) A hit is stamped and counted as sh2z_scache_get does. Roster images only:
+ * the one-set fallback (the player's, the field image's) keeps its lookup, so those images stay as they were; it has the same hazard when the
+ * previous cell is not held (the roster's per-machine keys make it frequent). */
+#if E2_ROSTER
+static bool hint_find(uint32_t key, uint32_t *slot, uint8_t *hint) {
+    uint32_t i = *hint;
+    if (i >= pool.count || pool.slots[i].state != SH2Z_SCACHE_READY || pool.slots[i].key != key) {
+        for (i = 0; i < pool.count; ++i) if (pool.slots[i].state == SH2Z_SCACHE_READY && pool.slots[i].key == key) break;
+        if (i >= pool.count) return false;
+    }
+    sh2z_scache_slot_t *const s = &pool.slots[i];
+    if (s->last_use < pool.frame) s->last_use = pool.frame;
+    *slot = i; *hint = (uint8_t)i; ++pool.hits;
+    return true;
+}
+#endif
 #if E2_EMIT_HINT
 /* E2_EMIT_HINT (exact): each car remembers the slot of its last lookup and of its last drawn cell, and a
  * lookup probes that slot before sh2z_scache_get scans the pool (every read cache-through). A key is held
@@ -1780,8 +1889,132 @@ static int hint_get(uint32_t key, uint32_t bytes, uint32_t *slot, uint8_t *hint)
     return r;
 }
 #define CACHE_GET(key, bytes, slot, hint) hint_get((key), (bytes), (slot), (hint))
+#if E2_ROSTER
+/* The roster's keys carry the rival, the set and the cell, so a key's size never changes: a probe that finds the key needs not read the
+ * cell's size from the (cartridge-RAM) set; it is read only when the pool must be searched. Same answers as hint_get. */
+/* Where each roster key is held (slot + 1, 0 none), so a lookup that misses the car's hinted slot does not scan the pool for it. Every
+ * roster key enters the pool through this function (the player's and the shadow's keys are below 1024, a roster key is id * 1024 or more),
+ * which records its slot; an entry that no longer names a slot holding the key (evicted, abandoned, cleared) is ignored, so the table
+ * answers "not held" only when the library's search would. The claim below is sh2z_scache_get's own, over the size classes that fit. */
+#if ENG_LOW_COLD
+__attribute__((section(".bss.lowcold.roster_slot_of")))
+#endif
+static uint8_t roster_slot_of[FZX_FIELD_CARS * 128u];
+static uint32_t pool_class_first[5]; /* first slot index of each size class, then the count; the layout is ascending by size */
+static void roster_pool_reset(void) {
+    memset(roster_slot_of, 0, sizeof(roster_slot_of));
+    uint32_t at = 0;
+    for (unsigned k = 0; k < 4u; ++k) { pool_class_first[k] = at; at += pool_counts[k]; }
+    pool_class_first[4] = at;
+}
+static int hint_get_cell_fast(uint32_t key, const sh2z_rspr_set_t *set, uint32_t cell, uint32_t *slot, uint8_t *hint) {
+    const uint32_t h = *hint;
+    if (h < pool.count) {
+        sh2z_scache_slot_t *s = &pool.slots[h];
+        const uint32_t state = s->state;
+        if (state != SH2Z_SCACHE_FREE && s->key == key) {
+            if (s->last_use < pool.frame) s->last_use = pool.frame;
+            *slot = h;
+            if (state == SH2Z_SCACHE_READY) { ++pool.hits; return SH2Z_SCACHE_HIT; }
+            return SH2Z_SCACHE_PENDING;
+        }
+    }
+    const uint32_t id = key >> 10, prof = (key >> 8) & 3u, cl = key & 255u;
+    if (id == 0u || id >= FZX_FIELD_CARS || prof > 1u || cl >= 64u) {   /* outside the table: the library's search */
+        const int r = sh2z_scache_get(&pool, key, set_cell_bytes(set, cell), false, slot);
+        if (r != SH2Z_SCACHE_REFUSED) *hint = (uint8_t)*slot;
+        return r;
+    }
+    uint8_t *const at = &roster_slot_of[(id << 7) | (prof << 6) | cl];
+    const uint32_t held = *at;
+    if (held && held <= pool.count) {
+        sh2z_scache_slot_t *s = &pool.slots[held - 1u];
+        if (s->state != SH2Z_SCACHE_FREE && s->key == key) {
+            if (s->last_use < pool.frame) s->last_use = pool.frame;
+            *slot = held - 1u; *hint = (uint8_t)(held - 1u);
+            if (s->state == SH2Z_SCACHE_READY) { ++pool.hits; return SH2Z_SCACHE_HIT; }
+            return SH2Z_SCACHE_PENDING;
+        }
+    }
+    /* Not held: claim the smallest fitting size, free first, then least recently used (sh2z_scache_get's second pass). */
+    const uint32_t bytes = set_cell_bytes(set, cell), stamp = pool.frame;
+    uint32_t first = pool_class_first[4];
+    for (unsigned k = 0; k < 4u; ++k) if (pool_sizes[k] >= bytes) { first = pool_class_first[k]; break; }
+    uint32_t best = pool.count;
+    for (uint32_t i = first; i < pool.count; ++i) {
+        const sh2z_scache_slot_t *s = &pool.slots[i];
+        if (s->bytes < bytes || s->state == SH2Z_SCACHE_FILLING) continue;
+        if (s->state != SH2Z_SCACHE_FREE && s->last_use + pool.live > pool.frame) continue;
+        if (best == pool.count) { best = i; continue; }
+        const sh2z_scache_slot_t *b = &pool.slots[best];
+        if (s->bytes != b->bytes) { if (s->bytes < b->bytes) best = i; continue; }
+        const bool sf = s->state == SH2Z_SCACHE_FREE, bf = b->state == SH2Z_SCACHE_FREE;
+        if (sf != bf) { if (sf) best = i; continue; }
+#if ENG_ROSTER_LOOKUP_CHECK == 2
+        if (!sf && s->last_use <= b->last_use) best = i; /* control: ties go to the later slot, the library's search does not */
+#else
+        if (!sf && s->last_use < b->last_use) best = i;
+#endif
+    }
+    if (best == pool.count) { ++pool.refused; return SH2Z_SCACHE_REFUSED; }
+    sh2z_scache_slot_t *s = &pool.slots[best];
+    if (s->state != SH2Z_SCACHE_FREE) ++pool.evictions;
+    s->key = key; s->last_use = stamp; s->state = SH2Z_SCACHE_FILLING;
+    ++pool.misses;
+    *slot = best; *hint = (uint8_t)best; *at = (uint8_t)(best + 1u);
+    return SH2Z_SCACHE_MISS;
+}
+/* hint_find for a roster key: the position table answers where the key is held. */
+static bool roster_prev_find(uint32_t key, uint32_t *slot, uint8_t *hint) {
+    const uint32_t id = key >> 10, prof = (key >> 8) & 3u, cl = key & 255u;
+    if (id == 0u || id >= FZX_FIELD_CARS || prof > 1u || cl >= 64u) return hint_find(key, slot, hint);
+    const uint32_t held = roster_slot_of[(id << 7) | (prof << 6) | cl];
+    if (!held || held > pool.count) return false;
+    sh2z_scache_slot_t *const s = &pool.slots[held - 1u];
+    if (s->state != SH2Z_SCACHE_READY || s->key != key) return false;
+    if (s->last_use < pool.frame) s->last_use = pool.frame;
+    *slot = held - 1u; *hint = (uint8_t)(held - 1u); ++pool.hits;
+    return true;
+}
+#ifndef ENG_ROSTER_LOOKUP_CHECK
+#define ENG_ROSTER_LOOKUP_CHECK 0
+#endif
+#if ENG_ROSTER_LOOKUP_CHECK
+/* Diagnostic image only: every roster lookup is also run through sh2z_scache_get on a copy of the pool taken before it, and the
+ * answer, the slot and every slot and counter after it must be the same. [0] lookups compared, [1] differences. */
+volatile uint32_t fzx_e2_lookup[4];
+#if ENG_LOW_COLD
+__attribute__((section(".bss.lowcold.lookup_check")))
+#endif
+static sh2z_scache_slot_t lookup_copy[POOL_SLOTS];
+static int hint_get_cell(uint32_t key, const sh2z_rspr_set_t *set, uint32_t cell, uint32_t *slot, uint8_t *hint) {
+    sh2z_scache_t ref = pool;
+    for (uint32_t i = 0; i < pool.count; ++i) lookup_copy[i] = pool.slots[i];
+    ref.slots = lookup_copy;
+    uint32_t rs = 0, ms = 0;
+    const int rr = sh2z_scache_get(&ref, key, set_cell_bytes(set, cell), false, &rs);
+    const int mr = hint_get_cell_fast(key, set, cell, &ms, hint);
+    bool same = rr == mr && (rr == SH2Z_SCACHE_REFUSED || rs == ms) && ref.hits == pool.hits && ref.misses == pool.misses &&
+                ref.evictions == pool.evictions && ref.refused == pool.refused;
+    for (uint32_t i = 0; same && i < pool.count; ++i)
+        same = lookup_copy[i].key == pool.slots[i].key && lookup_copy[i].last_use == pool.slots[i].last_use && lookup_copy[i].state == pool.slots[i].state;
+    ++fzx_e2_lookup[0];
+    if (!same) ++fzx_e2_lookup[1];
+    *slot = ms;
+    return mr;
+}
+#define CACHE_GET_CELL(key, set, cell, slot, hint) hint_get_cell((key), (set), (cell), (slot), (hint))
+#else
+#define CACHE_GET_CELL(key, set, cell, slot, hint) hint_get_cell_fast((key), (set), (cell), (slot), (hint))
+#endif
+#define PREV_FIND_CELL(key, slot, hint) roster_prev_find((key), (slot), (hint))
+#endif
 #else
 #define CACHE_GET(key, bytes, slot, hint) sh2z_scache_get(&pool, (key), (bytes), false, (slot))
+#if E2_ROSTER
+#define PREV_FIND_CELL(key, slot, hint) hint_find((key), (slot), &(uint8_t){0})
+#endif
+#define CACHE_GET_CELL(key, set, cell, slot, hint) sh2z_scache_get(&pool, (key), set_cell_bytes((set), (cell)), false, (slot))
 #endif
 #if E2_EMIT_CMD
 /* E2_EMIT_CMD (exact): each command by SH2ZAM rotation-sprites-3 sh2z_rspr_emit_cell, the library's
@@ -1807,6 +2040,38 @@ static bool shadow_place(sh2z_rspr_place_t *place, const int32_t ground[3], cons
     const int32_t tz = shadow_dot(c->r[2], d);
     if (tz <= c->near_z || tz <= 0) return false;
     if (!shadow_dot(basis + 6, d) && !shadow_dot(basis + 3, d) && !shadow_dot(basis, d)) return false;
+#if E2_EMIT_POSE && E2_FASTSPRITE
+    /* The same results with each division started before independent work (the up vector's square root runs under the second) and collected after it. */
+    sh2z_divu_t dv;
+    fast_div_start(&dv, (int64_t)c->focal_x * shadow_dot(c->r[0], d), tz);
+    const int64_t ny = (int64_t)c->focal_y * shadow_dot(c->r[1], d);
+    const int32_t qx = sh2z_divu_finish(&dv, NULL);
+    fast_div_start(&dv, ny, tz);
+    int16_t u[2] = { 0, 0 };
+    int32_t ux = 0, uy = 0;
+    uint32_t root = 0;
+    if (up) { u[0] = up[0]; u[1] = up[1]; }
+    else {
+        const int16_t *r0 = c->r[0], *r1 = c->r[1];
+        ux = (int32_t)(((int64_t)r0[0] * basis[3] + (int64_t)r0[1] * basis[4] + (int64_t)r0[2] * basis[5]) >> 14);
+        uy = (int32_t)(((int64_t)r1[0] * basis[3] + (int64_t)r1[1] * basis[4] + (int64_t)r1[2] * basis[5]) >> 14);
+        uint32_t v = (uint32_t)(ux * ux) + (uint32_t)(uy * uy), bit = UINT32_C(1) << 30;
+        while (bit > v) bit >>= 2;
+        while (bit) { if (v >= root + bit) { v -= root + bit; root = (root >> 1) + bit; } else root >>= 1; bit >>= 2; }
+    }
+    const int32_t qy = sh2z_divu_finish(&dv, NULL);
+    fast_div_start(&dv, c->scale_num, tz);
+    const int64_t ax = (int64_t)c->center_x * 65536 + qx, ay = (int64_t)c->center_y * 65536 - qy;
+    const int32_t x = (int32_t)(ax >> 16), y = (int32_t)(ay >> 16);
+    const int32_t scale = sh2z_divu_finish(&dv, NULL);
+    if (x < -1023 || x > 1023 || y < -1023 || y > 1023) return false;
+    if (scale < 1 || scale > (1 << 24)) return false;
+    if (!up) {
+        if (!root) return false;
+        u[0] = (int16_t)sh2z_divu_div64((int64_t)16384 * ux, (int32_t)root, NULL);
+        u[1] = (int16_t)sh2z_divu_div64(-(int64_t)16384 * uy, (int32_t)root, NULL);
+    }
+#else
     const int32_t qx = sh2z_divu_div64((int64_t)c->focal_x * shadow_dot(c->r[0], d), tz, NULL);
     const int32_t qy = sh2z_divu_div64((int64_t)c->focal_y * shadow_dot(c->r[1], d), tz, NULL);
     const int64_t ax = (int64_t)c->center_x * 65536 + qx, ay = (int64_t)c->center_y * 65536 - qy;
@@ -1827,6 +2092,7 @@ static bool shadow_place(sh2z_rspr_place_t *place, const int32_t ground[3], cons
         u[0] = (int16_t)sh2z_divu_div64((int64_t)16384 * ux, (int32_t)root, NULL);
         u[1] = (int16_t)sh2z_divu_div64(-(int64_t)16384 * uy, (int32_t)root, NULL);
     }
+#endif
     place->x = (int16_t)x; place->y = (int16_t)y; place->scale = scale;
     place->frac[0] = (uint16_t)(ax & 0xffff); place->frac[1] = (uint16_t)(ay & 0xffff);
     place->up[0] = u[0]; place->up[1] = u[1];
@@ -1844,7 +2110,7 @@ unsigned fzx_drive_cars(vdp1_cmdt_t *commands, unsigned capacity, const fzx_view
 #if E2_EMIT_PROF
     const uint16_t ep_start = cpu_frt_count_get();
     uint16_t ep_t = ep_start;
-    uint32_t ep_acc[10] = {0}, ep_posed = 0;
+    uint32_t ep_acc[10] = {0}, ep_posed = 0, ep_cnt[6] = {0};
 #endif
     fzx_e1_sprite_pos[0] = fzx_e1_sprite_pos[1] = (uint32_t)-32768;
     {
@@ -2006,8 +2272,11 @@ unsigned fzx_drive_cars(vdp1_cmdt_t *commands, unsigned capacity, const fzx_view
 #if E2_ROSTER
             {
                 const roster_set_t *rs = roster[cars[i].id];
-                const int32_t near_scale = sh2z_divu_div64(rs[0].scale_num, tz, NULL);
-                it->prof = near_scale < (int32_t)fzx_e2_far_scale ? 1u : 0u;
+                /* near_scale = scale_num / tz (truncated, saturated at INT32_MAX) < far  <=>  scale_num < far * tz, for tz > 0 and
+                 * scale_num >= 0 (a saturated quotient is at least 2^31 > far, and so is scale_num / tz then): no division. */
+                const int32_t far_scale = (int32_t)fzx_e2_far_scale;
+                if (tz > 0 && rs[0].scale_num >= 0 && far_scale >= 0) it->prof = rs[0].scale_num < (int64_t)far_scale * tz ? 1u : 0u;
+                else it->prof = sh2z_divu_div64(rs[0].scale_num, tz, NULL) < far_scale ? 1u : 0u;
                 it->ok = fast_pose(&it->pick, &it->place, d, tz, qx, qy, cars[i].basis, rs[it->prof].set, rs[it->prof].scale_num
                                    YAW_HINT(rs[it->prof].convex, cars[i].id)) ? 1u : 0u;
             }
@@ -2025,6 +2294,9 @@ unsigned fzx_drive_cars(vdp1_cmdt_t *commands, unsigned capacity, const fzx_view
                 while (j > 0 && items[order_[j - 1]].depth < key) { order_[j] = order_[j - 1]; --j; }
                 order_[j] = (uint8_t)i;
             }
+#if E2_EMIT_PROF
+            ep_posed += it->ok; EP(3);
+#endif
             continue;
 #endif
         }
@@ -2138,16 +2410,21 @@ unsigned fzx_drive_cars(vdp1_cmdt_t *commands, unsigned capacity, const fzx_view
             const sh2z_rspr_set_t *set = rs->set;
             uint32_t slot = 0, clut = rs->clut;
             const uint32_t key = ((uint32_t)c->id << 10) | ((uint32_t)items[i].prof << 8) | pick.cell;
-            const int r = CACHE_GET(key, set_cell_bytes(set, pick.cell), &slot, &hint_cur[c->id]);
+            const int r = CACHE_GET_CELL(key, set, pick.cell, &slot, &hint_cur[c->id]);
             if (r == SH2Z_SCACHE_MISS) fill_push_set(slot, pick.cell, set);
             bool draw = r == SH2Z_SCACHE_HIT;
             if (!draw && r != SH2Z_SCACHE_REFUSED && car_has_cell[c->id]) {
                 const roster_set_t *ps = &roster[c->id][car_prof[c->id]];
                 const uint32_t pkey = ((uint32_t)c->id << 10) | ((uint32_t)car_prof[c->id] << 8) | car_cell[c->id];
                 uint32_t again = 0;
-                if (CACHE_GET(pkey, set_cell_bytes(ps->set, car_cell[c->id]), &again, &hint_drawn[c->id]) == SH2Z_SCACHE_HIT &&
-                    ps->set == set) { pick.cell = car_cell[c->id]; slot = again; draw = true; clut = ps->clut; ++fzx_e1_cache[4]; }
+                if (PREV_FIND_CELL(pkey, &again, &hint_drawn[c->id]) && ps->set == set) { pick.cell = car_cell[c->id]; slot = again; draw = true; clut = ps->clut; ++fzx_e1_cache[4]; }
             }
+#if E2_EMIT_PROF
+            if (!draw) ++ep_cnt[car_has_cell[c->id] ? 1 : 0]; else if (r != SH2Z_SCACHE_HIT) ++ep_cnt[2];
+            if (r == SH2Z_SCACHE_REFUSED) ++ep_cnt[3];
+            if (!draw && car_has_cell[c->id]) ++ep_cnt[car_prof[c->id] != items[i].prof ? 4 : 5];
+#endif
+            EP(6);
             if (!draw) { ++fzx_field_draw[4]; continue; }
 #if E2_EMIT_CMD
             const sh2z_rspr_cell_t *cell = sh2z_rspr_cells(set) + pick.cell;
@@ -2168,6 +2445,7 @@ unsigned fzx_drive_cars(vdp1_cmdt_t *commands, unsigned capacity, const fzx_view
                 ++fzx_e2_roster[2 + items[i].prof];
                 ++out; ++sprites;
             } else ++fzx_field_draw[3];
+            EP(7);
             continue;
         }
 #endif
@@ -2230,6 +2508,8 @@ unsigned fzx_drive_cars(vdp1_cmdt_t *commands, unsigned capacity, const fzx_view
         for (unsigned k = 1; k < 9u; ++k) row[k] = (uint16_t)ep_acc[k];
         row[9] = (uint16_t)(cpu_frt_count_get() - ep_start);
         row[10] = (uint16_t)ep_posed; row[11] = (uint16_t)shadows;
+        row[12] = (uint16_t)ep_cnt[0]; row[13] = (uint16_t)ep_cnt[1]; row[14] = (uint16_t)ep_cnt[2]; row[15] = (uint16_t)ep_cnt[3];
+        row[16] = (uint16_t)ep_cnt[4]; row[17] = (uint16_t)ep_cnt[5]; row[18] = (uint16_t)fzx_e1_cache[9]; row[19] = (uint16_t)fzx_e1_cache[5];
     }
 #endif
     return out > 1u ? out : 0u;

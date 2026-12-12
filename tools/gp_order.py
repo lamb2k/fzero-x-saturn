@@ -62,6 +62,13 @@ player_ms = None   # --player-ms a,b,...: the player's official time each round 
 if '--player-ms' in sys.argv:
     v = sys.argv[sys.argv.index('--player-ms') + 1]; args.remove(v)
     player_ms = [int(x) for x in v.split(',')]
+places = None   # --places x,1,3,...: the player's finishing place each round ('x' or 0: a real-driven round, any place) (gate rows that poke fzx_gate_place)
+if '--places' in sys.argv:
+    v = sys.argv[sys.argv.index('--places') + 1]; args.remove(v)
+    places = [0 if x in ('x', '0') else int(x) for x in v.split(',')]
+clear = None   # --clear yes|no: the cup clear after the final round was judged first overall (yes) or not (no): the gate word fzx_gate_cup
+if '--clear' in sys.argv:
+    clear = sys.argv[sys.argv.index('--clear') + 1]; args.remove(clear)
 run, symf = args[0], args[1]
 R = int(args[2]) if len(args) > 2 else 6
 sym = {}
@@ -217,6 +224,8 @@ for r in range(1, R + 1):
     if player_ms is not None:
         check(r <= len(player_ms) and pms == player_ms[r - 1],
               'round %d: player time %s ms, HOST %s' % (r, pms, player_ms[r - 1] if r <= len(player_ms) else '-'))
+    if places is not None and r <= len(places) and places[r - 1]:
+        check(c['player_place'] == places[r - 1], 'round %d: player place %d, the script set %d' % (r, c['player_place'], places[r - 1]))
     check(not bad, 'round %d: points differ from the schedule for entrants %s' % (r, bad))
     check(all(c['last_place'][e] == k + 1 for k, e in enumerate(fin)), 'round %d: last_place inconsistent' % r)
     # DISPLAY: the standings page the harness captured at this mark against the order sorted from the cup record.
@@ -266,6 +275,14 @@ if c is not None and len(seen) == R:
     final = sorted(range(30), key=key)
     print('FINAL STANDINGS: %s' % ' '.join('%d:%d' % (e, c['total'][e]) for e in final))
     print('player final place %d with %d points' % (final.index(0) + 1, c['total'][0]))
+if clear is not None and c is not None and len(seen) == R:
+    a = sym.get('_fzx_gate_cup')
+    w = struct.unpack_from('>I', dump('round%d_standings' % R), a - WRAM)[0] if a else None
+    want = clear == 'yes'
+    print('cup clear word %s (final round judged %s, first overall %s, difficulties cleared %s)' % (
+        '-' if w is None else '0x%x' % w, w is not None and bool(w & 1), w is not None and bool(w & 2), None if w is None else w >> 8))
+    check(w is not None and bool(w & 1) and bool(w & 2) == want and ((w >> 8) >= 1) == want,
+          'cup clear: expected %s, gate word %s' % ('marked' if want else 'not marked', 'missing' if w is None else '0x%x' % w))
 for f in fails: print('FAIL', f)
 print('VERDICT', 'PASS' if not fails else 'FAIL', '(control %s)' % control if control else '')
 sys.exit(0 if not fails else 1)

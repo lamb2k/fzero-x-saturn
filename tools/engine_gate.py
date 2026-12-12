@@ -169,9 +169,35 @@ class Mem:
         return a - lo
 
 
-def frame_rows(mem, window_tick, stall_row=None):
+WAIT_WORD = 5   # the row's wait-for-the-track word (row_t.wait_road_ticks, a 16-bit FRT difference), its place among the unpacked fields
+WAIT_OFFSET = 16   # ... and its byte offset in the row (three 32-bit words, then 16-bit words)
+
+
+def wait_value(v, signed=True):
+    """The wait word as the row records it: a 16-bit FRT difference, which is negative when the wait ended before the
+    clock it was measured from (2026-12-10: 65431 read unsigned was a 93.77 ms critical maximum on Sand Ocean 1; it is -105 ticks)."""
+    return v - 65536 if signed and v >= 32768 else v
+
+
+def patch_wait(mem, window_tick, value):
+    """A copy of MEM whose middle row of the window has its wait word set to VALUE (a control's input: the 2026-12-10 word)."""
+    rep = mem.words('fzx_e0_report', 16)
+    field, drive = mem.has('fzx_field_report'), mem.has('fzx_e1_report')
+    rw = 60 if field else 48 if drive else 36
+    rows = [struct.unpack('>3I', mem.raw(rep[3] + rw * i, 12))[0] for i in range(rep[1])]
+    idx = [i for i, t in enumerate(rows) if t >= window_tick] if drive else list(range(len(rows)))
+    a = (rep[3] + rw * idx[len(idx) // 2] + WAIT_OFFSET) & 0x07ffffff
+    out = copy.copy(mem)
+    out.hi, out.lo = bytearray(mem.hi), bytearray(mem.lo)
+    buf, base = (out.hi, 0x06000000) if 0x06000000 <= a < 0x06100000 else (out.lo, 0x00200000)
+    buf[a - base:a - base + 2] = struct.pack('>H', value)
+    return out
+
+
+def frame_rows(mem, window_tick, stall_row=None, signed_wait=True):
     """The engine's frame rows (fzx_e0_report: rows at [3], count at [1], FRT ticks per field at [12]).
-    Returns per-row timings in ms over the window (from tick window_tick on drive images, every row on E0)."""
+    Returns per-row timings in ms over the window (from tick window_tick on drive images, every row on E0).
+    The wait word is signed (signed_wait=False is the reader before 2026-12-11, kept for the control that shows its failure)."""
     field = mem.has('fzx_field_report')
     drive = mem.has('fzx_e1_report')
     rw, fmt = (60, '>3I16H2h3H2B2H') if field else (48, '>3I16H2h') if drive else (36, '>3I12H')
@@ -203,7 +229,7 @@ def frame_rows(mem, window_tick, stall_row=None):
         busy = [x[4] * ms for x in sel]
     clouds = [((balrows[i] & 0x7fff) if balrows and i < 6144 and balrows[i] & 0x8000 else 0) * ms for i in idx]
     slave = [x[6] * ms + c for x, c in zip(sel, clouds)]
-    crit = [b + x[5] * ms for b, x in zip(busy, sel)]
+    crit = [b + wait_value(x[WAIT_WORD], signed_wait) * ms for b, x in zip(busy, sel)]
     vdp1 = [x[13] * ms for x in sel if x[2]]
     hist = collections.Counter(min(v, 3) for v in iv)
     return dict(rows=len(rows), window=len(sel), intervals=len(iv), stall_gap=stall_gap, h1=hist[1], h2=hist[2], h3=hist[3],
@@ -212,6 +238,7 @@ def frame_rows(mem, window_tick, stall_row=None):
                 master=[round(mean(busy), 2), round(pct(busy, .99), 2), round(max(busy, default=0), 2)],
                 slave=[round(mean(slave), 2), round(pct(slave, .99), 2), round(max(slave, default=0), 2)],
                 critical=[round(mean(crit), 2), round(pct(crit, .99), 2), round(max(crit, default=0), 2)],
+                critical_max_raw=max(crit, default=0), negative_waits=sum(1 for x in sel if wait_value(x[WAIT_WORD]) < 0),
                 critical_p99_raw=pct(crit, .99),   # unrounded: the margin judge (gate 9) uses this
                 vdp1_p99=round(pct(vdp1, .99), 2), road_cmds_max=rep[9])
 
@@ -256,10 +283,12 @@ def error_text(run_dir):
 
 
 def host_ref(path):
-    chk, achk, final, finish, retire = [], [], None, None, None
+    chk, achk, final, finish, retire, pl = [], [], None, None, None, None
     for line in Path(path).read_text().splitlines():
         p = line.split()
-        if p and p[0] == 'chk':
+        if p and p[0] == 'pl' and len(p) == 7:   # fzx-atk (--gate 1): "pl side A spin B hits H", the player's own attacks
+            pl = dict(side=int(p[2]), spin=int(p[4]), hits=int(p[6]))
+        elif p and p[0] == 'chk':
             chk.append((int(p[1]), p[2]))
         elif p and p[0] == 'achk':   # fzx-atk (--gate 1): the attack and field words, as fzx_atk_chk
             achk.append((int(p[1]), p[2]))
@@ -268,7 +297,7 @@ def host_ref(path):
         elif p and p[0] == 'finish_ms':
             finish = None if p[1] == '-' else int(p[1])
             retire = None if p[3] == '-' else int(p[3])
-    return dict(chk=chk, achk=achk, final=final, finish_ms=finish, retire_tick=retire)
+    return dict(chk=chk, achk=achk, final=final, finish_ms=finish, retire_tick=retire, pl=pl)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -346,6 +375,10 @@ FRONT_ROUTE = ('pad 0800 2\nuntil 7 1 1200\nwait 20\npad 0400 2\nuntil 10 1 1600
 FRONT_FIRST_SKIN = 'pad 0080 2\nwait 6\n'
 
 
+SCORER_KINDS = ('front', 'maudio', 'raudio')
+GROUP_OF = {'front': 'front', 'menu-audio': 'maudio', 'race-audio': 'raudio'}   # check name -> run kind of the scorer group
+
+
 class Gate:
     def __init__(self, args, matrix):
         self.a, self.m = args, matrix
@@ -394,6 +427,8 @@ class Gate:
             args = g['cmd'].replace('{engine_pin}', pin).split()
             if '{view_regen}' in args:
                 args[args.index('{view_regen}')] = wslpath(TOOLS / 'regen_view_receipts.sh')
+            if '{bundle_regen}' in args:
+                args[args.index('{bundle_regen}')] = wslpath(TOOLS / 'regen_course_bundle.sh')
             rc, out = self.stage_cmd('regen', self.stage, g['receipt'], *args, check=False)
             regen.append(out.splitlines()[-1] if out else 'REGEN %s rc %d' % (g['receipt'], rc))
         _, out = self.stage_cmd('receipts', self.stage)
@@ -419,7 +454,7 @@ class Gate:
         if run_dir.exists():
             shutil.rmtree(run_dir)
         run_dir.parent.mkdir(parents=True, exist_ok=True)
-        env = dict(os.environ, GATE_AUDIO='1' if audio else '0')
+        env = dict(os.environ, GATE_AUDIO='wav' if audio == 'wav' else '1' if audio else '0')   # wav: the SCSP output is kept as audio.wav (the audio scorers)
         # Machine rule (owner, 2026-11-20): every Ymir launch waits for a free slot. FZX_GATE_SLOT_CMD is a command
         # that exits 0 when a run may start (the lane skill's ymir_slot.sh); it is retried every 60 s.
         slot = os.environ.get('FZX_GATE_SLOT_CMD')
@@ -517,7 +552,7 @@ class Gate:
             # The course's own driver, as the fzx-phys references have it (matrix host_driver / host_ahead / host_ticks): '-' is "none".
             c = {x.get('row', x['slug']): x for x in self.m['courses']}.get(slug, {})   # slug may be a row name (a second driver on one course)
             self.stage_cmd('hostatk', self.stage, wslpath(hdir), self.head['sha'][:12], c.get('slug', slug), c.get('host_driver', '0.004,2.5'),
-                           str(c.get('host_ahead') or '-'), str(c.get('host_ticks') or '-'), str(first or '-'), slug, 'practice' if practice else '-')
+                           str(c.get('host_ahead') or '-'), str(c.get('host_ticks') or '-'), str(first or '-'), slug, 'practice' if practice else '-', c.get('host_args', '-'))
             self.hosts_atk[key] = host_ref(hdir / ('%s-atk%s%s.txt' % (slug, 'pr' if practice else '', '' if not first else '-f%d' % first)))
         return self.hosts_atk[key]
 
@@ -531,7 +566,7 @@ class Gate:
             return self.host_atk(slug, 0)   # canonical order: the frame grouping (--first) only matters to an ENG_ATK_LAG=1 image
         return hosts.get(slug)
 
-    def script_for(self, name, course_index=None, record_ms=None):
+    def script_for(self, name, course_index=None, record_ms=None, play=None):
         text = (GATE / 'scripts' / name).read_text()
         # The shipping front end (codex/original-front-end): START leaves the title for the mode board, then the cup board, the
         # machine grid and the machine's settings; the scripts written for the placeholder SELECT take that route to the same screen.
@@ -539,6 +574,8 @@ class Gate:
         text = parts[0] + ''.join((FRONT_ROUTE + FRONT_FIRST_SKIN if i == 1 else FRONT_ROUTE) + part for i, part in enumerate(parts[1:], 1))
         if course_index is not None:
             text = text.replace('COURSE', '%02x' % course_index)
+        if play is not None:   # the scripted player (fzx_atk_play_from / fzx_atk_play_kind): race tick it takes over, 0 off, 1 side, 2 spin
+            text = text.replace('PLAYFROM', '0x%x' % play[0]).replace('PLAYKIND', '0x%x' % play[1])
         if 'RECORD_MS' in text:
             if record_ms is None:
                 raise SystemExit('%s waits for RECORD_MS: no record given' % name)
@@ -546,7 +583,7 @@ class Gate:
         if not self.a.clips:
             text = '\n'.join(l for l in text.splitlines() if not l.startswith('clip ')) + '\n'
         # The record is in the file name: ctl-record's loop.txt (RECORD_MS + 1) must not overwrite the loop's.
-        p = self.ev / 'scripts' / ('%s-%s%s' % (course_index if course_index is not None else 'x',
+        p = self.ev / 'scripts' / ('%s-%s%s%s' % (course_index if course_index is not None else 'x', 'p%d-%d-' % tuple(play) if play is not None else '',
                                                 'r%d-' % record_ms if record_ms is not None else '', name))
         p.parent.mkdir(exist_ok=True)
         p.write_text(text)
@@ -606,6 +643,11 @@ class Gate:
             '/'.join(map(str, fr['master'])), '/'.join(map(str, fr['slave'])), '/'.join(map(str, fr['critical'])), fr['vdp1_p99']),
             'MODELLED (Ymir)', info=True, sink=sink)
         if margin:
+            # Added 2026-12-11, before it was measured: no single frame's critical path (master busy + its wait for the track) may pass two
+            # fields (the cadence limit itself); the wait word is read signed (a 65431 once made a 93.77 ms maximum on Sand Ocean 1).
+            self.add('critmax', name, fr['critical_max_raw'] <= self.lim['critical_max_ms'],
+                     'critical max %.2f ms (limit %s); %d negative wait words read signed' % (fr['critical_max_raw'], self.lim['critical_max_ms'], fr['negative_waits']),
+                     'MODELLED (Ymir)', sink=sink)
             ok, product = margin_ok(fr['critical_p99_raw'], self.lim)
             self.add('margin', name, ok,
                      'critical p99 %.4f ms x %s = %.4f ms (limit %s)' % (
@@ -646,6 +688,19 @@ class Gate:
             asame = sum(1 for t, h in wrote if ha.get(t) == h)
             ok = ok and len(wrote) > 0 and asame == len(wrote)
             label += '; attack words %d/%d equal' % (asame, len(wrote))
+        if mem is not None and mem.has('fzx_atk_play_kind') and host.get('pl') is not None:
+            # The scripted player (fzx_atk_play_kind, engine_attacks.c): the kind the image was poked with must be the kind HOST's player attacked
+            # with (HOST began attacks of that kind only), and the row must not be vacuous: the player's attacks touched a rival in HOST and in
+            # the image (fzx_atk_report[12], the player's attacks that hit). Without a scripted player on either side the row says nothing.
+            kind = mem.words('fzx_atk_play_kind', 1)[0]
+            hp = host['pl']
+            want = 1 if hp['side'] and not hp['spin'] else 2 if hp['spin'] and not hp['side'] else 0
+            hits = mem.words('fzx_atk_report', 16)[12] if mem.has('fzx_atk_report') else 0
+            if kind or hp['side'] or hp['spin']:
+                pok = kind == want and hp['hits'] > 0 and hits > 0
+                self.add('playerattack', name, pok, 'image kind %d (HOST %s: %d side, %d spin starts), hits image %d, HOST %d' % (
+                    kind, 'side' if want == 1 else 'spin' if want == 2 else 'none or mixed', hp['side'], hp['spin'], hits, hp['hits']),
+                    'the player attacks a rival with the kind HOST attacked with, and the attack touches it (fzx_atk_report[12] > 0)', sink=sink)
         self.add('host', name, ok, label, '; '.join(notes), sink=sink)
 
     def memory_checks(self, name, mem, kv, sink=None, prefix=''):
@@ -660,6 +715,21 @@ class Gate:
             arena = ', road arena peak %d B' % mem.words('fzx_road_stream_high_used', 1)[0]
         self.add('memory', name, ok, 'master stack unused %d B, slave %d B, guard trips %d%s' % (ms, ss, trips, arena),
                  'floors %d / %d / %d' % (self.lim['master_stack_min'], self.lim['slave_stack_min'], self.lim['slave_guard_trips']), sink=sink)
+
+    def roster_check(self, name, mem, sink=None):
+        """An image built with the roster's LOAD self-check (ENG_ROSTER_CHECK=1: fzx_roster_check_fnv exists) inflated its first loaded
+        set back to the pack layout and hashed it: fzx_scn_roster[1] is the hash, [2] the pack's own, [3] 1 when equal, [4] the family.
+        The shipping images (check off) carry neither the check nor its 60 KiB buffer, so they have no row."""
+        if mem.has('fzx_e2_lookup'):   # the slot lookup's own diagnostic: every roster lookup also run through sh2z_scache_get on a pool copy
+            lk = mem.words('fzx_e2_lookup', 4)
+            self.add('rostercheck', name + ' lookup', lk[1] == 0 and lk[0] > 0, '%d lookups compared with the library search, %d differences' % (lk[0], lk[1]),
+                     'the roster slot lookup (key table, class-ordered claim) answers and leaves the pool exactly as sh2z_scache_get does', sink=sink)
+        if not mem.has('fzx_roster_check_fnv') or not mem.has('fzx_scn_roster'):
+            return
+        r = mem.words('fzx_scn_roster', 8)
+        self.add('rostercheck', name, r[3] == 1 and r[1] == r[2] and r[1] != 0,
+                 'family %d: inflated hash %08x, pack hash %08x, loaded in %d fields' % (r[4], r[1], r[2], r[0]),
+                 'the first loaded set, decoded again, equals its pack checksum (check-on diagnostic image only)', sink=sink)
 
     def fx_check(self, name, mem, sink=None):
         """An image built with the race effects (ENG_FX: fzx_fx_report exists) must draw them. fzx_fx_report[2] is the most
@@ -822,6 +892,7 @@ class Gate:
         elif kind == 'fxcolor':
             if 'race1_t2000' in mk:
                 self.fxcolor_check(name, run_dir, 'race1_t2000', build_dir, sym, sink=sink)
+                self.roster_check(name, Mem(run_dir, 'race1_t2000', sym), sink)
             else:
                 self.add('fxcolor', name, False, 'no race1_t2000 mark', error_text(run_dir), sink=sink)
             for vm in ('race1_start', 'race1_t2000'):   # Mute City 1, the course the run races (row 0)
@@ -847,15 +918,22 @@ class Gate:
             self.score_ghost(run, run_dir, build_dir, lines, mk, sym, host, sink)
         elif kind == 'death':
             self.score_death(run, run_dir, build_dir, lines, mk, sym, sink)
+        elif kind == 'cup':
+            self.score_cup(run, run_dir, build_dir, lines, mk, sym, sink)
+        elif kind == 'unlock':
+            self.score_unlock(run, run_dir, lines, mk, sink)
         elif kind == 'course':
             if 'results' in mk:
                 mkv, mchk = result_kv(lines, 'results')
-                if host is not None:
-                    self.host_check(name, mkv, mchk, host, full_final=False, sink=sink, against=host_label)
                 mem = Mem(run_dir, 'results', sym)
+                # A scripted-player row (the course entry's "play": atkplay-* and its controls) is also judged on the attack words and the player's attacks.
+                scripted = any(c.get('row', c['slug']) == run.get('course') and c.get('play') for c in self.m['courses'])
+                if host is not None:
+                    self.host_check(name, mkv, mchk, host, full_final=False, sink=sink, against=host_label, mem=mem if scripted else None)
                 self.cadence_checks(name, frame_rows(mem, self.lim['race_window_tick']), sink)
                 self.memory_checks(name, mem, mkv, sink)
                 self.fx_check(name, mem, sink)
+                self.roster_check(name, mem, sink)
                 if 'race_start' in mk:   # the pack is placed at LOAD: any course's VRAM at the start shows an overlap (the effects' colour)
                     self.fxcolor_check(name + ' race_start', run_dir, 'race_start', build_dir, sym, pixels=False, sink=sink)
                 crow = next((c['index'] for c in self.m['courses'] if c.get('row', c['slug']) == run.get('course')), None)
@@ -1240,6 +1318,78 @@ class Gate:
                  '1 records commit, 1 backup write' % (min(nt.values()), last, min(rt.values()), max(rt.values()), last, max(rt.values()), dev, nid, self.DR_ID_BAND, worst_id),
                  'EMULATOR vs HOST (fzx-gp-ref --mode death, seed 1, %s); bands from tools/modes_dr_check.py' % ref.get('role', ''), sink=sink)
 
+    def score_unlock(self, run, run_dir, lines, mk, sink):
+        """The unlock flow on a fresh save (gp-unlock.txt, the scenes-fresh image): the Joker Cup and machines 6 and up are locked; clearing
+        Jack, Queen and King twice (unlock level 1) opens the Joker Cup and 18 machines, and the cup board then takes the Joker Cup."""
+        name = run['name']
+        def word(mark, i):
+            kv, _ = result_kv(lines, mark)
+            return int(kv.get('_fzx_scn_report%d' % i, -1))
+        want = [  # (mark, what, test)
+            ('joker_refused', 'Joker Cup refused on a fresh save (cup board stays)', lambda: word('joker_refused', 1) == 10),
+            ('machine5_open', 'machine 5 open on a fresh save', lambda: word('machine5_open', 15) == 1),
+            ('machine6_locked', 'machine 6 locked on a fresh save', lambda: word('machine6_locked', 15) == 0),
+            ('course18_locked', 'Joker course 18 refused on a fresh save', lambda: word('course18_locked', 14) == (0x8000 | 18 << 16)),
+            ('clear_king', 'three cups cleared twice: unlock level 1', lambda: word('clear_king', 14) >> 8 & 0xF == 1 and word('clear_king', 14) & 0x4000 != 0),
+            ('clear_queen', 'two cups cleared: still level 0', lambda: word('clear_queen', 14) >> 8 & 0xF == 0),
+            ('course18_still_locked', 'Joker course 18 still refused after Jack and Queen', lambda: word('course18_still_locked', 14) & 1 == 0),
+            ('course18_open', 'Joker course 18 accepted at level 1', lambda: word('course18_open', 14) == (0x8001 | 18 << 16)),
+            ('machine6_open', 'machine 6 open at 6 clears', lambda: word('machine6_open', 15) == 1),
+            ('machine17_open', 'machine 17 open (18 machines)', lambda: word('machine17_open', 15) == 1),
+            ('machine18_locked', 'machine 18 still locked (18 machines)', lambda: word('machine18_locked', 15) == 0),
+            ('joker_grid', 'cup board takes the Joker Cup to the machine grid', lambda: word('joker_grid', 1) == 11),
+        ]
+        bad = []
+        for m, what, test in want:
+            try:
+                ok = m in mk and test()
+            except (KeyError, ValueError, TypeError):
+                ok = False
+            if not ok:
+                bad.append(what)
+        self.add('unlock', name, not bad, '%d of %d unlock steps as the original' % (len(want) - len(bad), len(want)),
+                 '; '.join(bad)[:600] or error_text(run_dir), sink=sink)
+
+    def score_cup(self, run, run_dir, build_dir, lines, mk, sym, sink):
+        """A Grand Prix cup from the title to the ending (tools/gp_cups.py scripts, the scenes-gp image): tools/gp_order.py reads every round's start,
+        results and standings dumps (cup, round and course in cup order, grids, points, standings on screen); then the cup's ending and the title
+        after it, the cup manager back to idle, and every round's cadence and memory rows. run['control'] is a gp_order control (must fail)."""
+        name, rounds = run['name'], run.get('rounds', 6)
+        args = [sys.executable, str(TOOLS / 'gp_order.py'), str(run_dir), str(Path(build_dir) / 'fzs-engine.sym'), str(rounds)]
+        if run.get('control'):
+            args += ['--control', run['control']]
+        if run.get('places'):
+            args += ['--places', run['places']]
+        if run.get('clear'):
+            args += ['--clear', run['clear']]
+        r = subprocess.run(args, capture_output=True, text=True)
+        out = r.stdout.splitlines()
+        fails = [l[5:] for l in out if l.startswith('FAIL ')]
+        final = next((l for l in out if l.startswith('player final place')), 'no final standings')
+        self.add('cup', name, r.returncode == 0 and not fails, '%d rounds; %s' % (rounds, final), '; '.join(fails)[:700] or error_text(run_dir), sink=sink)
+        if run.get('control'):
+            return
+        end = ('ending' in mk and 'title_after' in mk)
+        idle = False
+        if end:
+            mkv, _ = result_kv(lines, 'title_after')
+            mem = Mem(run_dir, 'title_after', sym)
+            idle = mem.words('cup', 1)[0] >> 24 == 0          # fzx_cup_t.state byte 0: FZX_CUP_IDLE
+        self.add('cup', name + ' end', end and idle, 'ending screen reached, then TITLE with the cup manager idle' if end and idle else
+                 'ending/title marks %s, cup idle %s' % (end, idle), error_text(run_dir), sink=sink)
+        for rd in range(1, rounds + 1):
+            m = 'round%d_results' % rd
+            if m not in mk:
+                continue
+            mkv, _ = result_kv(lines, m)
+            mem = Mem(run_dir, m, sym)
+            # A poked round (fzx_gate_place) is the start-grid crowd for a few hundred ticks, not the 3600-interval window the margin row is defined on:
+            # its cadence stays gated, its p99 margin is reported (INFO); the driven round keeps the full margin check.
+            pl = (run.get('places') or '').split(',')
+            poked = rd <= len(pl) and pl[rd - 1] not in ('', 'x', '0')
+            self.cadence_checks('%s round %d' % (name, rd), frame_rows(mem, self.lim['race_window_tick']), sink, margin=not poked)
+            self.memory_checks('%s round %d' % (name, rd), mem, mkv, sink)
+
     def score_death(self, run, run_dir, build_dir, lines, mk, sym, sink):
         name = run['name']
         ok = result_kv(lines)[0].get('exit') == 'ok' and all(m in mk for m in ('race_start', 'results', 'saved'))
@@ -1293,12 +1443,76 @@ class Gate:
                  ', '.join(diffs[:6]) or ('masked: %s' % ', '.join('%s %d B' % (n, k) for n, k in self.m.get('determinism_mask', []))), sink=sink)
 
     # -- the main flow ----------------------------------------------------------------------------------------------
+    # -- the front-end and audio scorers (tools/front_modes_score.py, menu_audio_score.py, race_audio_score.py) -----------------------
+    def score_run_ok(self, run, run_dir):
+        kv, _ = result_kv(read_result(run_dir))
+        ok = kv.get('exit') == 'ok'
+        self.add('run', run['name'], ok, 'exit %s, %s fields' % (kv.get('exit', '-'), kv.get('fields', '-')), error_text(run_dir))
+
+    def group_scores(self, kind):
+        """(checks, controls) of a scorer group, computed once from the evidence: checks [(name, ok, detail)], controls {key: (failed, detail)}."""
+        if kind in self._groups:
+            return self._groups[kind]
+        sys.path.insert(0, str(TOOLS))
+        bd = lambda img: Path(self.ev / 'builds' / img)
+        try:
+            if kind == 'front':
+                import front_modes_score as s
+                checks, ctl = s.score(self.ev, 'scenes-drv', 'fe-off', 'front-')
+                checks = [('front ' + n, ok, d) for n, ok, d in checks]
+            elif kind == 'maudio':
+                import menu_audio_score as s
+                builds = dict(cad_on='scenes-drv', cad_off='nomenu', fail_pack='menu-test3', fail_toc='menu-test4', ctl_load='menu-test2')
+                checks = [('menu ' + n, ok, d) for n, ok, d in s.checks(self.ev, 'menu-test', 'maudio-', builds)]
+                ctl = [(n.split()[0], f, '%s: %s' % (n, d)) for n, f, d in s.controls(self.ev, 'menu-test', 'maudio-', builds)]
+            else:
+                import race_audio_score as s
+                checks, ctl = s.score(self.ev, 'raudio-', alias={'ctl1-data': 'base-data'})
+                checks = [('race ' + n.split(':')[0], ok, d) for n, ok, d in checks]
+        except (OSError, KeyError, struct.error, ValueError, IndexError, TypeError) as e:
+            # a run that died or lost a mark: one failing row, and every control of the group stays unscored (it cannot count)
+            checks, ctl = [(kind, False, 'scorer could not read its runs: %s: %s' % (type(e).__name__, e))], []
+        self._groups[kind] = (checks, {k: (f, d) for k, f, d in ctl})
+        return self._groups[kind]
+
+    def score_groups(self, runs):
+        for kind, label in (('front', 'front'), ('maudio', 'menu-audio'), ('raudio', 'race-audio')):
+            if not any(r['kind'] == kind for r in runs):
+                continue
+            checks, _ = self.group_scores(kind)
+            for name, ok, detail in checks:
+                self.add(label, name, ok, detail[:300], 'EMULATOR (Ymir); timing MODELLED')
+
+    def select_state(self):
+        """(hash, course count) of the stage's course select bundle (stage.sh selhash)."""
+        _, out = self.stage_cmd('selhash', self.stage)
+        got = re.search(r'SELECT ([0-9a-f]{64}) (\d+)', out)
+        if not got:
+            raise SystemExit('gate: cannot read the course select bundle of the stage: %s' % out[-300:])
+        return got.group(1), int(got.group(2))
+
+    def check_select(self, why):
+        """Fail loudly when the select bundle is not what this run started with (2026-12-10: a base-tree switch wrote a six-course
+        bundle over the 25-course one and every later image in the stage was wrong). The regenerate recipe now bundles every course
+        (tools/regen_course_bundle.sh); this guard stops the run if anything still moves the bundle."""
+        now = self.select_state()
+        if now != self.sel0:
+            raise SystemExit('gate: the course select bundle changed %s (%d courses, was %d): the stage is unusable for a gate; '
+                             'rebake it (host/int-prep5/bun5.sh in the baked stage) and run again' % (why, now[1], self.sel0[1]))
+
     def run(self):
         a, m = self.a, self.m
         mode = 'full' if a.full else 'quick'
         t_start = time.time()
         head = self.prepare_tree(a.rev)
         self.head = head
+        self.sel0 = self.select_state()
+        if mode == 'full' and any(r['kind'] == 'course' for r in m['runs']):
+            sys.path.insert(0, str(TOOLS))
+            import course_catalog
+            if self.sel0[1] < len(course_catalog.COURSES):
+                raise SystemExit('gate: the stage bundles %d courses, the catalogue has %d (a six-course bundle from a base switch?); '
+                                 'rebake it (bun5.sh) and run again' % (self.sel0[1], len(course_catalog.COURSES)))
         receipt = dict(gate='engine_gate.py', version=1, mode=mode, label=a.label, started=datetime.datetime.now().isoformat(timespec='seconds'),
                        rev=a.rev, head=head['sha'], base=None, stage=self.stage, harness=sha256(a.harness)[:16],
                        tiers='HOST (fzx-phys), EMULATOR (Ymir, timing MODELLED); HARDWARE not run')
@@ -1402,10 +1616,12 @@ class Gate:
                 continue
             if r['kind'] in ('course', 'practice'):
                 for c in courses:
-                    if isinstance(r.get('courses'), list) and c['slug'] not in r['courses']:
+                    if isinstance(r.get('courses'), list) and c.get('row', c['slug']) not in r['courses'] and c['slug'] not in r['courses']:
                         continue   # a row that names its courses (the Practice rows: the Jack Cup, whose HOST rows are frozen)
+                    if c.get('only_run', r['name']) != r['name']:
+                        continue   # a row that belongs to one run (the scripted player's rows: atkplay-*)
                     rr = dict(r, name='%s-%s' % (r['kind'], c.get('row', c['slug'])), course=c.get('row', c['slug']), image=c.get('image', r['image']))
-                    jobs.append((rr, 'script', self.script_for(r['script'], c['index'])))
+                    jobs.append((rr, 'script', self.script_for(r['script'], c['index'], play=c.get('play'))))
             elif r['kind'] == 'race':
                 jobs.append((r, 'race', '-'))
                 if r.get('determinism'):
@@ -1436,8 +1652,12 @@ class Gate:
             host = self.pick(hosts, r.get('course'), bd, r['kind'])
             if r['kind'] == 'race':
                 self.score_race(r, rd, bd, host)
+            elif r['kind'] in SCORER_KINDS:
+                if not r.get('must_fail'):   # a control run (the ENG_MODES=0 image's route) ends in a harness timeout by design: its scorer control judges it
+                    self.score_run_ok(r, rd)   # judged as a group by the front-end and audio scorers below
             else:
                 self.score_scenes(r, rd, bd, host)
+        self.score_groups(runs)
         for r, kind, arg in jobs:
             if r.get('repeat'):
                 base_name = r['name'][:-2]
@@ -1485,6 +1705,7 @@ class Gate:
                 log('base %-16s %s (with %s)' % (img, b.get('bin', 'FAILED')[:16], self.a.base_vars))
             if base_sha != head['sha']:
                 self.prepare_tree(head['sha'])
+                self.check_select('across the switch to the base tree and back')
             return got
         have = json.loads(cache.read_text()) if cache.exists() else {}
         missing = [img for img in ident if have.get(img, {}).get('vars') != vars_key(img)] if not self.a.rebuild_base else list(ident)
@@ -1505,6 +1726,7 @@ class Gate:
                 log('base %-16s %s' % (img, b.get('bin', 'FAILED')[:16]))
             if base_sha != head['sha']:
                 self.prepare_tree(head['sha'])
+                self.check_select('across the switch to the base tree and back')
             cache.parent.mkdir(parents=True, exist_ok=True)
             cache.write_text(json.dumps(have, indent=1) + '\n')
         return {k: v['bin'] for k, v in have.items()}
@@ -1523,7 +1745,7 @@ class Gate:
             if sound and r.get('disc') != 'data':
                 cue = self.discs.get(r.get('image_build') or r['image'])
             out = self.harness(bd, self.ev / 'runs' / r['name'], kind, pokes if kind == 'race' else str(arg), cap,
-                               audio=sound, cue=cue)
+                               audio='wav' if r.get('audio') == 'wav' and sound else sound, cue=cue)
             # The run-to-image mapping, explicit in the receipt (census tools read it; they never guess from names).
             out.update(image=r['image'], kind=r.get('kind', ''), build=str(bd), control_build=r.get('image_build') or '')
             return r['name'], out
@@ -1544,6 +1766,9 @@ class Gate:
             return
         res = self.results.get(r['name'], {})
         mixed = res.get('cue', '').endswith(os.path.join('mixed', 'fzs-engine.cue'))
+        if r.get('disc') == 'data':   # the race-audio difference arms run on the data-only disc by design (their audio minus the shipping run's is the CD audio)
+            self.add('disc', r['name'], not mixed, 'data-only disc by design (audio difference arm)', res.get('cue', '-')[-60:], info=True, sink=sink)
+            return
         self.add('disc', r['name'], mixed, 'shipping mixed-mode disc' if mixed else 'NON-SHIPPING disc: data track only',
                  res.get('cue', '-')[-60:], sink=sink)
         kv, _ = result_kv(read_result(self.ev / 'runs' / r['name']))
@@ -1553,6 +1778,7 @@ class Gate:
 
     # -- controls ------------------------------------------------------------------------------------------------------
     ctl_builds = {}
+    _groups = {}
 
     def control_jobs(self, builds, hosts):
         jobs = []
@@ -1571,10 +1797,10 @@ class Gate:
             if c['kind'] == 'race':
                 jobs.append((r, 'race', '-'))
             else:
-                idx = next((x['index'] for x in self.m['courses'] if x['slug'] == c.get('course')), None) if c['kind'] in ('course', 'practice') else None
+                idx = next((x['index'] for x in self.m['courses'] if x.get('row', x['slug']) == c.get('course')), None) if c['kind'] in ('course', 'practice') else None
                 bd = self.ctl_builds[c['name']]['dir'] if c.get('vars') else builds[c['image']]['dir']
                 rec = self.record_ms(hosts, bd, c.get('record_offset', 0)) if c['kind'] == 'loop' else None
-                jobs.append((r, 'script', self.script_for(c['script'], idx, rec)))
+                jobs.append((r, 'script', self.script_for(c['script'], idx, rec, play=c.get('play'))))
         return jobs
 
     def score_controls(self, builds, hosts):
@@ -1626,6 +1852,11 @@ class Gate:
                     self.add('death', name, False, 'no Death Race HOST reference (fails closed)', sink=sink)
                 else:
                     self.death_check(name, obs, ref, text, sink)
+            elif chk == 'cup' and c.get('reuse'):
+                rd = self.ev / 'runs' / c['reuse']
+                bd = builds[c['image']]['dir']
+                lines = read_result(rd)
+                self.score_cup(dict(name=name, control=c['mutate'], places=c.get('places'), clear=c.get('clear')), rd, bd, lines, marks(lines), load_syms(Path(bd) / 'fzs-engine.sym'), sink)
             elif chk == 'ghost' and c.get('reuse'):
                 rd = self.ev / 'runs' / c['reuse']
                 bd = builds[c['image']]['dir']
@@ -1661,6 +1892,26 @@ class Gate:
                 self.add('audio', name, True, 'data-only audio hash %s (non-zero %s) vs mixed-disc %s run %s (non-zero %s)' % (
                     ka.get('audio_hash'), ka.get('audio_nonzero'), c['against'], kb.get('audio_hash'), kb.get('audio_nonzero')), info=True, sink=sink)
                 self.score_scenes(dict(name=name, kind=c['kind']), rd, self.head_builds[c['image']]['dir'], None, sink=sink)
+            elif chk == 'critmax' and c.get('reuse'):
+                # The 2026-12-10 wait word (65431) written into one row of a real run's results dump: the reader before the fix (unsigned)
+                # reports a 93.77 ms critical maximum and fails the check; the signed reader (the gate's own) passes the same dump.
+                rd = self.ev / 'runs' / c['reuse']
+                mem = patch_wait(Mem(rd, 'results', load_syms(Path(self.results[c['reuse']]['build']) / 'fzs-engine.sym')), self.lim['race_window_tick'], 65431)
+                arm, old_reader = [], []
+                self.cadence_checks(name + ' signed reader', frame_rows(mem, self.lim['race_window_tick']), arm)
+                self.cadence_checks(name + ' unsigned reader', frame_rows(mem, self.lim['race_window_tick'], signed_wait=False), old_reader)
+                arm_ok = all(r['status'] != 'FAIL' for r in arm if r['check'] == 'critmax')
+                sink.extend(r for r in old_reader if r['check'] == 'critmax')
+                sink.extend(r for r in arm if r['check'] == 'critmax')
+                if not arm_ok:   # the signed reader must pass: otherwise the control proves nothing
+                    sink[:] = [dict(r, status='PASS') for r in sink]
+            elif chk in GROUP_OF and c.get('reuse'):
+                # A control of a scorer group: the group's check on a run that must fail it (or the same run judged as another). A control
+                # whose run is missing, or whose scorer could not read it, did not fail as required, so it fails.
+                _, ctls = self.group_scores(GROUP_OF[chk])
+                got = ctls.get(c['ctl'])
+                self.add(chk, name, not (got and got[0]),
+                         got[1][:300] if got else 'control run missing or unreadable (did not fail as required)', sink=sink)
             elif chk == 'determinism':
                 self.determinism(name, self.ev / 'runs' / c['reuse'], self.ev / 'runs' / c['against'], ['final'], sink=sink,
                                  build_dir=builds['field']['dir'])

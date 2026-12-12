@@ -48,6 +48,7 @@ with the base's receipt.
 | `legacy` | recipe BIN `4b4cacb2`, OFF BIN `bb5f0fc5` | `--legacy` | yes |
 | `cadence` | 0 intervals over two fields, from tick 420 (every row on E0) | field race; loop races | every race image, loops, six courses |
 | `timing` | INFO: master, slave (with the slave's cloud share) and critical path mean / p99 / max; VDP1 p99 | same | same |
+| `critmax` | no frame's critical path (master busy + wait for the track, the wait word read signed) passes two fields: critical max at most 33.4 ms (`critical_max_ms`) | field race | race images, courses |
 | `margin` | unrounded critical-path p99 x 1.36 at most 33.3 ms (ENGINE_PLAN 5 gate 9; about 24.485 ms) | field race | race images, six courses |
 | `host` | SH-2 checkpoints equal HOST's (`fzx-phys --checkpoints 256`, tubes build, the stage's packs; for an image built with `ENG_ATTACKS`, which is every image with the rival field, `fzx-atk --gate 1` from `tools/attacks_host`: the player with the racer-racer contact, the same checkpoints plus the attack and field words `fzx_atk_chk`); the finish ms equal, or a retirement where HOST retires; a whole race also matches HOST's final state hash | field race; loop's cold race | plus drive, roster, and each course |
 | `determinism` | two runs give the same per-field ticks and pixel hashes, work RAM, VRAM and stills | field race | field race; loop |
@@ -65,6 +66,8 @@ with the base's receipt.
 | `disc` | every sound-on image runs from the shipping mixed-mode disc: data track 1 plus all 21 CD audio tracks (`tools/disc_cdda.py --ids all`), validated: the image's compiled track table equals the music manifest, the CUE lists 22 tracks (MODE1/2352, then AUDIO), each file has its TOC length | every sound-on run | every sound-on run |
 | `audio` | INFO: audio peak, non-zero samples and hash of each sound-on run | yes | yes |
 | `receipts` | INFO: stale generated receipts; the regenerated ROM-free outputs and whether they moved | yes | yes |
+| `cup` | a Grand Prix cup from the title to the ending, one run per cup (`cup-jack`, `cup-queen`, `cup-king`, `cup-joker`; image `scenes-gp`, scripts from `tools/gp_cups.py`). `tools/gp_order.py` reads every round's dumps: the cup, round and course in cup order (course 6 x cup + round, so Red Canyon 2 is King Cup round 4), the grid each round the previous finish reversed, the points per place (`gRacePositionPoints`) and the running totals, `last_place`, the scored record equal to the RESULTS record, the standings page on screen equal to the sorted cup record, FINAL after round 6; then the ending screen, the TITLE after it with the cup manager idle, and every round's cadence and memory rows. Round 1 of each cup is driven for real (the course's documented driver, `R01` gains or R03); every later round is ended by the gate-only finish poke (`fzx_gate_place`, `ENG_GATE_DRV_POKE` images only) with the player classified at a chosen place (`PLACES` in `tools/gp_cups.py`), so points, standings, the reversed grid and the ending are known and `gp_order --places` checks them; `cup-notfirst` is a Jack Cup the player does not win and `--clear no` checks no cup clear was marked (the winning cups check `--clear yes`, word `fzx_gate_cup`). A poked round's p99 margin is INFO (a few hundred ticks of start-grid crowd, not the 3600-interval window); its cadence and memory rows stay gated | full | full |
+| `unlock` | the unlock flow on a fresh save (`gp-unlock`, image `scenes-fresh`): the Joker Cup, Joker courses and machines 6 and up are locked; clearing Jack, Queen and King twice (the 0x4000 probe) opens the Joker Cup (unlock level 1) and 18 machines, and the cup board then takes the Joker Cup | full | full |
 
 **Practice (claude/modes, ENG_MODES on by default).** The `practice-*` rows (kind `practice`, `course_pr.txt`, the six Jack Cup courses; run
 names `practice-<slug>`, so they never clash with the engine's 24-course `course-<slug>` rows) are Practice / Standard rows: a Time Attack race is solo and
@@ -142,6 +145,8 @@ table says so.
 | ctl-cancel | cancel | the chord without B during the load |
 | ctl-menus | menus | `ENG_SCN_STALL_CONTROL=1`: one TITLE frame held for 3 fields |
 | ctl-course | host | Silence judged against Mute City's reference |
+| ctl-wait | critmax | 65431 written into a wait word of the Sand Ocean 1 course run: the unsigned reader fails, the signed reader passes |
+| ctl-front-* (5), ctl-menu-* (4), ctl-race-* (3) | front, menu-audio, race-audio | see Front end and audio scorers |
 | ctl-disc | disc | the sound-on cancel script on the data-only CUE: flagged non-shipping; its audio is compared with the mixed-disc run |
 
 ## The matrix file
@@ -221,22 +226,45 @@ original code's reference (`--death-ref`, `fzx-gp-ref --mode death`, seed 1; too
 tools/modes_dr_check.py (sorted ticks within 40, 24 of 29 by id within 60). Controls `ctl-dr-ticks`, `-short`, `-commits`, `-reason`, `-poke`,
 `-noref`. Ticks are counted from the race start on both sides (the reference's sim ran 420 ticks of countdown first: its `ticks` 1255 = 420 + 834).
 
-## Front end and audio scorers (integration lane 5, 2026-12-10)
+## Front end and audio scorers (rows of the matrix since integration lane 6, 2026-12-11)
 
-These scorers run beside the gate matrix, on the same head, one Ymir at a time through the slot rule; each has failing controls.
-- **Front-end routes** (`tools/front_modes_score.py`, scripts `front-practice.txt`, `front-death.txt`, `front-vs.txt`): Practice and Death Race entered from the
-  original mode board reach the race with the right session, field and course row (the Death Race row is 24, its place in the select table, its course id 54);
-  the VS Battle sign must refuse. Controls: each route judged as another, the same scripts on an `ENG_MODES=0` image (the confirm path must refuse).
-- **Menu audio** (`tools/menu_audio_score.py`; scripts `menu-audio*.txt`; builds `menu-scenes`, `nomenu` (ENG_SND_MENU=0), `menu-test` ... `menu-test4`
-  (ENG_SND_MENU_TEST 1 to 4); discs from `tools/disc_cdda.py --ids all`).
-- **Race audio** (`tools/race_audio_score.py`; script `race-start.txt`; controls `ENG_SND_RACE_TEST` 1 to 3): the base arm is the head with the race-audio change
-  reversed. It must also keep the A.BIN sector count of the new image (the base was padded 1,152 B): a data track one sector shorter moves every file on the disc,
-  the CD loads finish a field later and the row-by-row timing check fails on that, not on the sound.
+The three scorers of lane 5 are gate rows now: the matrix `runs` list has their runs (full mode), `Gate.group_scores` calls the scorers' `score` functions
+(`tools/front_modes_score.py`, `tools/menu_audio_score.py`, `tools/race_audio_score.py`; each still runs alone on an evidence folder) and the controls are
+`controls` rows that call the same functions. No recipe is needed any more: `python tools/engine_gate.py --full --controls` runs and judges all of it, and
+`--only front,maudio,raudio` runs just these (add `--control-names ctl-front-practice-as-death,...` for part of the controls). The runs share the gate's other
+Ymir slots, one run at a time per slot.
+- **`front` rows** (kind `front`, runs `front-practice`, `front-death`, `front-vs`, `front-practice-off`, `front-death-off`, scripts `front-*.txt`): Practice and
+  Death Race entered from the original mode board reach the race with the right session, field and course row (the Death Race row is 24, its place in the
+  select table, its course id 54); the VS Battle sign must refuse. Image `scenes-drv` (and `fe-off`, the same with `ENG_MODES=0`).
+  Controls `ctl-front-practice-as-death`, `-death-as-practice`, `-vs-as-entered` (a route judged as another) and `-practice-off`, `-death-off` (the same scripts on the
+  `fe-off` image: the confirm path must refuse).
+- **`menu-audio` rows** (kind `maudio`, runs `maudio-a`, `-fx`, `-load`, `-cad-on`, `-cad-off`, `-fail-pack`, `-fail-toc`, and the control runs `-ctl-read`, `-ctl-stuck`,
+  `-ctl-fx`, `-ctl-load`; scripts `menu-audio*.txt`; images `scenes-drv`, `nomenu` (`ENG_SND_MENU=0`), `menu-test` ... `menu-test4` (`ENG_SND_MENU_TEST` 1 to 4)). The harness keeps the
+  SCSP output (`"audio": "wav"` in the run row). Controls `ctl-menu-disc`, `-resume`, `-effects`, `-load`.
+- **`race-audio` rows** (kind `raudio`, runs `raudio-new-data`, `-new-ship`, `-base-data`, `-base-ship`, `-ctl2-ship`, `-ctl3-data`; script `race-start.txt`; images `scenes-drv`, `rt1` to `rt3`
+  (`ENG_SND_RACE_TEST` 1 to 3)): the base arm is the same image with the cues switched off (`rt1`), so both arms have the same A.BIN size (a data track one sector shorter moves every file on the
+  disc, the CD loads finish a field later and the row-by-row timing check fails on that, not on the sound). The `data` arms run on the data-only disc by design (their `disc` row is INFO). Controls
+  `ctl-race-cue` (the base arm judged as the new one), `-late` (`rt3`), `-music` (`rt2` judged against itself: nothing is added at timer 1). The course music is the shipping run minus the `rt2` shipping run
+  (the cues' sample-phase residual, up to about 1,200 rms after the GO cue on the attacks head, cancels there; against the data-only run it was as loud as the music's start and hid its onset).
 - A fresh title takes Start from its 80th tick; scripts that press Start earlier get the idle demo instead (`menu-audio-fail.txt` waits 60 fields first).
 - The original front end puts 386 files in the root directory with 24 decal packs, Death Race and the practice rows: the root list holds 416 entries
   (`FZX_TEXTURE_CD_ROOT_ENTRIES`, `ROOT_ENTRIES` in road_native.c, `root_entries` in the matrix). At 384 the list lost TITLE.PAK (TITLE PACK fault 62).
+
+## Wait word and select bundle (integration lane 6, 2026-12-11)
+
+- **Wait word.** The row's wait for the track (`row_t.wait_road_ticks`) is a 16-bit FRT difference that is negative when the wait ended before the clock it was measured from.
+  `frame_rows` reads it signed (`wait_value`); read unsigned, a word of 65431 (-105 ticks) made a 93.77 ms critical maximum on Sand Ocean 1 (2026-12-10, vram-census gate;
+  p99 and cadence were not touched). The `critmax` row (limit `critical_max_ms` 33.4, two fields, agreed before it was measured) fails a run whose critical path passes two fields in any one
+  frame. `ctl-wait` (course run `course-sand-ocean-1`, needs the full matrix or `--only course --courses sand-ocean-1`) writes 65431 into one row of that run's results dump:
+  the unsigned reader reports 93.77 ms and fails, the signed reader passes the same dump (both must hold).
+- **Select bundle.** The regenerate entry of `generated/courses/select/course_ids.receipt` runs `tools/regen_course_bundle.sh` (every course of the tree's catalogue). It used to run
+  `course_bundle.py` with no arguments, which bundles the six shipped courses, so a base switch (`--base` another commit, stale receipt) wrote a six-course bundle over the 25-course one.
+  The gate also reads the bundle (`stage.sh selhash`: hash and course count) after the first tree is staged and after every base switch and back, stops the run (`SystemExit`) when it moved,
+  and in a full run stops when the stage bundles fewer courses than the catalogue. Rebake with `host/int-prep5/bun5.sh` (local, ROM-derived) when that happens.
 
 ## Baseline
 
 The baseline for `origin/engine` `78e6a92` is in `docs/ENGINE_GATE_BASELINE.md` and
 `gate-receipts/78e6a92*`. It is the reference for every later merge.
+
+**Player attacks (claude/player-attacks).** The `atkplay-*` rows (kind `course`, `course_play.txt`, matrix entries with `play` and `only_run`: `mute-city-1-aside`, `-aspin`, `sand-ocean-1-aside`, `-aspin`; Sand Ocean is a tube course) race the full field with the player's own side or spin attacks scripted by tick: the scripts poke `_fzx_atk_play_from` and `_fzx_atk_play_kind` (1 side, 2 spin), and `fzx_atk_play_buttons` (engine_attacks.c) adds the lean taps to the driver's buttons from race tick 500 on, one attack every 120 ticks, 16 in all. It is a function of the tick alone, so the physics look-ahead and the deferred contact order run as for a pad. HOST is `fzx-atk --play 500,KIND` (the course entry's `host_args`). Each row passes the `host` check (body checkpoints, attack and field words, finish) and a `playerattack` check: the kind poked equals the kind HOST attacked with, and the attacks touched a rival in the image (`fzx_atk_report[12]`) and in HOST. Controls `ctl-play-kind` (side race against HOST's spin), `ctl-play-off` (script left off) and `ctl-play-late` (taking over 60 ticks late) must fail `host`. The Saturn pad's own path (L/R as Z/R, double tap, hold one and tap the other) is checked on HOST by `tools/physics_host/pad_attack_main.c` (9 cases, 5 of them must not attack; run it with a third argument of 3 for its failing control).

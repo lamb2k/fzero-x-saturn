@@ -59,6 +59,14 @@ def aligned_diff(a, b, tick=12, span=8):
     exp = int(round((fb - fa) * spf))
     best = min((float(np.abs(a['x'][lo:hi] - b['x'][lo + s:hi + s]).mean()), s) for s in range(exp - 40, exp + 41))
     s = best[1]
+    if s < 0:
+        # b's race starts earlier than a's (the load of b took a field less): the first -s samples of a have no counterpart, a zero prefix keeps the
+        # difference counted from the start of a's own run, as the callers read it. (A negative slice start wrapped from the end of b.)
+        m = min(len(a['x']), len(b['x']) - s)
+        d = np.zeros((m, a['x'].shape[1]), dtype=a['x'].dtype)
+        hi = min(m, len(b['x']) - s)
+        d[-s:hi] = b['x'][:hi + s] - a['x'][-s:hi]
+        return d, best, fa
     n = min(len(a['x']), len(b['x']) - s)
     return b['x'][s:s + n] - a['x'][:n], best, fa
 
@@ -115,8 +123,11 @@ def check_cues(base, new):
     return ok, '; '.join(notes) + '; alignment shift %d samples (mean error %.3f)' % (best[1], best[0]), len(b)
 
 
-def check_music(ship, data):
-    """The CD audio of the run: the fanfare from the race start, quiet before the timer reaches 1, the course piece after."""
+def check_music(ship, data, nomusic):
+    """The CD audio of the run: the fanfare from the race start, quiet before the timer reaches 1, the course piece after.
+    The fanfare is the shipping run minus the same image's data-only run. The course piece is the shipping run minus NOMUSIC, a shipping run of
+    an image that differs only in not asking for it (ENG_SND_RACE_TEST=2): the sample-phase residual of the cues (up to about 1,200 rms in a field
+    after the GO cue, 2026-12-11 head) is the same in both runs and cancels, where the ship-minus-data difference carried it as loud as the music's start."""
     d, best, _ = aligned_diff(data, ship)
     spf = data['spf']
     race0 = race_frame(data, 1)
@@ -124,46 +135,62 @@ def check_music(ship, data):
     fan = next((i for i in range(0, 40) if rms[i] > 300), None)
     fan_mean = float(rms[60:240].mean())
     music_field = race_frame(data, MUSIC_TICK) - race0
-    course = next((i for i in range(400, len(rms)) if rms[i] > 1000), None)
+    # aligned where both runs hold the same effects only (late in the quiet stretch before the first cue's end), not at the start where the menu music still fades
+    d2, best2, _ = aligned_diff(nomusic, ship, tick=400)
+    race0b = race_frame(nomusic, 1)   # d2 counts samples from the start of NOMUSIC's own run
+    rms2 = field_rms(d2, nomusic['spf'], race0b, min(race0b + 565, nomusic['total'] - 2))
+    before = float(rms2[380:459].max()) if len(rms2) > 459 else 0.0
+    course = next((i for i in range(400, len(rms2)) if rms2[i] > 1000), None)
+    after = float(rms2[music_field + 5:music_field + 60].mean()) if len(rms2) > music_field + 60 else 0.0
     ok = (fan is not None and 4 <= fan <= 30 and fan_mean > 800 and course is not None
-          and music_field <= course <= music_field + 8 and float(rms[330:420].mean()) < 250)
-    return ok, ('fanfare onset +%s fields (race start), mean %.0f over +60..+240; quiet between (mean %.0f over +330..+420); course music onset +%s '
-                '(timer 1 at +%d)' % (fan, fan_mean, float(rms[330:420].mean()), course, music_field)), course
+          and music_field <= course <= music_field + 8 and float(rms[330:420].mean()) < 250 and before < 300 and after > 1000)
+    return ok, ('fanfare onset +%s fields (race start), mean %.0f over +60..+240; quiet between (mean %.0f over +330..+420); course music (against the image without it) onset +%s '
+                '(timer 1 at +%d), residual before it at most %.0f, mean %.0f over the next 55 fields' % (fan, fan_mean, float(rms[330:420].mean()), course, music_field, before, after)), course
+
+
+def score(ev, prefix='rs-', alias=None):
+    """(rows, controls) of the race-start audio: rows [(name, ok, value)], controls [(key, failed_as_required, value)].
+    prefix goes before base-data, new-data, base-ship, new-ship, ctl1-data, ctl2-ship, ctl3-data (the gate's prefix is raudio-).
+    alias maps a run to another that is the same image and script (the gate has no ctl1-data run: ctl1 is the base arm's image)."""
+    ev = Path(ev)
+    alias = alias or {}
+    rows, controls = [], []
+
+    def run(n):
+        return prefix + alias.get(n, n)
+
+    def have(*runs):
+        return all((ev / 'runs' / run(r) / 'fields.txt').exists() and (ev / 'runs' / run(r) / 'audio.wav').exists() for r in runs)
+
+    if have('base-data', 'new-data'):
+        a, b = load(ev, run('base-data')), load(ev, run('new-data'))
+        ok, n, bad = same_timing(a, b)
+        rows.append(('timing: scene, phase, ticks, picture identical on every field (data-only discs)', ok, '%d fields%s' % (n, '' if ok else ', first differing rows %s' % bad)))
+        ok, v, _ = check_cues(a, b)
+        rows.append(('cues: four bursts at the countdown ticks (new minus base, data-only discs)', ok, v))
+    if have('base-ship', 'new-ship'):
+        a, b = load(ev, run('base-ship')), load(ev, run('new-ship'))
+        ok, n, bad = same_timing(a, b)
+        rows.append(('timing: scene, phase, ticks, picture identical on every field (shipping discs)', ok, '%d fields%s' % (n, '' if ok else ', first differing rows %s' % bad)))
+    if have('new-ship', 'new-data', 'ctl2-ship'):
+        ok, v, _ = check_music(load(ev, run('new-ship')), load(ev, run('new-data')), load(ev, run('ctl2-ship')))
+        rows.append(('music: fanfare at the start, course music at timer 1 (shipping minus data-only disc)', ok, v))
+    if have('base-data', 'ctl1-data'):
+        ok, v, _ = check_cues(load(ev, run('base-data')), load(ev, run('ctl1-data')))
+        controls.append(('ctl-cue', not ok, 'no cue posted fails the cues check: %s' % v))
+    if have('base-data', 'ctl3-data'):
+        ok, v, _ = check_cues(load(ev, run('base-data')), load(ev, run('ctl3-data')))
+        controls.append(('ctl-late', not ok, 'cues 20 timer values late fail the cues check: %s' % v))
+    if have('ctl2-ship', 'new-data'):
+        # the image that does not ask for the course music, judged as if it did: its own run is the reference, so nothing is added at timer 1
+        ok, v, _ = check_music(load(ev, run('ctl2-ship')), load(ev, run('new-data')), load(ev, run('ctl2-ship')))
+        controls.append(('ctl-music', not ok, 'no course music at timer 1 fails the music check: %s' % v))
+    return rows, controls
 
 
 def main():
     ev = Path(sys.argv[1])
-    rows = []
-
-    def add(name, ok, value):
-        rows.append((name, ok, value))
-
-    def have(*runs):
-        return all((ev / 'runs' / r / 'fields.txt').exists() for r in runs)
-
-    if have('rs-base-data', 'rs-new-data'):
-        a, b = load(ev, 'rs-base-data'), load(ev, 'rs-new-data')
-        ok, n, bad = same_timing(a, b)
-        add('timing: scene, phase, ticks, picture identical on every field (data-only discs)', ok, '%d fields%s' % (n, '' if ok else ', first differing rows %s' % bad))
-        ok, v, _ = check_cues(a, b)
-        add('cues: four bursts at the countdown ticks (new minus base, data-only discs)', ok, v)
-    if have('rs-base-ship', 'rs-new-ship'):
-        a, b = load(ev, 'rs-base-ship'), load(ev, 'rs-new-ship')
-        ok, n, bad = same_timing(a, b)
-        add('timing: scene, phase, ticks, picture identical on every field (shipping discs)', ok, '%d fields%s' % (n, '' if ok else ', first differing rows %s' % bad))
-    if have('rs-new-ship', 'rs-new-data'):
-        ok, v, _ = check_music(load(ev, 'rs-new-ship'), load(ev, 'rs-new-data'))
-        add('music: fanfare at the start, course music at timer 1 (shipping minus data-only disc)', ok, v)
-    controls = []
-    if have('rs-base-data', 'rs-ctl1-data'):
-        ok, v, _ = check_cues(load(ev, 'rs-base-data'), load(ev, 'rs-ctl1-data'))
-        controls.append(('ctl-cue: no cue posted fails the cues check', not ok, v))
-    if have('rs-base-data', 'rs-ctl3-data'):
-        ok, v, _ = check_cues(load(ev, 'rs-base-data'), load(ev, 'rs-ctl3-data'))
-        controls.append(('ctl-late: cues 20 timer values late fail the cues check', not ok, v))
-    if have('rs-ctl2-ship', 'rs-new-data'):
-        ok, v, _ = check_music(load(ev, 'rs-ctl2-ship'), load(ev, 'rs-new-data'))
-        controls.append(('ctl-music: no course music at timer 1 fails the music check', not ok, v))
+    rows, controls = score(ev)
     lines = ['# Race audio score (EMULATOR, Ymir; timing MODELLED)', '', '| Check | Result | Value |', '| --- | --- | --- |']
     allok = bool(rows)
     for name, ok, v in rows:

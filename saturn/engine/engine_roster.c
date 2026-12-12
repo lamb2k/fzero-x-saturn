@@ -95,14 +95,6 @@ bool fzx_roster_cell_source(uint32_t family, unsigned prof, uint32_t cell, uint3
 
 #endif
 
-#ifndef ENG_FILL_COPY
-#define ENG_FILL_COPY 0
-#endif
-#if ENG_FILL_COPY
-/* The largest cell (a 2,304-byte slot class): decoded here in work RAM, then written to the slot in longwords. */
-static uint16_t fill_scratch[2304u / 2u] __attribute__((aligned(4)));
-#endif
-
 /* Slot fill (the slave, inside the fill budget): the cell's pixels into dst, decoding its
  * stream, or its alias source's stream mirrored. */
 bool fzx_roster_fill(const sh2z_rspr_set_t *set, uint32_t cell, volatile uint16_t *dst) {
@@ -120,19 +112,12 @@ bool fzx_roster_fill(const sh2z_rspr_set_t *set, uint32_t cell, volatile uint16_
     const sh2z_rspr_cell_t *c = sh2z_rspr_cells(set) + from;
     const uint8_t *stream = table + 10u * cells + off;
     const size_t readable = (size_t)((block_at[s] + fzx_rz_sets[s].bytes + FZX_ROSTER_SLACK) - stream);
-#if ENG_FILL_COPY
-    volatile uint16_t *const out = fill_scratch;
-    const uint32_t bytes = (uint32_t)c->width * c->height / 2u;
-    if (bytes > sizeof(fill_scratch)) return false;
-#else
-    volatile uint16_t *const out = dst;
-#endif
-    if (!sh2z_cell4z_decode(out, c->width, c->height, stream, readable, arena, &tables, NULL)) return false;
+    if (!sh2z_cell4z_decode(dst, c->width, c->height, stream, readable, arena, &tables, NULL)) return false;
     if (a & 0x8000u) {
         /* Mirror each row in place: reverse the 4-bit pixels of its 16-bit words. */
         const uint32_t words = c->width / 4u;
         for (uint32_t y = 0; y < c->height; ++y) {
-            volatile uint16_t *row = out + y * words;
+            volatile uint16_t *row = dst + y * words;
             for (uint32_t i = 0, j = words - 1u; i <= j && j < words; ++i, --j) {
                 const uint16_t p = row[i], q = row[j];
                 const uint16_t rp = (uint16_t)(((p & 0xFu) << 12) | ((p & 0xF0u) << 4) | ((p >> 4) & 0xF0u) | (p >> 12));
@@ -142,13 +127,6 @@ bool fzx_roster_fill(const sh2z_rspr_set_t *set, uint32_t cell, volatile uint16_
             }
         }
     }
-#if ENG_FILL_COPY
-    {
-        const uint32_t *src = (const uint32_t *)(const void *)fill_scratch;
-        volatile uint32_t *d32 = (volatile uint32_t *)(volatile void *)dst;
-        for (uint32_t i = 0; i < bytes / 4u; ++i) d32[i] = src[i];
-    }
-#endif
     return true;
 }
 

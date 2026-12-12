@@ -1303,11 +1303,7 @@ void fzx_drive_slave_fill(void) {
     const uint32_t count = fill_count;
     uint32_t done = 0, bytes = 0;
     while (done < count) {
-#if defined(ENG_FILL_BYTES) && ENG_FILL_BYTES
-        if (done && bytes >= ENG_FILL_BYTES) break; /* a count of bytes, not of time: which fills a job does never depends on the CPUs' timing */
-#else
         if (done && (uint16_t)(cpu_frt_count_get() - t0) >= FILL_BUDGET_TICKS) break;
-#endif
         const fill_t f = fill_queue[done];
         if (!sh2z_scache_live(c, f.slot)) { (void)sh2z_scache_abandon(c, f.slot); ++fzx_e1_cache[8]; ++done; continue; }
 #if E2_ROSTER && ENG_ROSTER
@@ -1699,10 +1695,7 @@ __attribute__((section(".bss.lowcold.roster_set")))
 #endif
 volatile uint32_t fzx_e2_roster_set[FZX_FIELD_CARS];
 #endif
-#ifndef E2_FAR_SCALE
-#define E2_FAR_SCALE 0x5000
-#endif
-volatile uint32_t fzx_e2_far_scale = E2_FAR_SCALE; /* below this near-set scale (Q16) a rival draws its far set */
+volatile uint32_t fzx_e2_far_scale = 0x5000; /* below this near-set scale (Q16) a rival draws its far set */
 static uint32_t be32(const uint8_t *e) { return ((uint32_t)e[0] << 24) | ((uint32_t)e[1] << 16) | ((uint32_t)e[2] << 8) | e[3]; }
 static const sh2z_rspr_set_t *roster_find(const uint8_t *pak, const char key[8], const char prof[4]) {
     for (uint32_t i = 0; i < FZX_ROSTER_SETS; ++i) {

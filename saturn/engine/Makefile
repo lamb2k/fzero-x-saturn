@@ -607,15 +607,6 @@ BAL_SWITCHES := $(ENG_BAL_CLOUDS)$(ENG_BAL_EARLY)$(ENG_BAL_FORCE)$(ENG_BAL_HASH)
 EMIT_SWITCHES := $(E2_EMIT_PROF)$(E2_EMIT_HINT)$(E2_EMIT_CMD)$(E2_EMIT_SHADOW)$(E2_EMIT_POSE)$(E2_EMIT_SETUP)$(E2_EMIT_LINK)$(E2_EMIT_CULL)$(E2_EMIT_YAW)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(subst 0,,$(EMIT_SWITCHES))),-em$(EMIT_SWITCHES),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 00000,$(BAL_SWITCHES)),-bal$(BAL_SWITCHES),)
-# ENG_FILL_BYTES (claude/speed-8): empty = the code's default (engine_drive.c); a number sets the slave fill job's byte budget (a job stops after the fill that reaches it).
-ENG_FILL_BYTES ?=
-# ENG_FILL_COPY (claude/speed-8): 1 decodes the roster fill into work RAM and writes the slot in longwords (the slot was written by halfword stores from the decoder).
-ENG_FILL_COPY ?= 0
-# E2_FAR_SCALE (claude/speed-8): empty = the code's default (0x5000, Q16 screen pixels per near-set pixel below which a rival draws its far set).
-E2_FAR_SCALE ?=
-SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(E2_FAR_SCALE),-fs$(E2_FAR_SCALE),)
-SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(ENG_FILL_COPY)),-fc$(ENG_FILL_COPY),)
-SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(ENG_FILL_BYTES),-fb$(ENG_FILL_BYTES),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(ENG_BAL_SPLIT)),s$(ENG_BAL_SPLIT),)
 # ENG_PHYS_AHEAD (claude/speed-5): the next frame's physics ticks are computed in the master's idle time at the end of the
 # frame (engine_drive.c); the step takes them when the tick count, the start and the pad word agree. 0: steps in the frame.
@@ -677,15 +668,6 @@ IMAGE_DIRECTORY := $(SH_OUTPUT_DIR)/cd
 IMAGE_1ST_READ_BIN := A.BIN
 
 include $(YAUL_INSTALL_ROOT)/share/build.pre.mk
-ifneq ($(ENG_FILL_COPY),0)
-SH_CFLAGS += -DENG_FILL_COPY=$(ENG_FILL_COPY)
-endif
-ifneq ($(E2_FAR_SCALE),)
-SH_CFLAGS += -DE2_FAR_SCALE=$(E2_FAR_SCALE)
-endif
-ifneq ($(ENG_FILL_BYTES),)
-SH_CFLAGS += -DENG_FILL_BYTES=$(ENG_FILL_BYTES)
-endif
 SH_CFLAGS += -DFZX_ROAD_STREAM_PIECE_CULL=$(ENG_PIECE_CULL) -DENG_PIECE_CULL=$(ENG_PIECE_CULL) -DENG_PIECE_CULL_ON=$(ENG_PIECE_CULL_ON) -DENG_PIECE_CULL_OFF=$(ENG_PIECE_CULL_OFF)
 
 ifneq ($(FZX_CD_TRACE),0)

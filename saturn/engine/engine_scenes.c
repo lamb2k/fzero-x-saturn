@@ -1912,7 +1912,23 @@ static volatile uint32_t card_updates;
 static void bar_draw(void);
 /* VBlank-out: the loading card changes every 2 fields (spinner, progress bar) whatever
  * the CPU is doing in the load. */
+#if defined(E2_DIAG) && E2_DIAG == 4
+/* Diagnostic (race-audio LOAD picture row): the loading card's VBlank hook, per call: video field, CD sectors read, bar columns drawn. */
+enum { LOAD_TRACE_ROWS = 256u };
+#if ENG_LOW_COLD
+__attribute__((section(".bss.lowcold.load_trace")))
+#endif
+volatile uint32_t fzx_load_trace[LOAD_TRACE_ROWS][2];
+volatile uint32_t fzx_load_trace_n;
+#endif
 static void spin_hook(void) {
+#if defined(E2_DIAG) && E2_DIAG == 4
+    {
+        const uint32_t i = fzx_load_trace_n++ % LOAD_TRACE_ROWS;
+        fzx_load_trace[i][0] = video_fields_get();
+        fzx_load_trace[i][1] = (fzx_cd_stats[0] - bar_base) << 16 | bar_drawn << 8 | (spin_fields & 0xffu);
+    }
+#endif
     if (++spin_fields % 2u) return;
     spin_phase = (spin_phase + 1u) & 3u;
     *(volatile uint16_t *)(NBG3_MAP + (SPIN_ROW * 64u + SPIN_COL) * 2u) = spin_words[spin_phase];

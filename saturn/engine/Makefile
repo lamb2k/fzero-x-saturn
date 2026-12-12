@@ -609,6 +609,9 @@ SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(subst 0,,$(EMIT_SWITCHES)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 00000,$(BAL_SWITCHES)),-bal$(BAL_SWITCHES),)
 # ENG_FILL_BYTES (claude/speed-8): empty = the code's default (engine_drive.c); a number sets the slave fill job's byte budget (a job stops after the fill that reaches it).
 ENG_FILL_BYTES ?=
+# ENG_FILL_COPY (claude/speed-8): 1 decodes the roster fill into work RAM and writes the slot in longwords (the slot was written by halfword stores from the decoder).
+ENG_FILL_COPY ?= 0
+SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(ENG_FILL_COPY)),-fc$(ENG_FILL_COPY),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(ENG_FILL_BYTES),-fb$(ENG_FILL_BYTES),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(ENG_BAL_SPLIT)),s$(ENG_BAL_SPLIT),)
 # ENG_PHYS_AHEAD (claude/speed-5): the next frame's physics ticks are computed in the master's idle time at the end of the
@@ -671,6 +674,9 @@ IMAGE_DIRECTORY := $(SH_OUTPUT_DIR)/cd
 IMAGE_1ST_READ_BIN := A.BIN
 
 include $(YAUL_INSTALL_ROOT)/share/build.pre.mk
+ifneq ($(ENG_FILL_COPY),0)
+SH_CFLAGS += -DENG_FILL_COPY=$(ENG_FILL_COPY)
+endif
 ifneq ($(ENG_FILL_BYTES),)
 SH_CFLAGS += -DENG_FILL_BYTES=$(ENG_FILL_BYTES)
 endif

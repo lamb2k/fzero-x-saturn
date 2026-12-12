@@ -29,7 +29,6 @@ static RefRoadPlan plan2 __attribute__((section(".bss.lowcold.vs_plan2")));
 static fzx_engine_consts_t k2;
 static vdp1_cmdt_t cmds2[FZX_ROAD_STREAM_MAX_DRAWS + 8u] __attribute__((section(".bss.lowcold.vs_cmds2")));
 static vdp1_cmdt_t pre2[FZX_SLAVE_ROAD_RESERVE] __attribute__((section(".bss.lowcold.vs_pre2")));
-static uint8_t shades2[FZX_ROAD_STREAM_SHADE_BYTES] __attribute__((aligned(32), section(".bss.lowcold.vs_shades2")));
 static fzx_floor_rbg_t floor2 __attribute__((section(".bss.lowcold.vs_floor2")));
 static fzx_clouds_rbg_t clouds2 __attribute__((section(".bss.lowcold.vs_clouds2")));
 static int16_t orig_clip[4];
@@ -62,7 +61,6 @@ void fzx_vs_consts_first(fzx_engine_consts_t *k) {
 }
 
 void fzx_vs_prepare(const fzx_engine_consts_t *k, const fzx_engine_cam_t *lens, void *pixels, void *shades, uint32_t tick) {
-    (void)shades;
     const uint16_t t0 = cpu_frt_count_get();
     fzx_drive_camera2(&fzx_vs_cam2, lens);
     k2 = *k;
@@ -78,7 +76,7 @@ void fzx_vs_prepare(const fzx_engine_consts_t *k, const fzx_engine_cam_t *lens, 
     for (unsigned i = 0; i < 3u; ++i) fzx_vs_job.eye[i] = fzx_vs_cam2.eye[i];
     fzx_vs_job.pa = k->pa; fzx_vs_job.pb = k->pb;
     fzx_vs_job.commands = cmds2; fzx_vs_job.capacity = (unsigned)(sizeof(cmds2) / sizeof(cmds2[0]));
-    fzx_vs_job.pixels = pixels; fzx_vs_job.shades = shades2;
+    fzx_vs_job.pixels = pixels; fzx_vs_job.shades = shades;
     fzx_vs_cfg[7] = tick;
     fzx_vs_job.armed = 1u;
     if (tick >= NEAR_TICK) {

@@ -266,6 +266,9 @@ static vdp1_cmdt_t commands_buf[CMD_CAPACITY];
 static vdp1_cmdt_list_t command_list;
 static vdp1_vram_partitions_t partitions;
 static void *skyline_vram, *planes_vram, *road_pixels, *road_shades[2];
+#if ENG_VS_MEASURE
+static void *vs_shades2; /* the second view's shade table in VDP1 VRAM (gate only) */
+#endif
 static volatile uint32_t video_fields;
 static volatile uint16_t vblank_frt, field_frt;
 #if FZX_E1_DRIVE && ENG_SCENES
@@ -936,14 +939,26 @@ static void dbank_init(void) {
     const uint32_t guard = DBANK_GUARD_WORDS * 4u;
     sh2z_vdp1_banks_init(&fzx_dbank_banks, FZX_VDP1_DBANK_STALE != 0);
     {
+#if ENG_VS_MEASURE
+        /* gate only: the second view's shade table beside the first view's second bank (one bank, 4 KB) */
+        const uint32_t sizes[2] = { FZX_ROAD_STREAM_SHADE_BYTES, FZX_ROAD_STREAM_SHADE_BYTES }, aligns[2] = { 8u, 8u };
+        uintptr_t out[2], end;
+        const unsigned carve_n = 2u;
+#else
         const uint32_t sizes[1] = { FZX_ROAD_STREAM_SHADE_BYTES }, aligns[1] = { 8u };
         uintptr_t out[1], end;
+        const unsigned carve_n = 1u;
+#endif
         if ((uintptr_t)partitions.gouraud_base < (uintptr_t)partitions.texture_base + partitions.texture_size ||
-            !sh2z_vdp1_carve((uintptr_t)partitions.gouraud_base, partitions.gouraud_size, guard, sizes, aligns, 1u, out, &end))
+            !sh2z_vdp1_carve((uintptr_t)partitions.gouraud_base, partitions.gouraud_size, guard, sizes, aligns, carve_n, out, &end))
             fail(40, "DBANK GOURAUD PARTITION", partitions.gouraud_size);
         fzx_dbank_bytes = (uint32_t)(end + guard - (uintptr_t)partitions.gouraud_base);
         dbank_guard_lo = (volatile uint32_t *)(uintptr_t)partitions.gouraud_base; dbank_guard_hi = (volatile uint32_t *)end;
         road_shades[1] = (void *)out[0];
+#if ENG_VS_MEASURE
+        vs_shades2 = (void *)out[1];
+        memcpy(vs_shades2, road_shades[0], FZX_ROAD_STREAM_SHADE_BYTES);
+#endif
         sh2z_vdp1_guard_fill(dbank_guard_lo, DBANK_GUARD_WORDS, DBANK_GUARD, 0u);
         sh2z_vdp1_guard_fill(dbank_guard_hi, DBANK_GUARD_WORDS, DBANK_GUARD, 8u);
         memcpy(road_shades[1], road_shades[0], FZX_ROAD_STREAM_SHADE_BYTES);
@@ -2036,7 +2051,7 @@ bool fzx_race_frame(void) {
 #if ENG_VS_MEASURE
         {   /* the second camera, view and job record, before the slave's kick; counted in the master's physics-side time */
             const uint16_t q0 = cpu_frt_count_get();
-            fzx_vs_prepare(&path.consts, lens, road_pixels, 0, shown);
+            fzx_vs_prepare(&path.consts, lens, road_pixels, vs_shades2, shown);
             row->phys_ticks = (uint16_t)(row->phys_ticks + (uint16_t)(cpu_frt_count_get() - q0));
         }
 #endif

@@ -55,12 +55,13 @@ Cost: the scenes sound image grows by 1,152 B of BIN (947,548 to 948,700 B) and 
 is in the gate report's memory row (floor 20,480 B). Race timing is unchanged: the per-field scene, phase, physics ticks and pixel hashes of the start match the
 base image field for field.
 
-**The timing row and the loading card (2026-12-12, lane ra-determinism).** The row compares the picture of the cue arm with the no-cue arm on the shipping disc, field by field. It failed on
-12 fields of the LOAD scene (a few builds of the same game, not the sound): the loading card's progress bar steps a column from the count of CD sectors read at the VBlank hook, and the
-play command of a stream start landed a few cycles apart in the two builds (code layout), which moved the block's sector arrival by one sector, so one bar cell stepped two fields apart
-(12 pixels at row 122 to 125). The race fields after the load were identical. The slave roster fill's time budget is not involved (no race had started). Fix: a stream start in the cold
-load waits for the next field edge before its command sequence (`stream_read`, `fzx_cd_clock` is set by the cold load only), so the commands land at the same place in every build.
-Cost: about a third of a field per stream start, 35 fields over the 102 starts of a Mute City load (2,585 to 2,620 fields in this script).
+**The timing row and layout luck (2026-12-12, lane ra-determinism).** The row compares the cue arm with the no-cue arm on the shipping disc, field by field, and failed on a few
+builds of the same game while passing on others. Not the sound, not the roster fill budget (the first differing field is in the LOAD scene, before any race). The CD block's sector
+clock against a play command a few cycles apart moves a stream by one sector (6.7 ms), and anything sampled from it lands a field-pair apart in one build: on b772b36 the loading
+card's progress bar (12 pixels, one cell, 12 fields); on the next layout the machine-grid preload of the menus finished a manager frame later (68 rows). Two changes: (1) the bar is a
+function of the card's own VBlank count (hooks since the load began over the previous cold load's hooks, one short of full until the load is done); (2) the controls
+`ENG_SND_RACE_TEST` are a data word, not compiled out, so the arms have the same code and addresses and the same timing until the cues differ. Neither adds a wait: the race-start
+script has 2,585 fields before and after. A drive timeline sampled by anything else the picture shows would have the same edge.
 
 ## How it is checked
 

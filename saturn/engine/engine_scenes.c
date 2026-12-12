@@ -1860,17 +1860,22 @@ volatile uint32_t fzx_scn_load_cd[8][3];
 static uint32_t turn_field, turn_gap_max;
 static void *load_cancel[5]; /* GCC __builtin_setjmp buffer (no libc setjmp here) */
 static bool load_running;
-/* Progress bar: row 15, columns 3..34, from CD sectors read against the cold load's
- * sector total of the previous cold load (first load: the sector count so far). */
+/* Progress bar: row 15, columns 3..34. It is a function of the card's own VBlank count and nothing else: columns = hooks since the load began
+ * against the hooks the previous cold load took (first load: BAR_EST_FIRST), held one short of full while the load runs and full when it is done.
+ * It used to follow the CD sectors read at each hook; the sector count at a given field moves by one between two builds of the same game
+ * (the block's sector clock against a play command a few cycles apart), which stepped one bar cell two fields apart and failed the
+ * race-audio timing row (2026-12-12). Any count sampled from the drive has that edge; the hook count has none. */
 #define BAR_ROW 15u
 #define BAR_COLS 32u
-static uint32_t bar_total = 674u, bar_drawn; /* sectors of a cold load (measured 2026-11-19) */
+#define BAR_EST_FIRST 320u /* hooks (2 fields each) of a cold Mute City load, measured 2026-12-12: 313 */
+static uint32_t bar_est = BAR_EST_FIRST, bar_drawn;
+static bool bar_cold;
 static uint16_t bar_on, bar_off;
 
-static uint32_t bar_base;
-static void bar_draw(void) {
-    uint32_t n = ((fzx_cd_stats[0] - bar_base) * BAR_COLS) / bar_total;
-    if (n > BAR_COLS) n = BAR_COLS;
+static void bar_draw(uint32_t hooks) {
+    if (!bar_cold) return; /* a retry keeps the card empty, as before */
+    uint32_t n = load_running ? (hooks * BAR_COLS) / bar_est : BAR_COLS;
+    if (load_running && n >= BAR_COLS) n = BAR_COLS - 1u;
     volatile uint16_t *row = (volatile uint16_t *)(NBG3_MAP + (BAR_ROW * 64u + 3u) * 2u);
     while (bar_drawn < n) row[bar_drawn++] = bar_on;
 }
@@ -1909,14 +1914,13 @@ static uint32_t menu_scene_prev, menu_phase_prev;
 volatile uint32_t fzx_scn_gap_at[8]; /* manager frames over two fields: scene << 16 | phase << 8 | fields */
 
 static volatile uint32_t card_updates;
-static void bar_draw(void);
 /* VBlank-out: the loading card changes every 2 fields (spinner, progress bar) whatever
  * the CPU is doing in the load. */
 static void spin_hook(void) {
     if (++spin_fields % 2u) return;
     spin_phase = (spin_phase + 1u) & 3u;
     *(volatile uint16_t *)(NBG3_MAP + (SPIN_ROW * 64u + SPIN_COL) * 2u) = spin_words[spin_phase];
-    bar_draw();
+    bar_draw(spin_fields / 2u);
     ++card_updates;
 }
 
@@ -2092,6 +2096,7 @@ static void load_tick(void *u, uint32_t s) {
 #endif
     if (retry_pending && resident) {
         /* Retry: everything is resident; only race-local state goes back to its start. */
+        bar_cold = false;
         fzx_drive_reset();
         fzx_closeup_reset();
 #if ENG_FX
@@ -2102,8 +2107,7 @@ static void load_tick(void *u, uint32_t s) {
         fzx_scn_report[11] = 2;
     } else {
         /* Cold load: the loading screen takes a turn inside every CD read (load_turn). */
-        const uint32_t s0 = fzx_cd_stats[0];
-        turn_field = video_fields_get(); turn_gap_max = 0; bar_drawn = 0; bar_base = s0;
+        turn_field = video_fields_get(); turn_gap_max = 0; bar_drawn = 0; bar_cold = true;
         fzx_cd_clock = video_fields_get;
         fzx_cd_yield = load_turn;
         load_running = true;
@@ -2156,7 +2160,7 @@ static void load_tick(void *u, uint32_t s) {
         fzx_race_render_callback(false); /* until RACE enters */
         load_running = false;
         fzx_cd_yield = NULL;
-        bar_total = fzx_cd_stats[0] - s0;
+        bar_est = spin_fields / 2u ? spin_fields / 2u : 1u;
         race_regs_kept = false; retry_entering = false;
         resident_key = key;
 #ifndef FZX_P3_BASELINE

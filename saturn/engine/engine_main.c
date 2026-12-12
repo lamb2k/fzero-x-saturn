@@ -636,9 +636,16 @@ void engine_smpc_quiet(bool on) {
 
 void user_init(void) {
     const unsigned command_reserve = (CMD_CAPACITY + 31u) & ~31u;
+#if ENG_VS_MEASURE
+    /* gate only: the second view's 4 KB shade table is taken from the texture partition (Gouraud entries are 8 bytes) */
+    vdp1_vram_partitions_set(command_reserve,
+        VDP1_VRAM_DEFAULT_TEXTURE_SIZE + (VDP1_VRAM_DEFAULT_CMDT_COUNT - command_reserve) * 32u - FZX_ROAD_STREAM_SHADE_BYTES,
+        VDP1_VRAM_DEFAULT_GOURAUD_COUNT + FZX_ROAD_STREAM_SHADE_BYTES / 8u, VDP1_VRAM_DEFAULT_CLUT_COUNT);
+#else
     vdp1_vram_partitions_set(command_reserve,
         VDP1_VRAM_DEFAULT_TEXTURE_SIZE + (VDP1_VRAM_DEFAULT_CMDT_COUNT - command_reserve) * 32u,
         VDP1_VRAM_DEFAULT_GOURAUD_COUNT, VDP1_VRAM_DEFAULT_CLUT_COUNT);
+#endif
 #if ENG_CDDA
     engine_cdda_power(); /* before peripheral polling: SMPC sound commands must not meet an INTBACK */
 #endif

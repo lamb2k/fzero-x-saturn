@@ -36,9 +36,9 @@ static int32_t orig_center_y;
 
 void fzx_vs_lens(fzx_engine_cam_t *out, const fzx_engine_cam_t *lens) {
     *out = *lens;
-#if ENG_VS_HALF
+#if ENG_VS_HALF == 1
     out->focal[1] = lens->focal[1] / 2; /* the same frustum squashed into a band half as tall, as the original's two-player viewports */
-#endif
+#endif  /* ENG_VS_HALF 2: the focal length stays and the viewport scale halves (below): half the vertical field of view, a crop */
 }
 
 void fzx_vs_consts_first(fzx_engine_consts_t *k) {
@@ -61,6 +61,8 @@ void fzx_vs_consts_first(fzx_engine_consts_t *k) {
 }
 
 void fzx_vs_prepare(const fzx_engine_consts_t *k, const fzx_engine_cam_t *lens, void *pixels, void *shades, uint32_t tick) {
+    fzx_vs_cfg[7] = tick;
+    if (!ENG_VS_SECOND) return;
     const uint16_t t0 = cpu_frt_count_get();
     fzx_drive_camera2(&fzx_vs_cam2, lens);
     k2 = *k;
@@ -77,7 +79,6 @@ void fzx_vs_prepare(const fzx_engine_consts_t *k, const fzx_engine_cam_t *lens, 
     fzx_vs_job.pa = k->pa; fzx_vs_job.pb = k->pb;
     fzx_vs_job.commands = cmds2; fzx_vs_job.capacity = (unsigned)(sizeof(cmds2) / sizeof(cmds2[0]));
     fzx_vs_job.pixels = pixels; fzx_vs_job.shades = shades;
-    fzx_vs_cfg[7] = tick;
     fzx_vs_job.armed = 1u;
     if (tick >= NEAR_TICK) {
         const uint32_t d = (uint16_t)(cpu_frt_count_get() - t0);
@@ -92,6 +93,7 @@ static bool count_emit(void *context, const fzx_floor_polygon_t *q) { (void)q; +
 
 void fzx_vs_master_view2(const fzx_engine_consts_t *k, uint32_t tick, const void *skyline_vram) {
     (void)k;
+    if (!ENG_VS_SECOND) return;
     const bool counting = tick >= NEAR_TICK;
     const uint16_t s0 = cpu_frt_count_get();
     uint16_t m = s0, now;

@@ -1002,6 +1002,9 @@ static uint16_t prev_n64_2;
 static uint32_t ticks2;
 void fzx_vs_p2_reset(void) { body2 = course.start; prev_n64_2 = 0; ticks2 = 0; }
 void fzx_vs_step2(uint32_t n) {
+    if (!ENG_VS_SECOND) return;
+    const uint16_t q0 = cpu_frt_count_get();
+    const uint32_t t_in = ticks;
     for (uint32_t k = 0; k < n && ticks2 < RACE_END_TICK; ++k) {
         uint16_t button = ticks2 >= RACE_START_TICK + ENG_VS_DELAY ? N64_A : 0u;
         signed char sx = 0;
@@ -1014,6 +1017,10 @@ void fzx_vs_step2(uint32_t n) {
         prev_n64_2 = button;
         fzx_phys_step(&course, &body2, &fzx_phys_rules, &in);
         ++ticks2;
+    }
+    if (t_in >= 420u) {
+        const uint32_t d = (uint16_t)(cpu_frt_count_get() - q0);
+        fzx_vs_master[6][0] += d; if (d > fzx_vs_master[6][1]) fzx_vs_master[6][1] = d;
     }
 }
 void fzx_drive_camera2(fzx_engine_cam_t *cam, const fzx_engine_cam_t *lens) {

@@ -16,6 +16,9 @@
 #ifndef ENG_VS_CLOUDS
 #define ENG_VS_CLOUDS 1
 #endif
+#ifndef ENG_VS_SECOND
+#define ENG_VS_SECOND 1
+#endif
 #ifndef ENG_VS_DELAY
 #define ENG_VS_DELAY 150
 #endif

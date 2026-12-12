@@ -66,6 +66,7 @@ void fzx_vs_master_view2(const fzx_engine_consts_t *k, uint32_t tick, const void
 void fzx_vs_slave_run(void);
 bool fzx_vs_pick2(const fzx_engine_cam_t *cam, const void *plan_out);
 extern fzx_engine_cam_t fzx_vs_cam2;
+extern fzx_engine_consts_t fzx_vs_k2;
 extern fzx_view_t fzx_vs_view2;
 #if ENG_VS_LIVE
 /* Master, after fzx_vs_master_view2: view 2's floor rotation table and line window into the cloud stage (parameter B, W1). */

@@ -159,7 +159,11 @@ bool fzx_engine_slave_pick(void) {
 #else
     RefRoadPlan *out = &fzx_source_road_plan;
 #endif
+#if ENG_VS_MEASURE
+    const fzx_engine_consts_t *k = vs_view ? &fzx_vs_k2 : &path.consts;
+#else
     const fzx_engine_consts_t *k = &path.consts;
+#endif
     const uint16_t t0 = cpu_frt_count_get();
     fzx_engine_pick_t pv;
     out->faults = 0; out->count = 0; out->visible_chunks = 0;

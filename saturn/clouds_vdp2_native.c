@@ -465,8 +465,20 @@ bool fzx_clouds_native(vdp1_cmdt_t *commands,unsigned capacity,const fzx_view_t 
     memset(commands,0,sizeof(*commands));vdp1_cmdt_user_clip_coord_set(commands);
     commands->cmd_xa=view->clip[0];commands->cmd_ya=view->clip[1];commands->cmd_xc=view->clip[2]-1;commands->cmd_yc=view->clip[3]-1;
     if(!fzx_vs_floor2_stage(&CLOUDS_STAGE.rp,CLOUDS_STAGE.window)){fzx_clouds_status=3;return false;}
+    unsigned n=1;
+    {   /* black side borders (outside the view's columns, over the whole height), as the cloud path draws them */
+        const int16_t sides[2][2]={{0,(int16_t)(view->clip[0]-1)},{(int16_t)view->clip[2],319}};
+        for(unsigned i=0;i<2;++i) {
+            if(sides[i][1]<sides[i][0] || n+1>=capacity)continue;
+            vdp1_cmdt_t *c=&commands[n++];memset(c,0,sizeof(*c));vdp1_cmdt_polygon_set(c);
+            const vdp1_cmdt_draw_mode_t mode={.end_code_disable=1,.trans_pixel_disable=1};
+            vdp1_cmdt_draw_mode_set(c,mode);c->cmd_colr=0x8000u;
+            c->cmd_xa=sides[i][0];c->cmd_ya=0;c->cmd_xb=sides[i][1];c->cmd_yb=0;
+            c->cmd_xc=sides[i][1];c->cmd_yc=223;c->cmd_xd=sides[i][0];c->cmd_yd=223;
+        }
+    }
     (void)queue_push(&clouds_queue,clouds_bank,fzx_input_count?fzx_input_count:1u);
-    *count=1;fzx_clouds_pending=fzx_input_count?fzx_input_count:1;return true;
+    *count=n;fzx_clouds_pending=fzx_input_count?fzx_input_count:1;return true;
 }
 #else
 bool fzx_clouds_native(vdp1_cmdt_t *commands,unsigned capacity,const fzx_view_t *view,

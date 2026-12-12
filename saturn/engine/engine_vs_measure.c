@@ -28,7 +28,8 @@ fzx_view_t fzx_vs_view2;
 static RefBackdrop bd2 __attribute__((section(".bss.lowcold.vs_bd2")));
 static RefSkyline sk2 __attribute__((section(".bss.lowcold.vs_sk2")));
 static RefRoadPlan plan2 __attribute__((section(".bss.lowcold.vs_plan2")));
-static fzx_engine_consts_t k2;
+fzx_engine_consts_t fzx_vs_k2; /* the second view's constants (center and clip of its band); the second pick reads them */
+#define k2 fzx_vs_k2
 static vdp1_cmdt_t cmds2[FZX_ROAD_STREAM_MAX_DRAWS + 8u] __attribute__((section(".bss.lowcold.vs_cmds2")));
 static vdp1_cmdt_t pre2[FZX_SLAVE_ROAD_RESERVE] __attribute__((section(".bss.lowcold.vs_pre2")));
 static fzx_floor_rbg_t floor2 __attribute__((section(".bss.lowcold.vs_floor2")));

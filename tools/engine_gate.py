@@ -342,6 +342,7 @@ def _swap_diff(a):
 PR_OBS_MUT = {
     'roster': lambda o: dict(o, machine=_swap(o['machine'], 1, 2)),                   # two rivals' machines swapped: still 29 distinct machines
     'guest': lambda o: dict(o, family=_swap(list(o.get('family') or [0] * 30), 1, 14) if 33 in (o.get('family') or []) else [0] + [33] * 29),  # a guest on the wrong rival (or, with no guest, one guest family on every rival)
+    'noguest': lambda o: dict(o, family=list(o['machine'])),                          # the guests left out: every rival drawn as its own machine
     'entrants': lambda o: dict(o, machine=_swap(o['machine'], 3, 4)),
     'energy': lambda o: dict(o, energy=_swap(o['energy'], 5, 6)),                     # two rivals' energy ceilings swapped
     'chase': lambda o: dict(o, chase=_swap_diff(o['chase'])),                          # two rivals with different chase targets swapped
@@ -1131,18 +1132,19 @@ class Gate:
                     or any((rs[a] == rs[b]) != (mach[a] == mach[b]) for a in range(len(rs)) for b in range(a))):
                 why.append('rival sprite sets are not one per machine')
         if 'family' in obs:
-            # Guest rivals (ENG_GUEST_RIVAL): family 33 (Dr. Robotnik) only on the rival that starts on grid place 29, 34 (Metal Sonic) only on 28;
-            # every other rival is drawn as its own machine. Each guest at most once.
+            # Guest rivals (ENG_GUEST_RIVAL): the matrix's guest ids (practice.guests: family -> rival) are each drawn as that guest and nobody
+            # else is; every other rival is drawn as its own machine.
+            gids = {int(k): v for k, v in self.m['practice'].get('guests', {}).items()}
             for i in range(1, 30):
                 fam = obs['family'][i]
-                want_g = {29: 33, 28: 34}.get(exp['grid'][i])
-                if fam in (33, 34):
-                    if fam != want_g:
-                        why.append('rival %d drawn as guest family %d on grid place %d' % (i, fam, exp['grid'][i]))
-                elif fam != exp['machine'][i]:
+                if fam in gids:
+                    if gids[fam] != i:
+                        why.append('rival %d drawn as guest family %d (it belongs to rival %d)' % (i, fam, gids[fam]))
+                elif fam != exp['machine'][i] and not (i in gids.values() and fam in (33, 34)):
                     why.append('rival %d drawn from family %d, its machine is %d' % (i, fam, exp['machine'][i]))
-            if any(obs['family'].count(f) > 1 for f in (33, 34)):
-                why.append('a guest family drawn for more than one rival')
+            for fam, i in gids.items():
+                if obs['family'][i] != fam:
+                    why.append('guest family %d is not drawn: rival %d is drawn from family %d' % (fam, i, obs['family'][i]))
         if obs['src'] != 1:
             why.append('grid source %d, want 1 (the course header)' % obs['src'])
         if obs['grid'] != exp['grid']:

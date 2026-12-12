@@ -1720,22 +1720,16 @@ static const sh2z_rspr_set_t *roster_find(const uint8_t *pak, const char key[8],
     return 0;
 }
 /* ENG_GUEST_RIVAL (needs ENG_ROSTER=1 and FZX_GUEST_MASK): Dr. Robotnik (family 33, roster key grobos0) and Metal Sonic (family 34,
- * gmetals0) race as computer rivals, each enabled by its own FZX_GUEST_MASK bit (33, 34). They take the two rival slots that start directly
- * ahead of the player's (grid places 29 and 28 of the row table the race uses; ENG_GUEST_R / ENG_GUEST_M name a fixed rival id instead, for
- * measurement builds). Only the sprite family of those two ids changes: the row's machine, physics, tuning, attacks and finish all stay the
- * row's own (a guest is a look, as the stock machines are for the rival ids). The ids are chosen once at LOAD (guest_ids), so the
- * choice follows each course's row table. */
-#ifndef ENG_GUEST_RIVAL
-#define ENG_GUEST_RIVAL 0
-#endif
-#ifndef ENG_ROSTER
-#define ENG_ROSTER 0
-#endif
+ * gmetals0) race as computer rivals, each enabled by its own FZX_GUEST_MASK bit (33, 34). Robotnik is rival 14 and Metal Sonic rival 6
+ * (ENG_GUEST_R, ENG_GUEST_M): the two rivals that start directly ahead of the player in the Standard grid (places 29 and 28 of 30; in
+ * Practice and the cup's later rounds the same two rivals start where their rows put them). A fixed id keeps a guest the same rival in every
+ * mode and round. Only the sprite family of those two ids changes: the row's machine, physics, tuning, attacks and finish all stay the
+ * row's own (a guest is a look, as the stock machines are for the rival ids). */
 #ifndef ENG_GUEST_R
-#define ENG_GUEST_R 0
+#define ENG_GUEST_R 14
 #endif
 #ifndef ENG_GUEST_M
-#define ENG_GUEST_M 0
+#define ENG_GUEST_M 6
 #endif
 #if ENG_GUEST_RIVAL
 #if !ENG_ROSTER
@@ -1744,20 +1738,11 @@ static const sh2z_rspr_set_t *roster_find(const uint8_t *pak, const char key[8],
 #ifndef FZX_GUEST_MASK
 #define FZX_GUEST_MASK 0ull
 #endif
-static uint8_t guest_id[2]; /* the rival id drawn as Robotnik (0) and Metal Sonic (1), 0 none */
-static void guest_ids(void) {
-    guest_id[0] = guest_id[1] = 0;
-    for (unsigned g = 0; g < 2u; ++g) {
-        if (!((FZX_GUEST_MASK >> (33u + g)) & 1ull)) continue;
-        const uint32_t fixed = g ? ENG_GUEST_M : ENG_GUEST_R;
-        if (fixed) { guest_id[g] = (uint8_t)fixed; continue; }
-        for (uint32_t id = 1; id < FZX_FIELD_CARS; ++id)
-            if (CSEL(field,fzx_rivals_field)[id][0] == (int32_t)(29u - g)) { guest_id[g] = (uint8_t)id; break; }
-    }
-}
+#define GUEST_ID_R ((((FZX_GUEST_MASK) >> 33) & 1ull) ? (uint32_t)(ENG_GUEST_R) : 0u)
+#define GUEST_ID_M ((((FZX_GUEST_MASK) >> 34) & 1ull) ? (uint32_t)(ENG_GUEST_M) : 0u)
 static int32_t rival_family(uint32_t id) {
-    if (id && id == guest_id[0]) return 33;
-    if (id && id == guest_id[1]) return 34;
+    if (id && id == GUEST_ID_R) return 33;
+    if (id && id == GUEST_ID_M) return 34;
     return CSEL(field,fzx_rivals_field)[id][5];
 }
 #define RIVAL_FAMILY(id) rival_family(id)
@@ -1769,9 +1754,6 @@ static int32_t rival_family(uint32_t id) {
 #define RIVAL_FAMILY_BAD(f) ((f) < 0 || (f) > 29)
 #endif
 bool fzx_drive_roster_load(void *scratch, uint32_t scratch_bytes, uintptr_t cart_limit) {
-#if ENG_GUEST_RIVAL
-    guest_ids();
-#endif
     const uintptr_t base = (set_cart + FZX_RACER_SPRITE_BYTES + 2047u) & ~(uintptr_t)2047u;
 #if ENG_ROSTER
     /* Scenes image: only the field's families, compressed (engine_roster.c, ROSTERZ.PAK). */

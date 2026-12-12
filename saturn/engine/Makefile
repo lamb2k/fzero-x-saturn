@@ -100,12 +100,12 @@ else
 FZX_GUEST_MASK ?= 0
 endif
 # ENG_GUEST_RIVAL (needs ENG_ROSTER=1): Dr. Robotnik and Metal Sonic race as rivals, each when its FZX_GUEST_MASK bit (33, 34) is set: their roster
-# sets (families 33, 34: keys grobos0, gmetals0) are drawn for the rival ids that start directly ahead of the player (grid places 29 and 28), or for
-# the ids ENG_GUEST_R / ENG_GUEST_M when those are not 0 (measurement builds). Looks only: the row's machine, physics and attacks are unchanged.
+# sets (families 33, 34: keys grobos0, gmetals0) are drawn for rival ids ENG_GUEST_R (Robotnik, 14) and ENG_GUEST_M (Metal Sonic, 6): the two rivals
+# that start directly ahead of the player in the Standard grid. Looks only: the row's machine, physics and attacks are unchanged.
 # 0 (and any image whose mask has no guest bit) leaves the image as it was.
 ENG_GUEST_RIVAL ?= $(if $(filter 1,$(ENG_ROSTER)),$(if $(filter-out 0,$(FZX_GUEST_MASK)),1,0),0)
-ENG_GUEST_R ?= 0
-ENG_GUEST_M ?= 0
+ENG_GUEST_R ?= 14
+ENG_GUEST_M ?= 6
 # Diagnostic class selection. The player catalog admits Standard Jack GP (C-104).
 FZX_CUP_DIAG_CATALOG ?= 0
 # Engine gate control (tools/engine_gate.py ctl-menus): 1 links a probe that holds one menu frame for 3 fields

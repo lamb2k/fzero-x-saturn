@@ -31,7 +31,11 @@
  },
  "practice": {
   "checkpoint_period": 256,
-  "end_tick": 3780
+  "end_tick": 3780,
+  "guests": {
+   "33": 14,
+   "34": 6
+  }
  },
  "images": {
   "scenes-gp": {
@@ -1601,6 +1605,16 @@
    "course": "mute-city-1",
    "reuse": "practice-mute-city-1",
    "mutate": "guest"
+  },
+  {
+   "name": "ctl-pr-noguest",
+   "check": "fixture",
+   "how": "a copy of the observed sprite families with the guests left out (every rival drawn as its own machine): the fixture fails",
+   "image": "scenes-drv",
+   "kind": "practice",
+   "course": "mute-city-1",
+   "reuse": "practice-mute-city-1",
+   "mutate": "noguest"
   },
   {
    "name": "ctl-pr-energy",

@@ -66,18 +66,6 @@ static int stream_read(fad_t fad,sector_buffer_t *out) {
     const bool starting = !streaming || fad!=stream_next || fad>=stream_end;
     if(starting) {
         streaming=false;
-#if ENG_SCENES && !defined(FZX_P3_BASELINE)
-        /* A stream start (a seek) in the loading card waits for the next field edge (fzx_cd_clock is set by the cold load only).
-         * Where in a field the play command lands decides, against the block's own sector clock, which sector is in the buffer at the
-         * card's next VBlank: the code's cycle-level timing (a few cycles of layout) moved the command across that clock by one sector,
-         * and the progress bar then stepped a column two fields apart between two builds of the same game (race-audio timing row,
-         * 12 fields, 2026-12-12). Started from the field edge (the whole command sequence, so a paused drive's stale sector is not given more time) the commands land at the same place in every build.
-         * Cost: about a third of a field per stream start (32 fields over the 102 starts of a Mute City load). */
-        {
-            uint32_t (*const c)(void)=fzx_cd_clock;
-            if(c){const uint32_t f=c();while(c()==f){yield();if(expired(&last,&elapsed)){return -2;}}}
-        }
-#endif
         if((rc=cd_block_cmd_sector_length_set(SECTOR_LENGTH_2048))) return rc;
         if((rc=cd_block_cmd_selector_reset(0,0))) return rc;
         if((rc=cd_block_cmd_cd_dev_connection_set(0))) return rc;

@@ -364,6 +364,20 @@
    "kind": "scenes",
    "note": "scenes, driver; sound off",
    "sound": false
+  },
+  "scenes-drv-rc": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
+    "E1_DRIVER=1",
+    "ENG_GATE_COURSE=1",
+    "ENG_ROSTER_CHECK=1",
+    "ENG_ROSTER_LOOKUP_CHECK=1"
+   ],
+   "kind": "scenes",
+   "note": "scenes, driver, roster LOAD self-check on (the diagnostic image: its 60 KiB buffer is in low work RAM); never shipped",
+   "sound": true
   }
  },
  "identity": {
@@ -749,6 +763,15 @@
    "script": "fxcolor.txt",
    "modes": [
     "quick",
+    "full"
+   ]
+  },
+  {
+   "name": "rostercheck",
+   "image": "scenes-drv-rc",
+   "kind": "fxcolor",
+   "script": "rostercheck.txt",
+   "modes": [
     "full"
    ]
   },
@@ -1347,6 +1370,28 @@
    "script": "ctl-menus.txt",
    "vars": [
     "ENG_SCN_STALL_CONTROL=1"
+   ]
+  },
+  {
+   "name": "ctl-rostercheck",
+   "check": "rostercheck",
+   "how": "the diagnostic image built with ENG_ROSTER_CHECK=2: one bit of the inflated set is wrong before it is hashed, so the self-check must report a mismatch",
+   "image": "scenes-drv-rc",
+   "kind": "fxcolor",
+   "script": "rostercheck.txt",
+   "vars": [
+    "ENG_ROSTER_CHECK=2"
+   ]
+  },
+  {
+   "name": "ctl-rosterlookup",
+   "check": "rostercheck",
+   "how": "the diagnostic image built with ENG_ROSTER_LOOKUP_CHECK=2: the claim breaks ties the other way, so a lookup must differ from the library's search",
+   "image": "scenes-drv-rc",
+   "kind": "fxcolor",
+   "script": "rostercheck.txt",
+   "vars": [
+    "ENG_ROSTER_LOOKUP_CHECK=2"
    ]
   },
   {

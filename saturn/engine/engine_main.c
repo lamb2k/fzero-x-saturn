@@ -1846,6 +1846,14 @@ void fzx_race_load(void) {
         scu_ic_mask_chg(SCU_IC_MASK_ALL & ~SCU_IC_MASK_SPRITE_END, SCU_IC_MASK_NONE);
         cpu_intc_mask_set(mask);
     }
+#if ENG_SCENES
+    /* The clear of the loading card (NBG3's whole map) is written by DMA from wherever the load's last read left the code in its field:
+     * the lines drawn after the write show it and the lines before do not, so which line is the tear depended on the code's timing
+     * (one scan line of 20 pixels differed for one field between two builds, race-audio shipping-disc picture row, field 2670,
+     * 2026-12-11). From the start of a blanking interval the whole clear lands before the display's first line. */
+    while (vdp2_tvmd_vblank_in()) {}
+    while (!vdp2_tvmd_vblank_in()) {}
+#endif
     dbgio_printf("\x1b[H\x1b[2J");
     dbgio_flush(); vdp2_sync(); vdp2_sync_wait();
     /* VRAM use for the memory report: texture partition bytes used by E0. */

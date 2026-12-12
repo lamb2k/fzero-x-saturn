@@ -112,15 +112,8 @@ bool fzx_roster_fill(const sh2z_rspr_set_t *set, uint32_t cell, volatile uint16_
     const sh2z_rspr_cell_t *c = sh2z_rspr_cells(set) + from;
     const uint8_t *stream = table + 10u * cells + off;
     const size_t readable = (size_t)((block_at[s] + fzx_rz_sets[s].bytes + FZX_ROSTER_SLACK) - stream);
-#if defined(E2_DIAG) && E2_DIAG == 2
-    (void)dst; (void)stream; (void)readable; return true;
-#endif
     if (!sh2z_cell4z_decode(dst, c->width, c->height, stream, readable, arena, &tables, NULL)) return false;
-    if ((a & 0x8000u)
-#if defined(E2_DIAG) && E2_DIAG == 1
-        && 0
-#endif
-       ) {
+    if (a & 0x8000u) {
         /* Mirror each row in place: reverse the 4-bit pixels of its 16-bit words. */
         const uint32_t words = c->width / 4u;
         for (uint32_t y = 0; y < c->height; ++y) {

@@ -354,27 +354,7 @@ static void fault(uint32_t code, const char *text) {
 #define BACKDROP_DIM 12u
 static bool backdrop;
 static unsigned backdrop_count; /* the race's last list length (END included) */
-#if defined(E2_DIAG) && E2_DIAG == 5
-/* Diagnostic (race-audio LOAD picture row): the last manager events of a load: [0] tag, [1] video fields, [2] FRT, [3] value. */
-enum { FADE_TRACE_ROWS = 64u };
-#if ENG_LOW_COLD
-__attribute__((section(".bss.lowcold.fade_trace")))
-#endif
-volatile uint32_t fzx_fade_trace[FADE_TRACE_ROWS][4];
-volatile uint32_t fzx_fade_trace_n;
-static volatile uint32_t fade_trace_armed;
-static void fade_trace(uint32_t tag, uint32_t v) {
-    if (tag == 1u) { fade_trace_armed = 1u; fzx_fade_trace_n = 0u; }
-    if (!fade_trace_armed || fzx_fade_trace_n >= FADE_TRACE_ROWS) return;
-    const uint32_t i = fzx_fade_trace_n++;
-    fzx_fade_trace[i][0] = tag; fzx_fade_trace[i][1] = video_fields_get(); fzx_fade_trace[i][2] = cpu_frt_count_get(); fzx_fade_trace[i][3] = v;
-}
-#define FADE_TRACE(tag, v) fade_trace((tag), (v))
-#else
-#define FADE_TRACE(tag, v) ((void)0)
-#endif
 static void apply_fade(uint32_t level) {
-    FADE_TRACE(2u, level);
     vdp2_ioregs_t *r = vdp2_regs_get();
     const uint16_t v = (uint16_t)((0u - level * 8u) & 0x1FFu); /* -8 per step: 32 = -256 (black) */
     if (backdrop && seq.current == FZX_SCN_RESULTS) {
@@ -1932,23 +1912,7 @@ static volatile uint32_t card_updates;
 static void bar_draw(void);
 /* VBlank-out: the loading card changes every 2 fields (spinner, progress bar) whatever
  * the CPU is doing in the load. */
-#if defined(E2_DIAG) && E2_DIAG == 4
-/* Diagnostic (race-audio LOAD picture row): the loading card's VBlank hook, per call: video field, CD sectors read, bar columns drawn. */
-enum { LOAD_TRACE_ROWS = 256u };
-#if ENG_LOW_COLD
-__attribute__((section(".bss.lowcold.load_trace")))
-#endif
-volatile uint32_t fzx_load_trace[LOAD_TRACE_ROWS][2];
-volatile uint32_t fzx_load_trace_n;
-#endif
 static void spin_hook(void) {
-#if defined(E2_DIAG) && E2_DIAG == 4
-    {
-        const uint32_t i = fzx_load_trace_n++ % LOAD_TRACE_ROWS;
-        fzx_load_trace[i][0] = video_fields_get();
-        fzx_load_trace[i][1] = (fzx_cd_stats[0] - bar_base) << 16 | bar_drawn << 8 | (spin_fields & 0xffu);
-    }
-#endif
     if (++spin_fields % 2u) return;
     spin_phase = (spin_phase + 1u) & 3u;
     *(volatile uint16_t *)(NBG3_MAP + (SPIN_ROW * 64u + SPIN_COL) * 2u) = spin_words[spin_phase];
@@ -2219,22 +2183,15 @@ static void load_tick(void *u, uint32_t s) {
     own_frame();
     vdp1_sync_wait();
     vdp2_sync_wait();
-    FADE_TRACE(1u, 0);
     (void)request(FZX_SCN_RACE, RANK_GOTO);
 }
 static void load_draw(void) {}
 /* The VBlank spinner stays on until LOAD leaves, so the card moves from the first field
  * of the load to the fade out. */
 #ifndef FZX_P3_BASELINE
-/* The card's preview tiles are cleared when LOAD retires, with the screen faded to black, not when it leaves: the clear is some thousand
- * VDP2 VRAM writes, which ran into the display of the first fade-out field and showed on the lines already drawn only (a tear at a line
- * set by the code's timing: the race-audio shipping-disc picture row, field 2670, 2026-12-11). */
-static void load_leave(void *u, uint32_t s) { (void)u; (void)s; leaving = true; fzx_scn_vblank_hook = NULL; }
-static void common_release(void *u, uint32_t s);
-static void load_release(void *u, uint32_t s) { card_release(); common_release(u, s); }
+static void load_leave(void *u, uint32_t s) { (void)u; (void)s; leaving = true; fzx_scn_vblank_hook = NULL; card_release(); }
 #else
 static void load_leave(void *u, uint32_t s) { (void)u; (void)s; leaving = true; fzx_scn_vblank_hook = NULL; }
-#define load_release common_release
 #endif
 
 /* ---- RACE ------------------------------------------------------------------ */
@@ -2595,7 +2552,7 @@ static const sh2z_scene_t table[FZX_SCN_COUNT] = {
     [FZX_SCN_BOOT]    = { NULL, boot_enter, boot_tick, common_leave, common_release, NULL, 0 },
     [FZX_SCN_TITLE]   = { menu_preload, title_enter, title_tick, common_leave, title_release, menu_arenas, 1 },
     [FZX_SCN_SELECT]  = { menu_preload, select_enter, select_tick, common_leave, select_release, menu_arenas, 1 },
-    [FZX_SCN_LOAD]    = { NULL, load_enter, load_tick, load_leave, load_release, NULL, 0 },
+    [FZX_SCN_LOAD]    = { NULL, load_enter, load_tick, load_leave, common_release, NULL, 0 },
     [FZX_SCN_RACE]    = { NULL, race_enter, race_tick, race_leave, race_release, race_arenas, 1 },
     [FZX_SCN_RESULTS] = { menu_preload, results_enter, results_tick, common_leave, results_release, menu_arenas, 1 },
     [FZX_SCN_RECORDS] = { menu_preload, records_enter, records_tick, common_leave, common_release, menu_arenas, 1 },
@@ -2672,7 +2629,6 @@ void fzx_scn_main(void) {
         if (menu_frame_prev && steps > fzx_scn_ctl[6]) fzx_scn_ctl[6] = steps;
         if (menu_frame_prev && steps > 2u) { ++fzx_scn_ctl[7]; fzx_scn_gap_at[fzx_scn_ctl[7] & 7u] = (menu_scene_prev << 16) | menu_phase_prev << 8 | steps; }
         frame_fields = now;
-        FADE_TRACE(3u, steps);
         if (steps == 0u) steps = 1u;
         if (steps > 4u) steps = 4u;
         steps_this_frame = steps;

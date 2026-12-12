@@ -539,7 +539,7 @@ bool fzx_field_load(const sh2z_vd_track_t *track, const sh2z_vd_body_t *player) 
     field_solo = mode_now && !mode_now->field;
 #if defined(ENG_VS_LIVE) && ENG_VS_LIVE
     extern fzx_vs_entry_t fzx_vs_entry;
-    if (!fzx_vs_entry.com_enabled) field_solo = true;   /* VS with COM off: the humans alone (the COM entrants are not built) */
+    field_solo = !fzx_vs_entry.com_enabled;   /* VS: the COM entrants race when the entry asks (the mode table has no VS row yet); off: the humans alone */
 #endif
     if (field_solo) { fzx_field_report[0] = 1; return true; } /* no line, no rivals: the player alone */
 #endif

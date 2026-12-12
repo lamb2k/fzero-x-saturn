@@ -1380,6 +1380,9 @@ class Gate:
             args += ['--places', run['places']]
         if run.get('clear'):
             args += ['--clear', run['clear']]
+        guests = run.get('guests', ','.join('%d:%s' % (v, k) for k, v in self.m['practice'].get('guests', {}).items()))
+        if guests:
+            args += ['--guests', guests]
         r = subprocess.run(args, capture_output=True, text=True)
         out = r.stdout.splitlines()
         fails = [l[5:] for l in out if l.startswith('FAIL ')]
@@ -1874,7 +1877,7 @@ class Gate:
                 rd = self.ev / 'runs' / c['reuse']
                 bd = builds[c['image']]['dir']
                 lines = read_result(rd)
-                self.score_cup(dict(name=name, control=c['mutate'], places=c.get('places'), clear=c.get('clear')), rd, bd, lines, marks(lines), load_syms(Path(bd) / 'fzs-engine.sym'), sink)
+                self.score_cup(dict(name=name, control=c['mutate'], places=c.get('places'), clear=c.get('clear'), guests=c.get('guests')), rd, bd, lines, marks(lines), load_syms(Path(bd) / 'fzs-engine.sym'), sink)
             elif chk == 'ghost' and c.get('reuse'):
                 rd = self.ev / 'runs' / c['reuse']
                 bd = builds[c['image']]['dir']

@@ -93,7 +93,7 @@ compared on each rival's bound sprites. It fails closed: no archive, no expected
 for exactly the checkpoints the matrix's period and end tick give (256, 512 ... 3584), every one present in HOST's file and equal; a
 missing HOST reference, a HOST file lacking one, or an image that captured a subset or stopped early fails.
 Controls, all failing `fixture` or `host` as they must: `ctl-pr-course`, `ctl-pr-solo` (real runs); on a copy of the observed state
-(the frozen rows are never touched) `ctl-pr-roster`, `-entrants`, `-energy`, `-chase`, `-standing`, `-grid` (still places 1..30),
+(the frozen rows are never touched) `ctl-pr-roster`, `-guest` (a guest family on the wrong rival), `-entrants`, `-energy`, `-chase`, `-standing`, `-grid` (still places 1..30),
 `-gridsrc` (the right grid from the wrong source), `-seed`, `-count`; `ctl-pr-bundle` (the archive says a linked row differs),
 `ctl-pr-noarchive`; and for `host` `ctl-pr-nohost`, `-hostlack`, `-subset`, `-short`. The Practice bundle comes from
 `tools/modes_practice_regen.sh` (run it in a clean stage after `tools/course_bundle.py`). Grand Prix cost is C-138's six live Jack

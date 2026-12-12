@@ -341,6 +341,7 @@ def _swap_diff(a):
 # Practice fixture controls: each edits a copy of what the image reported (the expected rows are never touched).
 PR_OBS_MUT = {
     'roster': lambda o: dict(o, machine=_swap(o['machine'], 1, 2)),                   # two rivals' machines swapped: still 29 distinct machines
+    'guest': lambda o: dict(o, family=_swap(list(o.get('family') or [0] * 30), 1, 14) if 33 in (o.get('family') or []) else [0] + [33] * 29),  # a guest on the wrong rival (or, with no guest, one guest family on every rival)
     'entrants': lambda o: dict(o, machine=_swap(o['machine'], 3, 4)),
     'energy': lambda o: dict(o, energy=_swap(o['energy'], 5, 6)),                     # two rivals' energy ceilings swapped
     'chase': lambda o: dict(o, chase=_swap_diff(o['chase'])),                          # two rivals with different chase targets swapped
@@ -1053,6 +1054,8 @@ class Gate:
         if '_fzx_e2_roster_machine' in sym:
             obs['roster'] = list(mem.raw(sym['_fzx_e2_roster_machine'], 30))
             obs['roster_set'] = list(mem.words('fzx_e2_roster_set', 30))
+            if '_fzx_e2_roster_family' in sym:
+                obs['family'] = list(mem.raw(sym['_fzx_e2_roster_family'], 30))
         return obs
 
     @staticmethod
@@ -1127,6 +1130,19 @@ class Gate:
             if (len(set(rs)) != len(set(mach)) or any(x == 0 or x & 3 for x in rs)
                     or any((rs[a] == rs[b]) != (mach[a] == mach[b]) for a in range(len(rs)) for b in range(a))):
                 why.append('rival sprite sets are not one per machine')
+        if 'family' in obs:
+            # Guest rivals (ENG_GUEST_RIVAL): family 33 (Dr. Robotnik) only on the rival that starts on grid place 29, 34 (Metal Sonic) only on 28;
+            # every other rival is drawn as its own machine. Each guest at most once.
+            for i in range(1, 30):
+                fam = obs['family'][i]
+                want_g = {29: 33, 28: 34}.get(exp['grid'][i])
+                if fam in (33, 34):
+                    if fam != want_g:
+                        why.append('rival %d drawn as guest family %d on grid place %d' % (i, fam, exp['grid'][i]))
+                elif fam != exp['machine'][i]:
+                    why.append('rival %d drawn from family %d, its machine is %d' % (i, fam, exp['machine'][i]))
+            if any(obs['family'].count(f) > 1 for f in (33, 34)):
+                why.append('a guest family drawn for more than one rival')
         if obs['src'] != 1:
             why.append('grid source %d, want 1 (the course header)' % obs['src'])
         if obs['grid'] != exp['grid']:

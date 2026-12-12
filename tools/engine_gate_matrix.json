@@ -1593,6 +1593,16 @@
    "mutate": "roster"
   },
   {
+   "name": "ctl-pr-guest",
+   "check": "fixture",
+   "how": "a copy of the observed sprite families with the guest family moved to a rival that does not start on its grid place (or, in an image with no guests, a guest family on every rival): the fixture fails",
+   "image": "scenes-drv",
+   "kind": "practice",
+   "course": "mute-city-1",
+   "reuse": "practice-mute-city-1",
+   "mutate": "guest"
+  },
+  {
    "name": "ctl-pr-energy",
    "check": "fixture",
    "how": "a copy of the observed energy ceilings with two rivals swapped: the live entrants fail",

@@ -2219,12 +2219,6 @@ static void load_tick(void *u, uint32_t s) {
     own_frame();
     vdp1_sync_wait();
     vdp2_sync_wait();
-    /* The manager frames that follow (the card's release and the first fade steps: three frames in one field, each writing VDP2 VRAM and
-     * the colour offset) run in a blanking interval, never across the display: where the load's last sync returns in its field depends on
-     * the code's timing, and a write during the display shows on the lines already drawn only (a tear of a few lines for one field: the
-     * race-audio shipping-disc picture row, field 2670, 2026-12-11). From the start of a blanking interval they all finish inside it. */
-    while (vdp2_tvmd_vblank_in()) {}
-    while (!vdp2_tvmd_vblank_in()) {}
     FADE_TRACE(1u, 0);
     (void)request(FZX_SCN_RACE, RANK_GOTO);
 }
@@ -2232,9 +2226,14 @@ static void load_draw(void) {}
 /* The VBlank spinner stays on until LOAD leaves, so the card moves from the first field
  * of the load to the fade out. */
 #ifndef FZX_P3_BASELINE
-static void load_leave(void *u, uint32_t s) { (void)u; (void)s; leaving = true; fzx_scn_vblank_hook = NULL; card_release(); }
+/* The card's preview tiles are cleared when LOAD retires, with the screen faded to black, not when it leaves: the clear is some thousand
+ * VDP2 VRAM writes, which ran into the display of the first fade-out field and showed on the lines already drawn only (a tear at a line
+ * set by the code's timing: the race-audio shipping-disc picture row, field 2670, 2026-12-11). */
+static void load_leave(void *u, uint32_t s) { (void)u; (void)s; leaving = true; fzx_scn_vblank_hook = NULL; }
+static void load_release(void *u, uint32_t s) { card_release(); common_release(u, s); }
 #else
 static void load_leave(void *u, uint32_t s) { (void)u; (void)s; leaving = true; fzx_scn_vblank_hook = NULL; }
+#define load_release common_release
 #endif
 
 /* ---- RACE ------------------------------------------------------------------ */
@@ -2595,7 +2594,7 @@ static const sh2z_scene_t table[FZX_SCN_COUNT] = {
     [FZX_SCN_BOOT]    = { NULL, boot_enter, boot_tick, common_leave, common_release, NULL, 0 },
     [FZX_SCN_TITLE]   = { menu_preload, title_enter, title_tick, common_leave, title_release, menu_arenas, 1 },
     [FZX_SCN_SELECT]  = { menu_preload, select_enter, select_tick, common_leave, select_release, menu_arenas, 1 },
-    [FZX_SCN_LOAD]    = { NULL, load_enter, load_tick, load_leave, common_release, NULL, 0 },
+    [FZX_SCN_LOAD]    = { NULL, load_enter, load_tick, load_leave, load_release, NULL, 0 },
     [FZX_SCN_RACE]    = { NULL, race_enter, race_tick, race_leave, race_release, race_arenas, 1 },
     [FZX_SCN_RESULTS] = { menu_preload, results_enter, results_tick, common_leave, results_release, menu_arenas, 1 },
     [FZX_SCN_RECORDS] = { menu_preload, records_enter, records_tick, common_leave, common_release, menu_arenas, 1 },

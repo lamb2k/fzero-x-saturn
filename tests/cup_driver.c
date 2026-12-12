@@ -164,7 +164,13 @@ static void scripted_cup(void) {
     CHECK(!fzx_cup_begin(0u, 3u, &dup) && fzx_cup()->state == FZX_CUP_IDLE, "duplicate entrants refused");
     uint8_t guest[30]; for (unsigned i = 0; i < 30; ++i) guest[i] = (uint8_t)i; guest[3] = 33u;
     fzx_entrants_t g;
-    CHECK(!fzx_entrants_build(&g, 30u, 0u, 0u, guest), "guest rival refused");
+    CHECK(fzx_entrants_build(&g, 30u, 0u, 0u, guest) && g.e[3].machine_id == 33u, "a guest rival (machine 33) is accepted (guest rivals)");
+    guest[3] = 34u;
+    CHECK(fzx_entrants_build(&g, 30u, 0u, 0u, guest) && g.e[3].machine_id == 34u, "a guest rival (machine 34) is accepted");
+    guest[3] = 32u;
+    CHECK(!fzx_entrants_build(&g, 30u, 0u, 0u, guest), "a Super machine as a rival is refused");
+    guest[3] = 35u;
+    CHECK(!fzx_entrants_build(&g, 30u, 0u, 0u, guest), "an unknown machine as a rival is refused");
 
     CHECK(fzx_cup_begin(0u, 3u, &e), "begin Jack, 2 spares");
     CHECK(fzx_cup()->live.balance == 2 && fzx_cup_next_course() == 0u, "start balance and course");

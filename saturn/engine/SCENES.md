@@ -402,8 +402,9 @@ const fzx_entrants_t *fzx_cup_entrants(void);
 
 - `count` is the actual field, 30 for Jack including the player. Entrant IDs are stable for the whole cup:
   0 is the player, 1 to 29 are the rivals in the original racer order.
-- `machine_id` uses the section 3 namespace. Rivals are never guests. With `FZX_GUEST_MASK = 0` the player can't be
-  a guest either.
+- `machine_id` uses the section 3 namespace. A rival is a guest (machine 33 or 34) only in an image built with guest rivals
+  (`ENG_GUEST_RIVAL`, engine_guest.h): rivals 14 and 6, each behind its own `FZX_GUEST_MASK` bit. With `FZX_GUEST_MASK = 0` neither the
+  player nor a rival can be a guest.
 
 ### 11.3 Classification (one per attempt, immutable)
 

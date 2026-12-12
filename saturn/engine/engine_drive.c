@@ -1719,31 +1719,15 @@ static const sh2z_rspr_set_t *roster_find(const uint8_t *pak, const char key[8],
     }
     return 0;
 }
-/* ENG_GUEST_RIVAL (needs ENG_ROSTER=1 and FZX_GUEST_MASK): Dr. Robotnik (family 33, roster key grobos0) and Metal Sonic (family 34,
- * gmetals0) race as computer rivals, each enabled by its own FZX_GUEST_MASK bit (33, 34). Robotnik is rival 14 and Metal Sonic rival 6
- * (ENG_GUEST_R, ENG_GUEST_M): the two rivals that start directly ahead of the player in the Standard grid (places 29 and 28 of 30; in
- * Practice and the cup's later rounds the same two rivals start where their rows put them). A fixed id keeps a guest the same rival in every
- * mode and round. Only the sprite family of those two ids changes: the row's machine, physics, tuning, attacks and finish all stay the
- * row's own (a guest is a look, as the stock machines are for the rival ids). */
-#ifndef ENG_GUEST_R
-#define ENG_GUEST_R 14
-#endif
-#ifndef ENG_GUEST_M
-#define ENG_GUEST_M 6
-#endif
+/* ENG_GUEST_RIVAL (engine_guest.h; needs ENG_ROSTER=1): Dr. Robotnik (family 33, roster key grobos0) and Metal Sonic (family 34, gmetals0)
+ * are drawn for their rivals. Only the sprite family changes: the row's machine, physics, tuning, attacks and finish stay the row's own. */
+#include "engine_guest.h"
 #if ENG_GUEST_RIVAL
 #if !ENG_ROSTER
 #error "ENG_GUEST_RIVAL needs ENG_ROSTER=1"
 #endif
-#ifndef FZX_GUEST_MASK
-#define FZX_GUEST_MASK 0ull
-#endif
-#define GUEST_ID_R ((((FZX_GUEST_MASK) >> 33) & 1ull) ? (uint32_t)(ENG_GUEST_R) : 0u)
-#define GUEST_ID_M ((((FZX_GUEST_MASK) >> 34) & 1ull) ? (uint32_t)(ENG_GUEST_M) : 0u)
 static int32_t rival_family(uint32_t id) {
-    if (id && id == GUEST_ID_R) return 33;
-    if (id && id == GUEST_ID_M) return 34;
-    return CSEL(field,fzx_rivals_field)[id][5];
+    return (int32_t)fzx_guest_machine(id, (uint32_t)CSEL(field,fzx_rivals_field)[id][5]);
 }
 #define RIVAL_FAMILY(id) rival_family(id)
 #define RIVAL_MACHINE(id, fam) ((int32_t)CSEL(field,fzx_rivals_field)[id][5])

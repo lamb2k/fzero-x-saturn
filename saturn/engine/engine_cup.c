@@ -117,7 +117,7 @@ bool fzx_entrants_build(fzx_entrants_t *out, unsigned count, uint8_t player_mach
     out->count = (uint8_t)count; out->player_slot = 0u;
     out->e[0] = (fzx_entrant_t){ 0u, player_machine, player_skin, FZX_ENT_PLAYER };
     for (unsigned i = 1; i < count; ++i) {
-        if (!rival_machine || rival_machine[i] > 29u) { memset(out, 0, sizeof(*out)); return false; }
+        if (!rival_machine || (rival_machine[i] > 29u && rival_machine[i] != 33u && rival_machine[i] != 34u)) { memset(out, 0, sizeof(*out)); return false; }
         out->e[i] = (fzx_entrant_t){ (uint8_t)i, rival_machine[i], 0u, 0u };
     }
     return true;

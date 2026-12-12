@@ -581,6 +581,18 @@ SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(and $(filter 1,$(ENG_ATTACKS)),$(filter 
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_RIVAL_RECHARGE)),-rch,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(ENG_SND_MENU_TEST)),-smt$(ENG_SND_MENU_TEST),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_SND)),$(if $(filter-out 0,$(ENG_SND_RACE_TEST)),-srt$(ENG_SND_RACE_TEST),),)
+# ENG_VS_LIVE (lane claude/vs-build, draft): the VS Battle race, two live views in one picture (engine_vs.c, docs/VS_BUILD.md).
+# Implies ENG_VS_MEASURE=1 with the cropped bands, the second view drawn and no clouds (parameter B carries view 2's floor), and the
+# unbalanced prelude (ENG_BAL_CLOUDS=0). 0: nothing is built.
+ENG_VS_LIVE ?= 0
+ifneq ($(ENG_VS_LIVE),0)
+ENG_VS_MEASURE := 1
+ENG_VS_HALF := 2
+ENG_VS_CLOUDS := 0
+ENG_VS_DRAW := 1
+ENG_BAL_CLOUDS := 0
+ENG_BAL_SPLIT := 0
+endif
 # Master/slave balance (claude/balance); each 0 = the frame split as it was.
 # ENG_BAL_CLOUDS: the cloud prepare on either SH-2 (drive images, banks, ENG_PACE=4): 1 always on the
 #   slave after its track; 2 the slave takes it when its track ends before the master reaches it
@@ -647,7 +659,7 @@ ENG_VS_SECOND ?= 1
 ENG_VS_BAND ?= 0
 #   ENG_VS_DRAW=1 the second view's skyline and road commands are appended to the list (VDP1 draw time of two views; its VDP2 floor, clouds and cars are not drawn)
 ENG_VS_DRAW ?= 0
-SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(ENG_VS_MEASURE)),-vsm$(ENG_VS_MEASURE)h$(ENG_VS_HALF)c$(ENG_VS_CLOUDS)d$(ENG_VS_DELAY)s$(ENG_VS_SECOND)$(if $(filter 1,$(ENG_VS_BAND)),b,)$(if $(filter 1,$(ENG_VS_DRAW)),D,),)
+SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(ENG_VS_MEASURE)),-vsm$(ENG_VS_MEASURE)h$(ENG_VS_HALF)c$(ENG_VS_CLOUDS)d$(ENG_VS_DELAY)s$(ENG_VS_SECOND)$(if $(filter 1,$(ENG_VS_BAND)),b,)$(if $(filter 1,$(ENG_VS_DRAW)),D,),)$(if $(filter-out 0,$(ENG_VS_LIVE)),-vsL,)
 # ENG_COUNTDOWN (claude/countdown): the original 3, 2, 1, GO sign on the drive images (engine_countdown.c, docs/COUNTDOWN.md). Its
 # charts (COUNTDN.PAK, COUNTDTX.PAK from generated/countdown_engine) go to VDP1 VRAM below the 3D player's region, its work and
 # metadata to low work RAM ahead of the frame rows; the pose comes from the body and the camera, the panels from body.intro.
@@ -817,8 +829,8 @@ endif
 SH_CFLAGS += -DENG_BAL_CLOUDS=$(ENG_BAL_CLOUDS) -DENG_BAL_EARLY=$(ENG_BAL_EARLY) -DENG_BAL_FORCE=$(ENG_BAL_FORCE) -DENG_BAL_HASH=$(ENG_BAL_HASH) -DENG_BAL_PREWARM=$(ENG_BAL_PREWARM) -DENG_BAL_SPLIT=$(ENG_BAL_SPLIT) -DENG_PHYS_AHEAD=$(ENG_PHYS_AHEAD) -DENG_PICK_AHEAD=$(ENG_PICK_AHEAD) -DENG_PICK_AHEAD_CONTROL=$(ENG_PICK_AHEAD_CONTROL)
 SH_CFLAGS += -DENG_CADENCE_STALL_CONTROL=$(ENG_CADENCE_STALL_CONTROL)
 ifneq ($(ENG_VS_MEASURE),0)
-SH_SRCS += engine_vs_measure.c
-SH_CFLAGS += -DENG_VS_MEASURE=$(ENG_VS_MEASURE) -DENG_VS_HALF=$(ENG_VS_HALF) -DENG_VS_CLOUDS=$(ENG_VS_CLOUDS) -DENG_VS_DELAY=$(ENG_VS_DELAY) -DENG_VS_SECOND=$(ENG_VS_SECOND) -DENG_VS_BAND=$(ENG_VS_BAND) -DENG_VS_DRAW=$(ENG_VS_DRAW)
+SH_SRCS += engine_vs_measure.c$(if $(filter-out 0,$(ENG_VS_LIVE)), engine_vs.c,)
+SH_CFLAGS += -DENG_VS_MEASURE=$(ENG_VS_MEASURE) -DENG_VS_HALF=$(ENG_VS_HALF) -DENG_VS_CLOUDS=$(ENG_VS_CLOUDS) -DENG_VS_DELAY=$(ENG_VS_DELAY) -DENG_VS_SECOND=$(ENG_VS_SECOND) -DENG_VS_BAND=$(ENG_VS_BAND) -DENG_VS_DRAW=$(ENG_VS_DRAW) -DENG_VS_LIVE=$(ENG_VS_LIVE)
 endif
 SH_CFLAGS += -DENG_PACE=$(ENG_PACE) $(if $(filter 3,$(ENG_PACE)),-DENG_VDP1_INTERVAL=$(ENG_VDP1_INTERVAL),) $(if $(filter 4,$(ENG_PACE)),-DENG_PACE_LEAD=$(ENG_PACE_LEAD) -DENG_PACE_EARLY_CONTROL=$(ENG_PACE_EARLY_CONTROL) -DENG_PACE_HUD_LEAD=$(ENG_PACE_HUD_LEAD),) -DFZX_ENGINE=1 -DFZX_FRAME_PROFILE=1 -DFZX_VDP1_DBANK=$(FZX_VDP1_DBANK) \
     -DFZX_VDP1_DBANK_STALE=$(FZX_VDP1_DBANK_STALE) -DFZX_ROAD_STREAM_CLUT_ALIGN=$(ENG_CLUT_ALIGN) -DENG_CLUT_ALIGN=$(ENG_CLUT_ALIGN) -DENG_CLUT_RACE_CONTROL=$(ENG_CLUT_RACE_CONTROL) -DFZX_ROAD_STREAM_GUARD_MARGIN=$(E0_GUARD_MARGIN) -DFZX_ROAD_STREAM_LINE_START=$(E0_LINE_START) -DFZX_RBG_NEAR0=$(E0_FLOOR_NEAR0) \

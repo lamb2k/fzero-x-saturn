@@ -12,6 +12,8 @@
 #include "slave_road.h"
 #include "fzx_floor_rbg.h"
 #include "fzx_clouds_rbg.h"
+#include "floor_rbg_native.h"
+#include "clouds_vdp2_native.h"
 
 extern fzx_view_t fzx_native_view;
 #define NEAR_TICK 420u /* frames from this logic tick on are counted (the gate's race window) */
@@ -32,6 +34,15 @@ static vdp1_cmdt_t pre2[FZX_SLAVE_ROAD_RESERVE] __attribute__((section(".bss.low
 static fzx_floor_rbg_t floor2 __attribute__((section(".bss.lowcold.vs_floor2")));
 static fzx_clouds_rbg_t clouds2 __attribute__((section(".bss.lowcold.vs_clouds2")));
 static uint32_t pre2_n;
+#if ENG_VS_LIVE
+static bool floor2_ok;
+bool fzx_vs_floor2_stage(void *rp, void *window) {
+    if (!floor2_ok) return false;
+    memcpy(rp, &floor2.rp, sizeof(floor2.rp));
+    memcpy(window, floor2.window, sizeof(floor2.window));
+    return true;
+}
+#endif
 static int16_t orig_clip[4];
 static int32_t orig_center_y;
 
@@ -107,6 +118,33 @@ void fzx_vs_master_view2(const fzx_engine_consts_t *k, uint32_t tick, const void
     (void)fzx_engine_backdrop(&bd2, &fzx_vs_cam2, &k2, tick);
     (void)fzx_engine_skyline(&sk2, &fzx_vs_cam2);
     LAP(0);
+#if ENG_VS_LIVE
+    {   /* the live second view: sky lines into the bank, skyline and floor polygons into the view's list block (slot 0: its clip) */
+        (void)fzx_clouds_sky_lines2(&fzx_vs_view2, &bd2);
+        LAP(1);
+        uint32_t n = 0, f = 0;
+        RefSkyline keep = fzx_source_skyline;
+        fzx_source_skyline = sk2;
+        const bool sk_ok = fzx_skyline_native(pre2 + 1, FZX_SLAVE_ROAD_RESERVE - 2u, &fzx_vs_view2, skyline_vram, &n);
+        fzx_source_skyline = keep;
+        LAP(2);
+        memset(&pre2[0], 0, sizeof(pre2[0]));
+        vdp1_cmdt_user_clip_coord_set(&pre2[0]);
+        pre2[0].cmd_xa = fzx_vs_view2.clip[0]; pre2[0].cmd_ya = fzx_vs_view2.clip[1];
+        pre2[0].cmd_xc = fzx_vs_view2.clip[2] - 1; pre2[0].cmd_yc = fzx_vs_view2.clip[3] - 1;
+        struct { vdp1_cmdt_t *commands; unsigned capacity, count; } sub = { pre2 + 1 + n, FZX_SLAVE_ROAD_RESERVE - 2u - n, 0 };
+        floor2_ok = sk_ok && fzx_floor_rbg_prepare(&fzx_vs_view2, &bd2, &floor2, fzx_floor_emit_vdp1, &sub);
+        f = sub.count;
+        pre2_n = 1u + n + f;
+        if (counting) { fzx_vs_master[9][0] += n; fzx_vs_master[8][0] += f; }
+        LAP(3);
+        if (counting) {
+            const uint32_t d = (uint16_t)(cpu_frt_count_get() - s0);
+            fzx_vs_master[5][0] += d; if (d > fzx_vs_master[5][1]) fzx_vs_master[5][1] = d;
+        }
+        return;
+    }
+#endif
     /* The sky lines are re-run on the first view's own inputs: the same computation at the same size, and the staged lines come out
      * unchanged (a second view would write its band; this stand-in keeps the first view's picture whole). */
     (void)fzx_clouds_sky_lines(&fzx_native_view, &fzx_source_backdrop);

@@ -15,6 +15,7 @@ bool fzx_clouds_vdp2_load(const void *planes_vram);
 /* Per frame: the 224 back-screen sky colours (sampled from the source sky bands
  * at the view's centre column). Needs a published sky. */
 bool fzx_clouds_sky_lines(const fzx_view_t *view,const RefBackdrop *source);
+bool fzx_clouds_sky_lines2(const fzx_view_t *view,const RefBackdrop *source); /* ENG_VS_LIVE: view 2's rows into the same bank */
 /* FZX_VDP1_DBANK: bank 1 of the staged tables (cloud parameters and window, sky
  * lines) and the bank the next prepare uses. */
 void fzx_clouds_dbank(void *clouds_bank1,void *sky_bank1);

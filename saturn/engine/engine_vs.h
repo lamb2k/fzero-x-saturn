@@ -4,6 +4,9 @@
  * Mode: FZX_MODE_VS (3), two humans in physical port order, cropped split, optional two COM entrants. */
 #ifndef FZX_ENGINE_VS_H
 #define FZX_ENGINE_VS_H
+#ifndef ENG_VS_LIVE
+#define ENG_VS_LIVE 0
+#endif
 #include <stdint.h>
 
 #define FZX_VS_PLAYERS 2u

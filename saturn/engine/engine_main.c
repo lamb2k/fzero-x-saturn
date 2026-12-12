@@ -1305,6 +1305,9 @@ static void build(row_t *row, const fzx_engine_cam_t *cam, uint32_t tick, uint16
 #else
     /* The master's prelude: sky lines and cloud fade bands, skyline, floor. */
     if (!fzx_clouds_sky_lines(&fzx_native_view, &fzx_source_backdrop)) fail(22, "SKY LINES", fzx_sky_stats.fault);
+#if ENG_VS_LIVE
+    fzx_vs_master_view2(&path.consts, tick, skyline_vram); /* the second view's prelude: its sky lines, skyline, floor tables and polygons */
+#endif
     PROF(1, pt);
     if (!fzx_clouds_native(&commands[CMD_FIRST], FZX_SLAVE_ROAD_RESERVE - 1u, &fzx_native_view, &fzx_source_backdrop, &first))
         fail(23, "CLOUDS", fzx_clouds_rbg.fault);
@@ -1404,7 +1407,7 @@ static void build(row_t *row, const fzx_engine_cam_t *cam, uint32_t tick, uint16
         if (fx_mine[j]) fzx_fx_job(j);
     }
 #endif
-#if ENG_VS_MEASURE
+#if ENG_VS_MEASURE && !ENG_VS_LIVE
     {   /* the second view's prelude on the master, in the time it would wait for the slave's tracks */
         const uint16_t q1 = cpu_frt_count_get();
         fzx_vs_master_view2(&path.consts, tick, skyline_vram);

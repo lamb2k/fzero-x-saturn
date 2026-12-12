@@ -2219,6 +2219,14 @@ static void load_tick(void *u, uint32_t s) {
     own_frame();
     vdp1_sync_wait();
     vdp2_sync_wait();
+    /* The manager frames that follow (the fade out of the card: three in one field, each writing the colour offset) must not straddle a
+     * field boundary: where the load's last sync returns in its field depends on the code's timing, and the write that lands after the
+     * VDP2 register latch shows the fade one step later for one field (race-audio shipping-disc picture row, field 2670, 2026-12-11).
+     * Starting them at a field start puts all of them in the same field in every build. */
+    {
+        const uint32_t edge = video_fields_get();
+        while (video_fields_get() == edge) {}
+    }
     FADE_TRACE(1u, 0);
     (void)request(FZX_SCN_RACE, RANK_GOTO);
 }

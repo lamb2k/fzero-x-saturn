@@ -25,6 +25,10 @@
 #ifndef ENG_SND_RACE_TEST
 #define ENG_SND_RACE_TEST 0     /* capture-only controls of the race-start audio check (docs/RACE_AUDIO.md) */
 #endif
+/* The control is a data word, not a compile-time branch: the arms of the race-audio timing row then have the same code and the same addresses,
+ * so their timing is the same until the cues themselves differ. (Compiled out, the arms' code sat a few bytes apart and the CD streams of the
+ * menus landed a sector apart between them; the picture row failed on that by layout luck, 2026-12-12.) */
+static const volatile uint32_t race_test = ENG_SND_RACE_TEST;
 #ifndef ENG_SND_MIX
 #define ENG_SND_MIX 5u          /* effects' direct send, 0..7 (6 dB steps) */
 #endif
@@ -337,11 +341,7 @@ void engine_snd_tick(const sh2z_vd_body_t *body, const sh2z_vd_vehicle_t *vehicl
     if (body->intro != prev_intro) {
         prev_intro = body->intro;
         uint16_t cue = 0xFFFFu;
-#if ENG_SND_RACE_TEST == 3   /* control: every cue fires 20 timer values late */
-        switch (prev_intro + 20) {
-#else
-        switch (prev_intro) {
-#endif
+        switch (prev_intro + (race_test == 3u ? 20 : 0)) {   /* 3: control, every cue fires 20 timer values late */
         case 220: cue = SND_RACE_EV_COUNT_3; break;
         case 160: cue = SND_RACE_EV_COUNT_2; break;
         case 100: cue = SND_RACE_EV_COUNT_1; break;
@@ -349,15 +349,11 @@ void engine_snd_tick(const sh2z_vd_body_t *body, const sh2z_vd_vehicle_t *vehicl
         default: break;
         }
         if (prev_intro == 1) {
-#if ENG_SND_RACE_TEST != 2   /* 2: control, the course music is never asked for */
-            music_go = 1u;
-#endif
+            if (race_test != 2u) music_go = 1u;   /* 2: control, the course music is never asked for */
             engine_snd_start_report[5] = 1u; engine_snd_start_report[6] = ticks;
         }
         if (cue != 0xFFFFu) {
-#if ENG_SND_RACE_TEST != 1   /* 1: control, no cue is posted */
-            post(cue);
-#endif
+            if (race_test != 1u) post(cue);   /* 1: control, no cue is posted */
             ++engine_snd_start_report[0]; engine_snd_start_report[1] = (uint32_t)prev_intro; engine_snd_start_report[2] = ticks;
         }
     }

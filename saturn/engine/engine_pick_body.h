@@ -62,6 +62,14 @@ _Static_assert(sizeof(sh2z_segmesh_anchor_t) == sizeof(fzx_engine_anchor_t), "an
  * dropped chunks, keeping the pick's far-to-near order. */
 enum { CAP_LIST = 128u };
 #if ENG_VS_MEASURE
+#ifndef ENG_VS_CAP2
+#define ENG_VS_CAP2 E0_CHUNK_CAP
+#endif
+#define CAP_N (vs_view ? (uint32_t)ENG_VS_CAP2 : (uint32_t)E0_CHUNK_CAP) /* the second view's cap (gate: its own chunk budget) */
+#else
+#define CAP_N E0_CHUNK_CAP
+#endif
+#if ENG_VS_MEASURE
 /* ENG_VS_MEASURE (gate only): two views keep their own cap state (the second pick runs on the slave after the first, vs_view 1). */
 static unsigned vs_view;
 static RefRoadPlan *vs_pick_out;
@@ -91,7 +99,7 @@ static uint32_t run_span(const sh2z_segmesh_run_t *r, uint32_t n) {
 }
 /* Returns false when the frame does not fit the method (then nothing is dropped). */
 static bool cap_stable(const fzx_engine_pick_t *pv, uint32_t runs, RefRoadPlan *out) {
-    const uint32_t n = path.chunks, N = E0_CHUNK_CAP;
+    const uint32_t n = path.chunks, N = CAP_N;
     const int32_t *d = &pv->rows[12];
     uint32_t m = 0;
     ++cap_frame;
@@ -208,7 +216,7 @@ bool fzx_engine_slave_pick(void) {
     /* E0_CHUNK_CAP (default 0, off): when more than this many chunks are
      * marked, drop whole runs, farthest first (the pick's order), keeping the
      * nearest run. Dropped track is the most distant, inside the fog. */
-    while (marked > E0_CHUNK_CAP && runs - first_run > 1u) {
+    while (marked > CAP_N && runs - first_run > 1u) {
         const sh2z_segmesh_run_t *f = &pick_runs[first_run];
         const uint32_t n = path.chunks, span = f->start == f->end ? n : (uint32_t)((f->end + n - f->start) % n);
         marked -= span < marked ? span : marked; ++first_run; ++fzx_e0_cap_runs;

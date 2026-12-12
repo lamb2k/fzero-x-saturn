@@ -611,6 +611,9 @@ SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 00000,$(BAL_SWITCHES)),-bal$(
 ENG_FILL_BYTES ?=
 # ENG_FILL_COPY (claude/speed-8): 1 decodes the roster fill into work RAM and writes the slot in longwords (the slot was written by halfword stores from the decoder).
 ENG_FILL_COPY ?= 0
+# E2_FAR_SCALE (claude/speed-8): empty = the code's default (0x5000, Q16 screen pixels per near-set pixel below which a rival draws its far set).
+E2_FAR_SCALE ?=
+SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(E2_FAR_SCALE),-fs$(E2_FAR_SCALE),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(ENG_FILL_COPY)),-fc$(ENG_FILL_COPY),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(ENG_FILL_BYTES),-fb$(ENG_FILL_BYTES),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(ENG_BAL_SPLIT)),s$(ENG_BAL_SPLIT),)
@@ -676,6 +679,9 @@ IMAGE_1ST_READ_BIN := A.BIN
 include $(YAUL_INSTALL_ROOT)/share/build.pre.mk
 ifneq ($(ENG_FILL_COPY),0)
 SH_CFLAGS += -DENG_FILL_COPY=$(ENG_FILL_COPY)
+endif
+ifneq ($(E2_FAR_SCALE),)
+SH_CFLAGS += -DE2_FAR_SCALE=$(E2_FAR_SCALE)
 endif
 ifneq ($(ENG_FILL_BYTES),)
 SH_CFLAGS += -DENG_FILL_BYTES=$(ENG_FILL_BYTES)

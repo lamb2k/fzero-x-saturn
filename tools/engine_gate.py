@@ -705,6 +705,44 @@ class Gate:
                     'the player attacks a rival with the kind HOST attacked with, and the attack touches it (fzx_atk_report[12] > 0)', sink=sink)
         self.add('host', name, ok, label, '; '.join(notes), sink=sink)
 
+    def vs_check(self, name, mem, expect, sink=None):
+        """VS Battle result (saturn/engine/engine_vs.h): the snapshot the race publishes once both humans have a terminal outcome. It must be
+        published (the flag set last) and carry the current run's id (fzx_vs_report[0]); each row must match the expected status; places and
+        times follow the contract (a classified place 1..entrants and a time, an unclassified 0 and 0); the two humans' places differ; and a
+        scenario that says the second human finishes ahead must have it ahead."""
+        if not mem.has('fzx_vs_result'):
+            self.add('vs', name, False, 'no fzx_vs_result in the image', sink=sink)
+            return
+        rep, res = mem.words('fzx_vs_report', 16), mem.words('fzx_vs_result', 6)
+        run_id, entrants, published = res[0], (res[1] >> 16) & 255, (res[1] >> 8) & 255
+        rows = [dict(machine=res[2 + 2 * i] >> 16, status=(res[2 + 2 * i] >> 8) & 255, place=res[2 + 2 * i] & 255, ms=res[3 + 2 * i]) for i in (0, 1)]
+        want_states = expect.get('states', [1, 1])
+        notes, ok = [], True
+        def need(cond, why):
+            nonlocal ok
+            if not cond:
+                ok = False
+                notes.append(why)
+        need(published == 1 and rep[1] == 1, 'snapshot not published (published %d, report %d)' % (published, rep[1]))
+        need(rep[0] != 0 and run_id == rep[0], 'run_id %d is not the current run %d (a stale snapshot)' % (run_id, rep[0]))
+        need(entrants == expect.get('entrants', 4), 'entrant_count %d, want %d' % (entrants, expect.get('entrants', 4)))
+        for i, r in enumerate(rows):
+            need(r['status'] == want_states[i], 'human %d status %d, want %d' % (i + 1, r['status'], want_states[i]))
+            if r['status'] == 1:
+                need(1 <= r['place'] <= max(entrants, 2) and r['ms'] > 0, 'human %d finished with place %d, %d ms' % (i + 1, r['place'], r['ms']))
+            else:
+                need(r['place'] == 0 and r['ms'] == 0, 'human %d unclassified but place %d, %d ms' % (i + 1, r['place'], r['ms']))
+        if all(r['status'] == 1 for r in rows):
+            need(rows[0]['place'] != rows[1]['place'], 'both humans placed %d' % rows[0]['place'])
+        if expect.get('p2_ahead'):
+            need(rows[1]['status'] == 1 and rows[0]['status'] == 1 and rows[1]['place'] < rows[0]['place'] and rows[1]['ms'] <= rows[0]['ms'],
+                 'the second human is not ahead (places %d / %d, %d / %d ms)' % (rows[0]['place'], rows[1]['place'], rows[0]['ms'], rows[1]['ms']))
+        if expect.get('machines'):
+            need([r['machine'] for r in rows] == expect['machines'], 'machines %s, want %s' % ([r['machine'] for r in rows], expect['machines']))
+        self.add('vs', name, ok, 'run %d, %d entrants, human 1: %s place %d %d ms; human 2: %s place %d %d ms' % (
+            run_id, entrants, {1: 'finished', 2: 'retired', 3: 'quit'}.get(rows[0]['status'], '?'), rows[0]['place'], rows[0]['ms'],
+            {1: 'finished', 2: 'retired', 3: 'quit'}.get(rows[1]['status'], '?'), rows[1]['place'], rows[1]['ms']), '; '.join(notes), sink=sink)
+
     def memory_checks(self, name, mem, kv, sink=None, prefix=''):
         g = lambda s: kv.get('%s_fzx_%s' % (prefix, s), kv.get('_fzx_%s' % s))
         ms = mem.master_stack_unused()
@@ -930,7 +968,13 @@ class Gate:
                 mem = Mem(run_dir, 'results', sym)
                 # A scripted-player row (the course entry's "play": atkplay-* and its controls) is also judged on the attack words and the player's attacks.
                 scripted = any(c.get('row', c['slug']) == run.get('course') and c.get('play') for c in self.m['courses'])
-                if host is not None:
+                vsx = next((c.get('vs') for c in self.m['courses'] if c.get('row', c['slug']) == run.get('course') and c.get('vs') is not None), None)
+                if vsx is not None:
+                    # VS Battle: two humans and two COM on a 2-rival field. The HOST references are one player against the 29-rival grid, so the
+                    # first human's checkpoints differ by design; the VS result check below judges the race instead.
+                    self.add('host', name, True, 'VS row: HOST compared by design not (one player, 29 rivals)', info=True, sink=sink)
+                    self.vs_check(name, mem, vsx, sink)
+                elif host is not None:
                     self.host_check(name, mkv, mchk, host, full_final=False, sink=sink, against=host_label, mem=mem if scripted else None)
                 self.cadence_checks(name, frame_rows(mem, self.lim['race_window_tick']), sink)
                 self.memory_checks(name, mem, mkv, sink)
@@ -1642,7 +1686,9 @@ class Gate:
                     if c.get('only_run', r['name']) != r['name']:
                         continue   # a row that belongs to one run (the scripted player's rows: atkplay-*)
                     rr = dict(r, name='%s-%s' % (r['kind'], c.get('row', c['slug'])), course=c.get('row', c['slug']), image=c.get('image', r['image']))
-                    jobs.append((rr, 'script', self.script_for(r['script'], c['index'], play=c.get('play'))))
+                    jobs.append((rr, 'script', self.script_for(c.get('script', r['script']), c['index'], play=c.get('play'))))
+                    if c.get('determinism') and mode == 'full':   # a VS row (claude/vs-build): two runs, identical tick trace, pixels, RAM and VRAM
+                        jobs.append((dict(rr, name=rr['name'] + '.2', repeat=True), 'script', self.script_for(c.get('script', r['script']), c['index'], play=c.get('play'))))
             elif r['kind'] == 'race':
                 jobs.append((r, 'race', '-'))
                 if r.get('determinism'):

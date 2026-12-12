@@ -190,6 +190,19 @@ unsigned fzx_vs_append(vdp1_cmdt_t *out, unsigned capacity) {
     if (take < n2) fzx_vs_cfg[6] += 1u;
     memcpy(out, pre2, pre2_n * sizeof(vdp1_cmdt_t));
     memcpy(out + pre2_n, (const void *)((uintptr_t)cmds2 | 0x20000000u), take * sizeof(vdp1_cmdt_t));
+#ifdef ENG_VS_DBG
+    if (pre2_n + take + 2u <= capacity) {   /* debug: flat boxes: red after the block, green inside the block's start */
+        static const int16_t box[2][4] = { { 20, 150, 120, 190 }, { 130, 150, 230, 190 } };
+        for (unsigned i = 0; i < 2u; ++i) {
+            vdp1_cmdt_t *c = &out[pre2_n + take + i]; memset(c, 0, sizeof(*c)); vdp1_cmdt_polygon_set(c);
+            const vdp1_cmdt_draw_mode_t mode = { .end_code_disable = 1, .trans_pixel_disable = 1, .user_clipping_mode = 2 };
+            vdp1_cmdt_draw_mode_set(c, mode); c->cmd_colr = i ? 0x83e0u : 0xfc00u;
+            c->cmd_xa = box[i][0]; c->cmd_ya = box[i][1]; c->cmd_xb = box[i][2]; c->cmd_yb = box[i][1];
+            c->cmd_xc = box[i][2]; c->cmd_yc = box[i][3]; c->cmd_xd = box[i][0]; c->cmd_yd = box[i][3];
+        }
+        return pre2_n + take + 2u;
+    }
+#endif
     return pre2_n + take;
 }
 

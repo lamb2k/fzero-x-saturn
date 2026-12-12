@@ -659,7 +659,7 @@ ENG_VS_SECOND ?= 1
 ENG_VS_BAND ?= 0
 #   ENG_VS_DRAW=1 the second view's skyline and road commands are appended to the list (VDP1 draw time of two views; its VDP2 floor, clouds and cars are not drawn)
 ENG_VS_DRAW ?= 0
-SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(ENG_VS_MEASURE)),-vsm$(ENG_VS_MEASURE)h$(ENG_VS_HALF)c$(ENG_VS_CLOUDS)d$(ENG_VS_DELAY)s$(ENG_VS_SECOND)$(if $(filter 1,$(ENG_VS_BAND)),b,)$(if $(filter 1,$(ENG_VS_DRAW)),D,),)$(if $(filter-out 0,$(ENG_VS_LIVE)),-vsL,)
+SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(ENG_VS_MEASURE)),-vsm$(ENG_VS_MEASURE)h$(ENG_VS_HALF)c$(ENG_VS_CLOUDS)d$(ENG_VS_DELAY)s$(ENG_VS_SECOND)$(if $(filter 1,$(ENG_VS_BAND)),b,)$(if $(filter 1,$(ENG_VS_DRAW)),D,),)$(if $(filter-out 0,$(ENG_VS_LIVE)),-vsL$(if $(filter 1,$(ENG_VS_DBG)),dbg,),)
 # ENG_COUNTDOWN (claude/countdown): the original 3, 2, 1, GO sign on the drive images (engine_countdown.c, docs/COUNTDOWN.md). Its
 # charts (COUNTDN.PAK, COUNTDTX.PAK from generated/countdown_engine) go to VDP1 VRAM below the 3D player's region, its work and
 # metadata to low work RAM ahead of the frame rows; the pose comes from the body and the camera, the panels from body.intro.
@@ -830,7 +830,7 @@ SH_CFLAGS += -DENG_BAL_CLOUDS=$(ENG_BAL_CLOUDS) -DENG_BAL_EARLY=$(ENG_BAL_EARLY)
 SH_CFLAGS += -DENG_CADENCE_STALL_CONTROL=$(ENG_CADENCE_STALL_CONTROL)
 ifneq ($(ENG_VS_MEASURE),0)
 SH_SRCS += engine_vs_measure.c$(if $(filter-out 0,$(ENG_VS_LIVE)), engine_vs.c,)
-SH_CFLAGS += -DENG_VS_MEASURE=$(ENG_VS_MEASURE) -DENG_VS_HALF=$(ENG_VS_HALF) -DENG_VS_CLOUDS=$(ENG_VS_CLOUDS) -DENG_VS_DELAY=$(ENG_VS_DELAY) -DENG_VS_SECOND=$(ENG_VS_SECOND) -DENG_VS_BAND=$(ENG_VS_BAND) -DENG_VS_DRAW=$(ENG_VS_DRAW) -DENG_VS_LIVE=$(ENG_VS_LIVE)
+SH_CFLAGS += -DENG_VS_MEASURE=$(ENG_VS_MEASURE) -DENG_VS_HALF=$(ENG_VS_HALF) -DENG_VS_CLOUDS=$(ENG_VS_CLOUDS) -DENG_VS_DELAY=$(ENG_VS_DELAY) -DENG_VS_SECOND=$(ENG_VS_SECOND) -DENG_VS_BAND=$(ENG_VS_BAND) -DENG_VS_DRAW=$(ENG_VS_DRAW) -DENG_VS_LIVE=$(ENG_VS_LIVE)$(if $(filter 1,$(ENG_VS_DBG)),-DENG_VS_DBG,)
 endif
 SH_CFLAGS += -DENG_PACE=$(ENG_PACE) $(if $(filter 3,$(ENG_PACE)),-DENG_VDP1_INTERVAL=$(ENG_VDP1_INTERVAL),) $(if $(filter 4,$(ENG_PACE)),-DENG_PACE_LEAD=$(ENG_PACE_LEAD) -DENG_PACE_EARLY_CONTROL=$(ENG_PACE_EARLY_CONTROL) -DENG_PACE_HUD_LEAD=$(ENG_PACE_HUD_LEAD),) -DFZX_ENGINE=1 -DFZX_FRAME_PROFILE=1 -DFZX_VDP1_DBANK=$(FZX_VDP1_DBANK) \
     -DFZX_VDP1_DBANK_STALE=$(FZX_VDP1_DBANK_STALE) -DFZX_ROAD_STREAM_CLUT_ALIGN=$(ENG_CLUT_ALIGN) -DENG_CLUT_ALIGN=$(ENG_CLUT_ALIGN) -DENG_CLUT_RACE_CONTROL=$(ENG_CLUT_RACE_CONTROL) -DFZX_ROAD_STREAM_GUARD_MARGIN=$(E0_GUARD_MARGIN) -DFZX_ROAD_STREAM_LINE_START=$(E0_LINE_START) -DFZX_RBG_NEAR0=$(E0_FLOOR_NEAR0) \

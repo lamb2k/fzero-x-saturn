@@ -1294,14 +1294,6 @@ void fzx_drive_reset(void) {
 const sh2z_vd_body_t *fzx_drive_state(void) { return &body; }
 #endif
 
-#if defined(E2_DIAG) && E2_DIAG == 3
-enum { FILL_TRACE_ROWS = 512u };
-#if ENG_LOW_COLD
-__attribute__((section(".bss.lowcold.fill_trace")))
-#endif
-volatile uint32_t fzx_fill_trace[FILL_TRACE_ROWS];
-volatile uint32_t fzx_fill_trace_n;
-#endif
 /* Slave, right after the track build: copy queued cells into their slots. */
 void fzx_drive_slave_fill(void) {
     if (fzx_e1_status != 1) return;
@@ -1344,10 +1336,6 @@ void fzx_drive_slave_fill(void) {
         bytes += n * 4u; ++done;
     }
     fill_done = done;
-#if defined(E2_DIAG) && E2_DIAG == 3
-    /* Diagnostic (race-audio timing trace): one word per slave fill job, queue length, fills done, FRT ticks spent (low 16 bits). */
-    if (fzx_fill_trace_n < FILL_TRACE_ROWS) fzx_fill_trace[fzx_fill_trace_n++] = (count & 0xffu) << 24 | (done & 0xffu) << 16 | (uint16_t)(cpu_frt_count_get() - t0);
-#endif
     fzx_e1_cache[5] += done; fzx_e1_cache[6] += bytes; fzx_e1_cache[7] = count - done;
     const uint32_t t = (uint16_t)(cpu_frt_count_get() - t0);
     fzx_e1_cache[9] = t; if (t > fzx_e1_cache[10]) fzx_e1_cache[10] = t;

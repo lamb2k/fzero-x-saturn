@@ -607,9 +607,6 @@ BAL_SWITCHES := $(ENG_BAL_CLOUDS)$(ENG_BAL_EARLY)$(ENG_BAL_FORCE)$(ENG_BAL_HASH)
 EMIT_SWITCHES := $(E2_EMIT_PROF)$(E2_EMIT_HINT)$(E2_EMIT_CMD)$(E2_EMIT_SHADOW)$(E2_EMIT_POSE)$(E2_EMIT_SETUP)$(E2_EMIT_LINK)$(E2_EMIT_CULL)$(E2_EMIT_YAW)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(subst 0,,$(EMIT_SWITCHES))),-em$(EMIT_SWITCHES),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 00000,$(BAL_SWITCHES)),-bal$(BAL_SWITCHES),)
-# E2_DIAG (claude/speed-8): diagnostic builds only, never shipped; 1 skips the roster fill's mirror pass, 2 skips the roster fill's decode (pictures wrong).
-E2_DIAG ?= 0
-SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(E2_DIAG)),-dg$(E2_DIAG),)
 # ENG_FILL_BYTES (claude/speed-8): empty = the code's default (engine_drive.c); a number sets the slave fill job's byte budget (a job stops after the fill that reaches it).
 ENG_FILL_BYTES ?=
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(ENG_FILL_BYTES),-fb$(ENG_FILL_BYTES),)
@@ -674,7 +671,6 @@ IMAGE_DIRECTORY := $(SH_OUTPUT_DIR)/cd
 IMAGE_1ST_READ_BIN := A.BIN
 
 include $(YAUL_INSTALL_ROOT)/share/build.pre.mk
-SH_CFLAGS += -DE2_DIAG=$(E2_DIAG)
 ifneq ($(ENG_FILL_BYTES),)
 SH_CFLAGS += -DENG_FILL_BYTES=$(ENG_FILL_BYTES)
 endif

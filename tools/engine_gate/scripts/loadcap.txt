@@ -1,0 +1,30 @@
+# Diagnostic (race-audio LOAD picture row): title, select, race load; stills of the last LOAD fields.
+until 1 1 3000
+wait 4
+mark title
+wait 220
+pad 0800 2
+until 2 1 600
+wait 4
+pad 0040 3
+wait 6
+wait 6
+mark select
+pad 0400 2
+until 3 1 600
+wait 586
+mark l0
+wait 1
+mark l1
+wait 1
+mark l2
+wait 1
+mark l3
+wait 1
+mark l4
+wait 1
+mark l5
+wait 1
+mark l6
+wait 1
+mark l7

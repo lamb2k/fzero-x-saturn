@@ -85,6 +85,12 @@ unsigned fzx_vs_entrants(void);
 const sh2z_vd_body_t *fzx_vs_body2(void);
 #endif
 unsigned fzx_vs_append(vdp1_cmdt_t *out, unsigned capacity);
+#if ENG_VS_LIVE
+void fzx_vs_cars_arm(void);
+void fzx_vs_cars_master(void);
+void fzx_vs_cars_slave(void);
+extern volatile uint32_t fzx_vs_cars_stat[8];
+#endif
 void fzx_vs_step2(uint32_t n);
 void fzx_drive_camera2(fzx_engine_cam_t *cam, const fzx_engine_cam_t *lens);
 void fzx_vs_p2_reset(void);

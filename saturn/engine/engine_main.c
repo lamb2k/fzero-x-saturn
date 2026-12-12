@@ -935,6 +935,9 @@ void fzx_engine_slave_after(void) {
         }
     }
 #endif
+#if ENG_VS_LIVE
+    fzx_vs_cars_slave();
+#endif
 }
 #endif
 
@@ -1406,6 +1409,9 @@ static void build(row_t *row, const fzx_engine_cam_t *cam, uint32_t tick, uint16
         fx_mine[j] = sh2z_claim_a(&fx_claim[j], fx_tag);
         if (fx_mine[j]) fzx_fx_job(j);
     }
+#endif
+#if ENG_VS_LIVE
+    fzx_vs_cars_master(); /* the humans' 3D cars: the master's if the slave has not taken them (engine_vs_measure.c) */
 #endif
 #if ENG_VS_MEASURE && !ENG_VS_LIVE
     {   /* the second view's prelude on the master, in the time it would wait for the slave's tracks */

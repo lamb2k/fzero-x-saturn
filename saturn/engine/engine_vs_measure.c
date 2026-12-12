@@ -10,6 +10,7 @@
 #if ENG_VS_LIVE
 #include "engine_closeup.h"
 #include "sh2zam/vdp1_banks_experimental.h"
+#include "sh2zam/dual_claim_experimental.h"
 #endif
 #include "road_native.h"
 #include "road_stream_native.h"
@@ -89,6 +90,9 @@ void fzx_vs_consts_first(fzx_engine_consts_t *k) {
 void fzx_vs_prepare(const fzx_engine_consts_t *k, const fzx_engine_cam_t *lens, void *pixels, void *shades, uint32_t tick, const fzx_engine_cam_t *cam1) {
     vs_cam1 = cam1;
     fzx_vs_cfg[7] = tick;
+#if ENG_VS_LIVE
+    fzx_vs_cars_arm();
+#endif
     if (!ENG_VS_SECOND) return;
     const uint16_t t0 = cpu_frt_count_get();
     fzx_drive_camera2(&fzx_vs_cam2, lens);
@@ -148,8 +152,6 @@ void fzx_vs_master_view2(const fzx_engine_consts_t *k, uint32_t tick, const void
         pre2_n = 1u + n + f;
         if (counting) { fzx_vs_master[9][0] += n; fzx_vs_master[8][0] += f; }
         LAP(3);
-        vs_cars_build();
-        LAP(4);
         if (counting) {
             const uint32_t d = (uint16_t)(cpu_frt_count_get() - s0);
             fzx_vs_master[5][0] += d; if (d > fzx_vs_master[5][1]) fzx_vs_master[5][1] = d;
@@ -209,7 +211,14 @@ enum { VS_CAR_CMDS = 96u };
 #define ENG_VS_LOD_OTHER 5u
 #endif
 static vdp1_cmdt_t vs_car1[VS_CAR_CMDS], vs_car2[2u * VS_CAR_CMDS], vs_clip1;
-static unsigned vs_car1_n, vs_car2_n;
+static volatile unsigned vs_car1_n __uncached, vs_car2_n __uncached;
+/* The cars' job is shared as the effects' jobs are (dual-claim-1): the slave takes it after its track when it is idle first, else the
+ * master at the point it would otherwise wait for the track. [0] built by the master, [1] by the slave, [2] master ticks, [3] slave ticks
+ * (the slave's own FRT), [4] master waits for the slave's result (master ticks). Gate-only counters, from NEAR_TICK. */
+static sh2z_claim_t vs_claim __uncached;
+static volatile uint32_t vs_tag __uncached, vs_done __uncached, vs_bank __uncached;
+static bool vs_mine;
+volatile uint32_t fzx_vs_cars_stat[8];
 static void pose_of(const sh2z_vd_body_t *b, int32_t pos[3], int16_t basis[3][3]) {
     for (unsigned c = 0; c < 3u; ++c) {
         pos[c] = b->pos[c];
@@ -222,7 +231,7 @@ static int64_t dist2(const int32_t a[3], const int32_t b[3]) {
     return s;
 }
 static void vs_cars_build(void) {
-    const uint32_t bank = sh2z_vdp1_banks_bank(&fzx_dbank_banks);
+    const uint32_t bank = vs_bank;
     int32_t p1[3], p2[3]; int16_t b1[3][3], b2[3][3];
     pose_of(fzx_drive_body(), p1, b1); pose_of(fzx_vs_body2(), p2, b2);
     fzx_closeup_lod = ENG_VS_LOD_OTHER;   /* the other human in the first view */
@@ -242,22 +251,67 @@ static void vs_cars_build(void) {
 }
 #endif
 
+/* Before the slave's kick: a new job tag and the bank the cars draw into. */
+void fzx_vs_cars_arm(void) {
+#if ENG_VS_LIVE
+    uint32_t t = (vs_tag + 1u) & SH2Z_CLAIM_TAG_MAX;
+    vs_bank = sh2z_vdp1_banks_bank(&fzx_dbank_banks);
+    vs_tag = t ? t : 1u;
+#endif
+}
+/* Master, in its own time (the effects' claim point): takes the job if the slave has not. */
+void fzx_vs_cars_master(void) {
+#if ENG_VS_LIVE
+    vs_mine = sh2z_claim_a(&vs_claim, vs_tag);
+    if (vs_mine) {
+        const uint16_t t0 = cpu_frt_count_get();
+        vs_cars_build();
+        if (fzx_vs_cfg[7] >= NEAR_TICK) { ++fzx_vs_cars_stat[0]; fzx_vs_cars_stat[2] += (uint16_t)(cpu_frt_count_get() - t0); }
+        vs_done = vs_tag;
+    }
+#endif
+}
+/* Slave, after its track: the job when the master has not claimed it. */
+void fzx_vs_cars_slave(void) {
+#if ENG_VS_LIVE
+    const uint32_t tag = vs_tag;
+    if (!tag || !sh2z_claim_b(&vs_claim, tag)) return;
+    const uint16_t t0 = cpu_frt_count_get();
+    cpu_cache_purge(); /* the bodies, views and closeup state the master wrote */
+    vs_cars_build();
+    if (fzx_vs_cfg[7] >= NEAR_TICK) { ++fzx_vs_cars_stat[1]; fzx_vs_cars_stat[3] += (uint16_t)(cpu_frt_count_get() - t0); }
+    vs_done = tag;
+#endif
+}
+/* Master, before it reads the cars' commands: waits for the slave's job; its closeup state is stale after one. */
+static void vs_cars_wait(void) {
+#if ENG_VS_LIVE
+    if (vs_mine) return;
+    const uint16_t t0 = cpu_frt_count_get();
+    while (vs_done != vs_tag) {}
+    cpu_cache_purge(); /* the closeup's tables, work and report the slave wrote */
+    if (fzx_vs_cfg[7] >= NEAR_TICK) fzx_vs_cars_stat[4] += (uint16_t)(cpu_frt_count_get() - t0);
+#endif
+}
+
 /* Master, after the slave's job is done: the second view's skyline and road commands for the list (ENG_VS_DRAW). */
 unsigned fzx_vs_append(vdp1_cmdt_t *out, unsigned capacity) {
     const uint32_t raw2 = *(volatile uint32_t *)((uintptr_t)&fzx_vs_slave[2] | 0x20000000u); /* the slave wrote it: through the cache-through window */
     const unsigned n2 = raw2 > FZX_ROAD_STREAM_MAX_DRAWS + 8u ? 0u : raw2;
 #if ENG_VS_LIVE
     /* [first view: its clip, the second machine's car] [second view: clip, skyline, floor polygons, road, cars] */
-    const unsigned need_fixed = 1u + vs_car1_n + pre2_n + vs_car2_n;
+    vs_cars_wait();
+    const unsigned c1n = vs_car1_n, c2n = vs_car2_n;
+    const unsigned need_fixed = 1u + c1n + pre2_n + c2n;
     if (need_fixed >= capacity) { ++fzx_vs_cfg[6]; return 0u; }
     const unsigned take = n2 > capacity - need_fixed ? capacity - need_fixed : n2;
     if (take < n2) fzx_vs_cfg[6] += 1u;
     unsigned at = 0;
     out[at++] = vs_clip1;
-    memcpy(out + at, vs_car1, vs_car1_n * sizeof(vdp1_cmdt_t)); at += vs_car1_n;
+    memcpy(out + at, (const void *)((uintptr_t)vs_car1 | 0x20000000u), c1n * sizeof(vdp1_cmdt_t)); at += c1n;
     memcpy(out + at, pre2, pre2_n * sizeof(vdp1_cmdt_t)); at += pre2_n;
     memcpy(out + at, (const void *)((uintptr_t)cmds2 | 0x20000000u), take * sizeof(vdp1_cmdt_t)); at += take;
-    memcpy(out + at, vs_car2, vs_car2_n * sizeof(vdp1_cmdt_t)); at += vs_car2_n;
+    memcpy(out + at, (const void *)((uintptr_t)vs_car2 | 0x20000000u), c2n * sizeof(vdp1_cmdt_t)); at += c2n;
     return at;
 #else
     if (pre2_n >= capacity) return 0u;

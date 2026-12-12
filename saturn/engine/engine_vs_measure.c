@@ -146,10 +146,12 @@ void fzx_vs_master_view2(const fzx_engine_consts_t *k, uint32_t tick, const void
 unsigned fzx_vs_append(vdp1_cmdt_t *out, unsigned capacity) {
     const uint32_t raw2 = *(volatile uint32_t *)((uintptr_t)&fzx_vs_slave[2] | 0x20000000u); /* the slave wrote it: through the cache-through window */
     const unsigned n2 = raw2 > FZX_ROAD_STREAM_MAX_DRAWS + 8u ? 0u : raw2;
-    if (pre2_n + n2 > capacity) return 0u;
+    if (pre2_n >= capacity) return 0u;
+    const unsigned take = n2 > capacity - pre2_n ? capacity - pre2_n : n2; /* a longer road is cut at the list's room (the farthest pieces are first in the list, so the nearest are lost: a measurement of command time, not a picture) */
+    if (take < n2) fzx_vs_cfg[6] += 1u;
     memcpy(out, pre2, pre2_n * sizeof(vdp1_cmdt_t));
-    memcpy(out + pre2_n, (const void *)((uintptr_t)cmds2 | 0x20000000u), n2 * sizeof(vdp1_cmdt_t));
-    return pre2_n + n2;
+    memcpy(out + pre2_n, (const void *)((uintptr_t)cmds2 | 0x20000000u), take * sizeof(vdp1_cmdt_t));
+    return pre2_n + take;
 }
 
 /* Slave: the second view's pick and road after the first view's, inside the same job. */

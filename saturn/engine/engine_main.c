@@ -173,7 +173,7 @@ enum {
     CLOSEUP_SLOTS = CLOSEUP_COMMANDS,
     DRIVE_SLOTS = FZX_E1_DRIVE ? 3u + CLOSEUP_SLOTS : 0u,
 #if ENG_VS_DRAW
-    CMD_CAPACITY = SCENE_CAPACITY + 3u + DRIVE_SLOTS + FX_COMMANDS + FZX_SLAVE_ROAD_RESERVE + FZX_ROAD_STREAM_MAX_DRAWS + 8u, /* + the second view's list */
+    CMD_CAPACITY = SCENE_CAPACITY + 3u + DRIVE_SLOTS + FX_COMMANDS + 192u, /* + the second view's list (its skyline and a cropped road; a longer road is cut, counted in fzx_vs_cfg[6] is not: see engine_vs_measure.c) */
 #else
     CMD_CAPACITY = SCENE_CAPACITY + 3u + DRIVE_SLOTS + FX_COMMANDS,
 #endif

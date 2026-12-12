@@ -55,6 +55,13 @@ Cost: the scenes sound image grows by 1,152 B of BIN (947,548 to 948,700 B) and 
 is in the gate report's memory row (floor 20,480 B). Race timing is unchanged: the per-field scene, phase, physics ticks and pixel hashes of the start match the
 base image field for field.
 
+**The timing row and the loading card (2026-12-12, lane ra-determinism).** The row compares the picture of the cue arm with the no-cue arm on the shipping disc, field by field. It failed on
+12 fields of the LOAD scene (a few builds of the same game, not the sound): the loading card's progress bar steps a column from the count of CD sectors read at the VBlank hook, and the
+play command of a stream start landed a few cycles apart in the two builds (code layout), which moved the block's sector arrival by one sector, so one bar cell stepped two fields apart
+(12 pixels at row 122 to 125). The race fields after the load were identical. The slave roster fill's time budget is not involved (no race had started). Fix: a stream start in the cold
+load waits for the next field edge before its command sequence (`stream_read`, `fzx_cd_clock` is set by the cold load only), so the commands land at the same place in every build.
+Cost: about a third of a field per stream start, 35 fields over the 102 starts of a Mute City load (2,585 to 2,620 fields in this script).
+
 ## How it is checked
 
 `tools/race_audio_score.py` scores Ymir runs of `tools/engine_gate/scripts/race-start.txt` (EMULATOR tier, timing MODELLED). The cues are the difference of the new run

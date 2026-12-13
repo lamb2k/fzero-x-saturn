@@ -2615,6 +2615,16 @@ void fzx_drive_hud(void) {
 #if ENG_VS_LIVE
 static char hud_str[8][48];
 /* One view's HUD text: row r (the second line r + 1, the status line r + 2), from machine b. */
+static char *hud_u(char *p, uint32_t v, unsigned width, char pad) {   /* the printf "%*lu" / "%0*lu" of an unsigned value, without printf */
+    char t[10]; unsigned n = 0;
+    do { const uint32_t q = v < 16384u ? (v * 6554u) >> 16 : v / 10u; t[n++] = (char)('0' + (v - q * 10u)); v = q; } while (v && n < sizeof(t));
+    while (width > n) { *p++ = pad; --width; }
+    while (n) *p++ = t[--n];
+    return p;
+}
+static char *hud_s(char *p, const char *s) { while (*s) *p++ = *s++; return p; }
+/* One view's HUD text: row r (the second line r + 1, the status line r + 2), from machine b. The same bytes the three snprintf calls
+ * of the first draft wrote ("[%u;2H%4lu KM/H  LAP %lu/%lu  %lu'%02lu\"%02lu ", "[%u;2HPOS %u/%u   ENERGY %3ld%% ", "[%u;14H..."). */
 static void vs_hud_view(char (*s)[48], unsigned row, const sh2z_vd_body_t *b, unsigned human) {
     const uint32_t kmh = (uint32_t)(((int64_t)(b->speed < 0 ? -b->speed : b->speed) * 216) / (65536 * 10));
     const uint32_t ms = b->race_time > 0 ? (uint32_t)b->race_time : 0u;
@@ -2623,12 +2633,19 @@ static void vs_hud_view(char (*s)[48], unsigned row, const sh2z_vd_body_t *b, un
     if (lap > laps) lap = laps;
     int64_t en = ((int64_t)b->energy * 100) / ((int64_t)178 << 16);
     en = en < 0 ? 0 : en > 100 ? 100 : en;
-    snprintf(s[0], 48, "[%u;2H%4lu KM/H  LAP %lu/%lu  %lu'%02lu\"%02lu ", row, (unsigned long)kmh, (unsigned long)lap,
-             (unsigned long)laps, (unsigned long)(ms / 60000u), (unsigned long)((ms / 1000u) % 60u), (unsigned long)((ms / 10u) % 100u));
-    snprintf(s[1], 48, "[%u;2HPOS %u/%u   ENERGY %3ld%% ", row + 1u, fzx_vs_hud_place(human), fzx_vs_entrants(), (long)en);
-    if (b->flags & SH2Z_VD_FINISHED) snprintf(s[2], 48, "[%u;14HFINISH", row + 2u);
-    else if (b->intro > 0) snprintf(s[2], 48, "[%u;14H%s", row + 2u, b->intro > 180 ? "      " : b->intro > 120 ? "  3   " : b->intro > 60 ? "  2   " : "  1   ");
-    else snprintf(s[2], 48, "[%u;14H      ", row + 2u);
+    char *p = s[0];
+    *p++ = ''; *p++ = '['; p = hud_u(p, row, 0, ' '); p = hud_s(p, ";2H"); p = hud_u(p, kmh, 4, ' '); p = hud_s(p, " KM/H  LAP ");
+    p = hud_u(p, lap, 0, ' '); *p++ = '/'; p = hud_u(p, laps, 0, ' '); p = hud_s(p, "  "); p = hud_u(p, ms / 60000u, 0, ' '); *p++ = ''';
+    p = hud_u(p, (ms / 1000u) % 60u, 2, '0'); *p++ = '"'; p = hud_u(p, (ms / 10u) % 100u, 2, '0'); *p++ = ' '; *p = 0;
+    p = s[1];
+    *p++ = ''; *p++ = '['; p = hud_u(p, row + 1u, 0, ' '); p = hud_s(p, ";2HPOS "); p = hud_u(p, fzx_vs_hud_place(human), 0, ' '); *p++ = '/';
+    p = hud_u(p, fzx_vs_entrants(), 0, ' '); p = hud_s(p, "   ENERGY "); p = hud_u(p, (uint32_t)en, 3, ' '); p = hud_s(p, "% "); *p = 0;
+    p = s[2];
+    *p++ = ''; *p++ = '['; p = hud_u(p, row + 2u, 0, ' '); p = hud_s(p, ";14H");
+    if (b->flags & SH2Z_VD_FINISHED) p = hud_s(p, "FINISH");
+    else if (b->intro > 0) p = hud_s(p, b->intro > 180 ? "      " : b->intro > 120 ? "  3   " : b->intro > 60 ? "  2   " : "  1   ");
+    else p = hud_s(p, "      ");
+    *p = 0;
 }
 static uint32_t hud_ready;
 void fzx_drive_hud_prepare(void) {

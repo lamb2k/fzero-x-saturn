@@ -1016,6 +1016,8 @@ static uint32_t ticks2;
 volatile uint32_t fzx_vs_pad2_override;
 volatile int32_t fzx_vs_cfg2[8];   /* gate pokes: [4] the first human's driver starts late (ticks); [0] scripted start delay (ticks), [1] scripted boost period (0 none), [2] retire tick (0 none), [3] grid offset to the left (units; 0: 12 for a pad 2, none for the scripted machine) */
 static FzxPadState pad_state2;
+static bool grid2_done;
+volatile uint32_t fzx_vs_grid2[4];   /* gate-visible: the first human's grid place, the second's, along-the-line and left shifts (units) */
 #ifndef FZX_VS_GRID_OFFSET
 #define FZX_VS_GRID_OFFSET 12 /* units to the left of the first machine at the grid */
 #endif
@@ -1026,17 +1028,45 @@ void fzx_vs_p2_reset(void) {
     body2 = course.start; prev_n64_2 = 0; ticks2 = 0;
 #if ENG_VS_LIVE
     memset(&pad_state2, 0, sizeof(pad_state2));
-    /* The grid: the second machine to the left of the first (the body frame's left row, Q30). */
-    {   /* a person on pad 2 starts beside the first machine; the gate's scripted second machine (no pad 2) starts on the same spot unless poked (cfg2[3]) */
-        smpc_peripheral_digital_t dg = {0};
-        smpc_peripheral_digital_port(2, &dg);
-        const int32_t off = fzx_vs_cfg2[3] ? fzx_vs_cfg2[3] : (dg.connected ? FZX_VS_GRID_OFFSET : 0);
-        for (unsigned c = 0; c < 3u; ++c) body2.pos[c] += (int32_t)(((int64_t)body2.body[2][c] * ((int64_t)off << 16)) >> 30);
-    }
+    grid2_done = false;   /* the second human's grid slot is taken at the first step (grid2_place), once the field's grid is built */
 #endif
 }
+#if ENG_VS_LIVE
+/* The grid: the second human takes a grid slot of its own, as every racer does (the field's grid, engine_field.c: place p stands 146 + 100 p units
+ * behind the line, column p mod 4, columns 100 apart with the lateral coordinate positive to the left). The first human's start body is its place's;
+ * the second takes the next place back (the place ahead when that is the last or another entrant's), moved along the first machine's forward and
+ * left rows. A gate poke (cfg2[3] units to the left) overrides, as before. */
+static void grid2_place(void) {
+    grid2_done = true;
+    if (fzx_vs_cfg2[3]) {
+        for (unsigned c = 0; c < 3u; ++c) body2.pos[c] += (int32_t)(((int64_t)body2.body[2][c] * ((int64_t)fzx_vs_cfg2[3] << 16)) >> 30);
+        return;
+    }
+    if (!fzx_field_grid_src) {   /* no field grid (a build without it): beside the first machine as before */
+        for (unsigned c = 0; c < 3u; ++c) body2.pos[c] += (int32_t)(((int64_t)body2.body[2][c] * ((int64_t)FZX_VS_GRID_OFFSET << 16)) >> 30);
+        return;
+    }
+    const int32_t pa = (int32_t)fzx_field_grid[0] - 1;
+    int32_t pb = -1;
+    for (int32_t cand = pa + 1; pb < 0 && cand >= pa - 1; cand -= 2) {   /* the next place back, else the one ahead */
+        if (cand < 0 || cand > 29) continue;
+        bool taken = false;
+        for (unsigned i = 0; i <= (unsigned)E1_FIELD && i < 30u; ++i) taken |= (int32_t)fzx_field_grid[i] - 1 == cand;
+        if (!taken) pb = cand;
+    }
+    if (pb < 0) return;
+    const int32_t ahead = (pa - pb) * 100;                          /* along the line, units (negative: behind) */
+    const int32_t left = (((int32_t)(pa & 3) - (int32_t)(pb & 3)) * 100);   /* lateral: column c is (3 - 2c) * 50 */
+    for (unsigned c = 0; c < 3u; ++c)
+        body2.pos[c] += (int32_t)(((int64_t)body2.body[0][c] * ((int64_t)ahead << 16) + (int64_t)body2.body[2][c] * ((int64_t)left << 16)) >> 30);
+    fzx_vs_grid2[0] = (uint32_t)pa; fzx_vs_grid2[1] = (uint32_t)pb; fzx_vs_grid2[2] = (uint32_t)ahead; fzx_vs_grid2[3] = (uint32_t)left;
+}
+#endif
 void fzx_vs_step2(uint32_t n) {
     if (!ENG_VS_SECOND) return;
+#if ENG_VS_LIVE
+    if (!grid2_done) grid2_place();
+#endif
     const uint16_t q0 = cpu_frt_count_get();
     const uint32_t t_in = ticks;
 #if ENG_VS_LIVE
@@ -2644,7 +2674,7 @@ static void vs_hud_view(char (*s)[48], unsigned row, const sh2z_vd_body_t *b, un
     p = hud_u(p, lap, 0, ' '); *p++ = '/'; p = hud_u(p, laps, 0, ' '); p = hud_s(p, "  "); p = hud_u(p, ms / 60000u, 0, ' '); *p++ = '\'';
     p = hud_u(p, (ms / 1000u) % 60u, 2, '0'); *p++ = '"'; p = hud_u(p, (ms / 10u) % 100u, 2, '0'); *p++ = ' '; *p = 0;
     p = s[1];
-    *p++ = '\033'; *p++ = '['; p = hud_u(p, row + 1u, 0, ' '); p = hud_s(p, ";2HPOS "); p = hud_u(p, fzx_vs_hud_place(human), 0, ' '); *p++ = '/';
+    *p++ = '\033'; *p++ = '['; p = hud_u(p, row + 1u, 0, ' '); p = hud_s(p, ";3HPOS "); p = hud_u(p, fzx_vs_hud_place(human), 0, ' '); *p++ = '/';
     p = hud_u(p, fzx_vs_entrants(), 0, ' '); p = hud_s(p, "   ENERGY "); p = hud_u(p, (uint32_t)en, 3, ' '); p = hud_s(p, "% "); *p = 0;
     p = s[2];
     *p++ = '\033'; *p++ = '['; p = hud_u(p, row + 2u, 0, ' '); p = hud_s(p, ";14H");

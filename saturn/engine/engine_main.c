@@ -935,9 +935,6 @@ void fzx_engine_slave_after(void) {
         }
     }
 #endif
-#if ENG_VS_LIVE
-    fzx_vs_cars_slave();
-#endif
 }
 #endif
 
@@ -1410,9 +1407,6 @@ static void build(row_t *row, const fzx_engine_cam_t *cam, uint32_t tick, uint16
         if (fx_mine[j]) fzx_fx_job(j);
     }
 #endif
-#if ENG_VS_LIVE
-    fzx_vs_cars_master(); /* the humans' 3D cars: the master's if the slave has not taken them (engine_vs_measure.c) */
-#endif
 #if ENG_VS_MEASURE && !ENG_VS_LIVE
     {   /* the second view's prelude on the master, in the time it would wait for the slave's tracks */
         const uint16_t q1 = cpu_frt_count_get();
@@ -1605,7 +1599,14 @@ static void build(row_t *row, const fzx_engine_cam_t *cam, uint32_t tick, uint16
     }
 #endif
 #if ENG_VS_DRAW
-    draws += fzx_vs_append(&commands[CMD_FIRST + draws], CMD_CAPACITY - (CMD_FIRST + draws) - 2u);
+    {
+        const uint16_t va0 = cpu_frt_count_get();
+#if ENG_VS_LIVE
+        fzx_vs_cars_master(); /* the humans' 3D cars: the master's if the slave (which takes them as its track is handed over) has not */
+#endif
+        draws += fzx_vs_append(&commands[CMD_FIRST + draws], CMD_CAPACITY - (CMD_FIRST + draws) - 2u);
+        row->wait_road_ticks = (uint16_t)(row->wait_road_ticks + (uint16_t)(cpu_frt_count_get() - va0)); /* the cars' wait and the list copy count against the critical path */
+    }
 #endif
     vdp1_cmdt_t *end = &commands[CMD_FIRST + draws];
     memset(end, 0, sizeof(*end));

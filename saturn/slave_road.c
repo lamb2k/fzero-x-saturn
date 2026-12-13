@@ -95,6 +95,12 @@ static void slave_entry(void){
     job.count=n;job.ok=ok;
     BARRIER(); /* road output, count and result are stored before done */
     job.done=job.seq;
+#if defined(ENG_VS_LIVE) && ENG_VS_LIVE
+    {   /* VS: with the track handed over, the slave takes the humans' 3D cars if the master has not (engine_vs_measure.c) */
+        extern void fzx_vs_cars_slave(void);
+        fzx_vs_cars_slave();
+    }
+#endif
 }
 
 static uint32_t stack_unused(void){

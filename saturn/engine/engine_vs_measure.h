@@ -89,7 +89,7 @@ unsigned fzx_vs_append(vdp1_cmdt_t *out, unsigned capacity);
 void fzx_vs_cars_arm(void);
 void fzx_vs_cars_master(void);
 void fzx_vs_cars_slave(void);
-extern volatile uint32_t fzx_vs_cars_stat[8];
+extern volatile uint32_t fzx_vs_cars_stat[16];
 #endif
 void fzx_vs_step2(uint32_t n);
 void fzx_drive_camera2(fzx_engine_cam_t *cam, const fzx_engine_cam_t *lens);

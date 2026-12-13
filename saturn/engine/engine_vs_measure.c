@@ -218,7 +218,7 @@ static volatile unsigned vs_car1_n __uncached, vs_car2_n __uncached;
 static sh2z_claim_t vs_claim __uncached;
 static volatile uint32_t vs_tag __uncached, vs_done __uncached, vs_bank __uncached;
 static bool vs_mine;
-volatile uint32_t fzx_vs_cars_stat[8];
+volatile uint32_t fzx_vs_cars_stat[16]; /* [5] other human in view 1, [6] own car in view 2, [7] other human in view 2 (ticks of whichever FRT ran it), [8..10] their drawn counts, [11] frames */
 static void pose_of(const sh2z_vd_body_t *b, int32_t pos[3], int16_t basis[3][3]) {
     for (unsigned c = 0; c < 3u; ++c) {
         pos[c] = b->pos[c];
@@ -235,14 +235,21 @@ static void vs_cars_build(void) {
     int32_t p1[3], p2[3]; int16_t b1[3][3], b2[3][3];
     pose_of(fzx_drive_body(), p1, b1); pose_of(fzx_vs_body2(), p2, b2);
     fzx_closeup_lod = ENG_VS_LOD_OTHER;   /* the other human in the first view */
-    vs_car1_n = fzx_closeup_draw_pose(vs_car1, VS_CAR_CMDS, &fzx_native_view, vs_cam1, bank, 3u, p2, b2);
+    const bool cnt = fzx_vs_cfg[7] >= NEAR_TICK;
+    uint16_t q = cpu_frt_count_get();
+    const unsigned c1 = fzx_closeup_draw_pose(vs_car1, VS_CAR_CMDS, &fzx_native_view, vs_cam1, bank, 3u, p2, b2);
+    vs_car1_n = c1;
+    if (cnt) { fzx_vs_cars_stat[5] += (uint16_t)(cpu_frt_count_get() - q); fzx_vs_cars_stat[8] += c1 ? 1u : 0u; ++fzx_vs_cars_stat[11]; }
     /* the second view: the farther machine first (painter's order from this view's eye) */
     const bool own_far = dist2(p2, fzx_vs_cam2.eye) > dist2(p1, fzx_vs_cam2.eye);
     unsigned n = 0;
     for (unsigned k = 0; k < 2u; ++k) {
         const bool own = (k == 0) == own_far;
         fzx_closeup_lod = own ? ENG_VS_LOD_OWN : ENG_VS_LOD_OTHER;
-        n += fzx_closeup_draw_pose(vs_car2 + n, VS_CAR_CMDS, &fzx_vs_view2, &fzx_vs_cam2, bank, own ? 4u : 5u, own ? p2 : p1, own ? b2 : b1);
+        q = cpu_frt_count_get();
+        const unsigned dn = fzx_closeup_draw_pose(vs_car2 + n, VS_CAR_CMDS, &fzx_vs_view2, &fzx_vs_cam2, bank, own ? 4u : 5u, own ? p2 : p1, own ? b2 : b1);
+        if (cnt) { fzx_vs_cars_stat[own ? 6 : 7] += (uint16_t)(cpu_frt_count_get() - q); fzx_vs_cars_stat[own ? 9 : 10] += dn ? 1u : 0u; }
+        n += dn;
     }
     vs_car2_n = n;
     memset(&vs_clip1, 0, sizeof(vs_clip1)); vdp1_cmdt_user_clip_coord_set(&vs_clip1);

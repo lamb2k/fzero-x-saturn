@@ -219,6 +219,7 @@ enum { VS_CAR_CMDS = 96u };
 enum { VS_VIEW2_CARS = ENG_VS_COM2 ? 4u : 2u };
 static vdp1_cmdt_t vs_car1[VS_CAR_CMDS], vs_car2[VS_VIEW2_CARS * VS_CAR_CMDS], vs_clip1;
 #if ENG_VS_COM2
+#include "engine_vs.h"
 static int32_t vs_com_pos[FZX_VS_COM_COUNT][3];
 static int16_t vs_com_basis[FZX_VS_COM_COUNT][3][3];
 static volatile uint32_t vs_com_seen;

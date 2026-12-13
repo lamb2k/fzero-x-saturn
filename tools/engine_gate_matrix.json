@@ -992,8 +992,7 @@
    "kind": "practice",
    "script": "course_pr.txt",
    "courses": [
-    "mute-city-2",
-    "white-land-1"
+    "mute-city-2"
    ],
    "player": 0,
    "tag": "p0",

@@ -1694,7 +1694,44 @@ vdp1_cmdt_t *fzx_race_list(unsigned *count, unsigned *capacity) {
     return commands_buf;
 }
 /* The race's VDP1 render callback (the floor's present) runs only while RACE draws. */
-void fzx_race_render_callback(bool on) { vdp1_sync_render_set(on ? render_end : NULL, NULL); }
+#if ENG_VS_LIVE
+/* VS Battle HUD legibility (lane vs-gaps): while a race draws, the HUD font (NBG3 cells, 4 bpp, pixel value 0 clear, the glyph in one value) gets a
+ * dark outline of every glyph, drawn into the cell's own clear pixels next to a glyph pixel (the 8 neighbours inside the cell), in palette value 1,
+ * which the font does not use and which is set to black here. The font is reloaded when the race lets go, so every menu keeps its own letters.
+ * The glyph data is NBG3's pattern block (VDP2_MAP.md: VRAM 0x7c000, one 32 B cell per character code). The transform is idempotent. */
+enum { VS_FONT_CELLS = 255u, VS_SHADOW = 1u };
+static void vs_hud_font(bool shadow) {
+    if (!shadow) { dbgio_dev_font_load(); return; }
+    volatile uint32_t *const cell = (volatile uint32_t *)0x25E7C000u;
+    *(volatile uint16_t *)VDP2_CRAM_MODE_1_OFFSET(0, 0, 1008u + VS_SHADOW) = 0x8000u;   /* palette 63, value 1: black */
+    for (unsigned c = 0; c < VS_FONT_CELLS; ++c) {
+        uint32_t row[8], glyph[8];   /* the cell's words; per row, the 8 pixels that carry a glyph value (bit 7 = the left pixel) */
+        for (unsigned y = 0; y < 8u; ++y) {
+            row[y] = cell[c * 8u + y];
+            uint32_t m = 0;
+            for (unsigned x = 0; x < 8u; ++x) { const uint32_t v = (row[y] >> (28u - 4u * x)) & 15u; m = (m << 1) | (v && v != VS_SHADOW); }
+            glyph[y] = m;
+        }
+        for (unsigned y = 0; y < 8u; ++y) {
+            uint32_t halo = 0;   /* this row and its neighbours, each widened one pixel left and right */
+            for (int k = (int)y - 1; k <= (int)y + 1; ++k)
+                if (k >= 0 && k < 8) halo |= glyph[k] | (glyph[k] << 1) | (glyph[k] >> 1);
+            halo &= 0xffu & ~glyph[y];
+            uint32_t w = row[y], add = 0;
+            for (unsigned x = 0; x < 8u; ++x) if ((halo >> (7u - x)) & 1u) add |= VS_SHADOW << (28u - 4u * x);
+            w |= add;   /* clear pixels only: a glyph pixel is never touched (the old shadow value 1 or'd with 1 is itself) */
+            cell[c * 8u + y] = w;
+        }
+    }
+}
+#endif
+void fzx_race_render_callback(bool on) {
+#if ENG_VS_LIVE
+    static bool shadowed;
+    if (on != shadowed) { shadowed = on; vs_hud_font(on); }
+#endif
+    vdp1_sync_render_set(on ? render_end : NULL, NULL);
+}
 
 static fzx_engine_cam_t drive_cam;
 static const fzx_engine_cam_t *scn_lens;

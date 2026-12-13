@@ -18,8 +18,7 @@ wait 3
 poke _fzx_scn_gp_course 0x1COURSE
 poke _fzx_scn_probe 0x2COURSE
 wait 3
-poke _fzx_vs_cfg2+4 20
-# the first human's scripted driver starts 300 ticks late (fzx_vs_cfg2[4]): the second human finishes ahead
+# the first human's scripted driver starts 300 ticks late (fzx_vs_cfg2[4]); the second human does not boost (a boost every 20 ticks spends its energy and it retires), so it finishes ahead
 poke _fzx_vs_cfg2+16 300
 mark select
 pad 0400 2

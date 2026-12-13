@@ -74,7 +74,7 @@ Final margins against 24.485: MC2 1.5, SO1 2.9, WL1 0.44 ms (the WL1 gate row no
 
 ## Gaps lane (claude/vs-gaps; EMULATOR timing = MODELLED; limit critical p99 24.485 ms)
 Measured first at 057854e (the three vs course rows, arm m0): critical p99 MC2 22.94, SO1 21.61, WL1 24.04, cadence 0 over two; cars job (3 poses) 3.1 ms per build on either
-processor, built by the slave on 91 % / 99.9 % / 65 % of MC2 / SO1 / WL1 frames; second view prelude 7.1 / 7.3 / 6.8 ms on the master (floor 4.1, sky lines 1.7, skyline 0.5-0.8,
+processor, built by the slave on 91 % / 99.9 % / 64 % of MC2 / SO1 / WL1 frames; second view prelude 7.1 / 7.3 / 6.8 ms on the master (floor 4.1, sky lines 1.7, skyline 0.5-0.8,
 sources 0.6), its physics 1.4 / 1.4 / 2.6 ms, camera 0.16.
 - **The second human's own machine.** A second pack is loaded beside the first one's (`engine_closeup.c`, `VS_P2`): slots 3 and 4 (the second human in the first view and
   its own car in the second view) draw from it, slots 0, 1, 2, 5 from the first human's pack (the session's machine, as before). The second human's machine is
@@ -82,12 +82,12 @@ sources 0.6), its physics 1.4 / 1.4 / 2.6 ms, camera 0.16.
   (look-locked art, untouched). The same machine as the first human, or a machine without a pack, shares the first pack (`fzx_vs_p2pack[0]` 0). The pack is read before the first
   one's into the same work RAM buffer, only its metadata (at most 22,088 B) is kept (low work RAM, cold section) and its texels go to VDP1 VRAM below the first pack's region.
   Memory cost (MODELLED build, MC2): **low work RAM +30,688 B** (metadata 22,528, work 5,824, draw state, palettes; 61 KB of the low block stay free), **VDP1 VRAM +23,264 B**
-  (one pack's texel region, sized for the largest), HWRAM about 0.5 KB less master stack (28.76 KB unused, floor 20.48). Time: none to speak of (an own-pack pose is the same
-  work as before): p99 MC2 22.96, SO1 21.63, WL1 24.02. The guest case is gated by `vs-guests` (machine 33 twice: the second human loads the guest pack). The body colour of the
+  (one pack's texel region, sized for the largest), HWRAM about 0.5 KB less master stack with the pack alone (28.76 KB unused against 29.24, floor 20.48; 31.1 KB at the final head). Time: none to speak of (an
+  own-pack pose is the same work as before): p99 with the pack alone MC2 22.96, SO1 21.63, WL1 24.02. The guest case is gated by `vs-guests` (machine 33 twice: the second human loads the guest pack). The body colour of the
   second human is its machine's default (the session's skin applies to the first human only).
 - **HUD.** While the race draws (`fzx_race_render_callback`), the HUD font's 4 bpp cells get a one-pixel black outline in their own clear pixels (`vs_hud_font`, engine_main.c; value 1,
-  set to black in palette 63; idempotent); the plain font is reloaded when the race lets go, so no menu changes. It costs nothing per picture (NBG3 text), about 3 ms once at race
-  start. The text is inside the picture now (the second line starts at column 3 like the digits of the first, x = 16, instead of the black border at x = 8..12).
+  set to black in palette 63; idempotent); the plain font is reloaded when the race lets go, so no menu changes. It costs nothing per picture (NBG3 text), a few ms once at race
+  start (not measured; it sits before the countdown). The text is inside the picture now (the second line starts at column 3 like the digits of the first, x = 16, instead of the black border at x = 8..12).
 - **Grid.** The second human takes a grid place of its own (`grid2_place`, engine_drive.c): the field's grid is 146 + 100 p units behind the line, column p mod 4, columns 100
   apart, and the first human's start body is its place's (the tier grid puts it last, 30 on a full field). The second human takes the next place back, else the one ahead
   (here 29, one row ahead and one column to the left), moved along the first machine's forward and left rows. A gate poke `fzx_vs_cfg2[3]` (units to the left) still overrides.
@@ -100,7 +100,7 @@ sources 0.6), its physics 1.4 / 1.4 / 2.6 ms, camera 0.16.
   needs a matching cut of 0.3 to 0.8 ms (ENG_VS_CAP2 10 is about 0.6 on WL1) and the memory above. Not built on the engine line while it is off by default.
 - **Human contact and attacks for the second human: effort only.** The attacks module and the field's external vehicle exist once, for the first player: a second
   `SH2Z_VEH_EXTERNAL` vehicle in the field (contact against the field's cars and the first human), the attack hooks (`engine_attacks.c`, input, damage, KO credit) for two bodies,
-  and the HUD/results for the second human's energy and KOs. Human-human contact is the smaller piece (a body-body test in `engine_drive.c` after both steps, a few hundred cycles
+  and the HUD/results for the second human's energy and KOs. Human-human contact is the smaller piece (estimates, not measured) (a body-body test in `engine_drive.c` after both steps, a few hundred cycles
   a tick; about 2 to 3 days with the gate scenarios); attacks for two bodies are the larger (the module has first-player globals; about a week).
 
 ## Open

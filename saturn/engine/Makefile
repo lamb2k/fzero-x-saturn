@@ -656,12 +656,14 @@ ENG_VS_DELAY ?= 150
 #   ENG_VS_SECOND=0 the first view alone in its band (isolates the band's own effect); ENG_VS_HALF=2 the band is a vertical crop (focal kept, frustum halved), 1 a squash (frustum kept)
 ENG_VS_SECOND ?= 1
 #   ENG_VS_CAP2=N the second view's chunk cap (default E0_CHUNK_CAP)
-ENG_VS_CAP2 ?= $(E0_CHUNK_CAP)
+#   a VS Battle build (ENG_VS_LIVE): 12, the band is half a screen
+ENG_VS_CAP2 ?= $(if $(filter-out 0,$(ENG_VS_LIVE)),12,$(E0_CHUNK_CAP))
 #   ENG_VS_LOD_OWN / ENG_VS_LOD_OTHER (ENG_VS_LIVE): the 3D LOD (source numbers 1..5) of the second view's own car / of the other human's car in either view
-ENG_VS_LOD_OWN ?= 1
+ENG_VS_LOD_OWN ?= 4
 ENG_VS_LOD_OTHER ?= 5
 #   ENG_VS_LOD_OWN1: the same for the first human's own car in the first view (the 1P draw is the default 1)
-ENG_VS_LOD_OWN1 ?= 1
+#   (a VS Battle build only: other builds keep the 1P draw)
+ENG_VS_LOD_OWN1 ?= 4
 #   ENG_VS_BAND=1 the first view takes the bottom band (stills: the two bands come from two runs)
 ENG_VS_BAND ?= 0
 #   ENG_VS_DRAW=1 the second view's skyline and road commands are appended to the list (VDP1 draw time of two views; its VDP2 floor, clouds and cars are not drawn)

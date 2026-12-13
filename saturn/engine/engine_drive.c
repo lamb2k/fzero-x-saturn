@@ -581,7 +581,7 @@ void fzx_drive_ahead_prepare(uint32_t req) {
             signed char sx = 0;
             if (b.intro == 0) {
 #if E1_DRIVER == 2
-                sx = DRV_MODE == 2u ? fzx_drive_ahead(&course.track, &b, 0.1f, &button) : driver_stick_of(&b);
+                { APROF_T(dv_); sx = DRV_MODE == 2u ? fzx_drive_ahead(&course.track, &b, 0.1f, &button) : driver_stick_of(&b); APROF(15, dv_); }
 #else
                 sx = driver_stick_of(&b);
 #endif
@@ -673,7 +673,7 @@ void fzx_drive_ahead_prepare(uint32_t req) {
             signed char sx = 0;
             if (b.intro == 0) {
 #if E1_DRIVER == 2
-                sx = DRV_MODE == 2u ? fzx_drive_ahead(&course.track, &b, 0.1f, &button) : driver_stick_of(&b);
+                { APROF_T(dv_); sx = DRV_MODE == 2u ? fzx_drive_ahead(&course.track, &b, 0.1f, &button) : driver_stick_of(&b); APROF(15, dv_); }
 #else
                 sx = driver_stick_of(&b);
 #endif
@@ -750,7 +750,7 @@ void fzx_drive_step(uint32_t n) {
             signed char sx = 0;
             if (body.intro == 0) {
 #if E1_DRIVER == 2
-                sx = DRV_MODE == 2u ? fzx_drive_ahead(&course.track, &body, 0.1f, &button) : driver_stick();
+                { APROF_T(dv_); sx = DRV_MODE == 2u ? fzx_drive_ahead(&course.track, &body, 0.1f, &button) : driver_stick(); APROF(15, dv_); }
 #else
                 sx = driver_stick();
 #endif
@@ -807,7 +807,7 @@ void fzx_drive_step(uint32_t n) {
             signed char sx = 0;
             if (body.intro == 0) {
 #if E1_DRIVER == 2
-                sx = DRV_MODE == 2u ? fzx_drive_ahead(&course.track, &body, 0.1f, &button) : driver_stick();
+                { APROF_T(dv_); sx = DRV_MODE == 2u ? fzx_drive_ahead(&course.track, &body, 0.1f, &button) : driver_stick(); APROF(15, dv_); }
 #else
                 sx = driver_stick();
 #endif

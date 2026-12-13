@@ -1835,23 +1835,28 @@ static const sh2z_rspr_set_t *roster_find(const uint8_t *pak, const char key[8],
     return 0;
 }
 /* ENG_GUEST_RIVAL (engine_guest.h; needs ENG_ROSTER=1): Dr. Robotnik (family 33, roster key grobos0) and Metal Sonic (family 34, gmetals0)
- * are drawn for their rivals. Only the sprite family changes: the row's machine, physics, tuning, attacks and finish stay the row's own. */
+ * are drawn for their rivals. Only the sprite family changes: the row's machine, physics, tuning, attacks and finish stay the row's own.
+ * The family is also where a stock player's own machine is swapped out of the field (engine_guest.h: Blue Falcon takes that rival's look). */
 #include "engine_guest.h"
-#if ENG_GUEST_RIVAL
-#if !ENG_ROSTER
+#if ENG_GUEST_RIVAL && !ENG_ROSTER
 #error "ENG_GUEST_RIVAL needs ENG_ROSTER=1"
 #endif
+#if ENG_ROSTER
 static int32_t rival_family(uint32_t id) {
 #if ENG_SCENES
-    const uint32_t player = fzx_session.machine_id; /* a guest the player picked is not also a rival */
+    const uint32_t player = fzx_session.machine_id; /* the player's own machine is not also a rival */
 #else
     const uint32_t player = 0xFFu;
 #endif
-    return (int32_t)fzx_guest_machine(player, id, (uint32_t)CSEL(field,fzx_rivals_field)[id][5]);
+    return (int32_t)fzx_guest_machine(player, id, CSEL(field,fzx_rivals_field));
 }
 #define RIVAL_FAMILY(id) rival_family(id)
 #define RIVAL_MACHINE(id, fam) ((int32_t)CSEL(field,fzx_rivals_field)[id][5])
+#if ENG_GUEST_RIVAL
 #define RIVAL_FAMILY_BAD(f) ((f) < 0 || ((f) > 29 && (f) != 33 && (f) != 34))
+#else
+#define RIVAL_FAMILY_BAD(f) ((f) < 0 || (f) > 29)
+#endif
 #else
 #define RIVAL_FAMILY(id) (CSEL(field,fzx_rivals_field)[id][5])
 #define RIVAL_MACHINE(id, fam) (fam)

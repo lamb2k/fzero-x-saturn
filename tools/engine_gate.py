@@ -1711,7 +1711,7 @@ class Gate:
             courses = m['courses'] if mode == 'full' else [c for c in m['courses'] if c.get('row', c['slug']) == 'mute-city-1']
         ident = list(m['identity'][mode])
         # A course may name its own image (the R03 look-ahead driver, tools/engine_gate_matrix.json) and HOST driver.
-        course_images = [c['image'] for c in courses if c.get('image')] if any(r['kind'] == 'course' for r in runs) else []
+        course_images = [c['image'] for c in courses if c.get('image')] if any(r['kind'] in ('course', 'practice') for r in runs) else []
         need = list(dict.fromkeys(ident + [r['image'] for r in runs] + course_images))
 
         # Builds (one after another in the stage).
@@ -1801,7 +1801,7 @@ class Gate:
                         continue   # a row that names its courses (the Practice rows: the Jack Cup, whose HOST rows are frozen)
                     if c.get('only_run', r['name']) != r['name']:
                         continue   # a row that belongs to one run (the scripted player's rows: atkplay-*)
-                    rr = dict(r, name='%s-%s%s' % (r['kind'], r['tag'] + '-' if r.get('tag') else '', c.get('row', c['slug'])), course=c.get('row', c['slug']), image=r['image'] if r.get('fixed_image') else c.get('image', r['image']))
+                    rr = dict(r, name='%s-%s%s' % (r['kind'], r['tag'] + '-' if r.get('tag') else '', c.get('row', c['slug'])), course=c.get('row', c['slug']), image=c.get('image', r['image']))
                     jobs.append((rr, 'script', self.script_for(c.get('script', r['script']), c['index'], play=c.get('play'))))
                     if c.get('determinism') and mode == 'full':   # a VS row (claude/vs-build): two runs, identical tick trace, pixels, RAM and VRAM
                         jobs.append((dict(rr, name=rr['name'] + '.2', repeat=True), 'script', self.script_for(c.get('script', r['script']), c['index'], play=c.get('play'))))

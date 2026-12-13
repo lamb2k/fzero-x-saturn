@@ -1350,7 +1350,7 @@ class Gate:
                 elif roster:
                     want = 0 if roster[e[0]] == player else roster[e[0]]
                     if e[1] != want:
-                        why.append('entrant %d is machine %d, its row names %d%s' % (e[0], e[1], roster[e[0]], ' (the player's own: Blue Falcon)' if want == 0 else ''))
+                        why.append('entrant %d is machine %d, its row names %d%s' % (e[0], e[1], roster[e[0]], ' (the player own machine: Blue Falcon)' if want == 0 else ''))
         self.add('guestp', name + ' entrants', not why, ('30 entrants, player machine %d named once%s' % (player, ', Blue Falcon among the rivals' if 1 <= player <= 29 else '')) if not why else 'ENTRANTS FAILED, %s' % '; '.join(why[:5]),
                  ' '.join('%d:%d' % (e[0], e[1]) for e in ents), sink=sink)
         return not why

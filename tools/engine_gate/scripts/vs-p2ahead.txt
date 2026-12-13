@@ -3,7 +3,7 @@
 # balance to 0.0, the setting of the HOST references.
 # Attacks image (ENG_ATTACKS, built with ENG_GATE_COURSE=1): the race has rivals only in Grand Prix (the session defaults to Time Attack, which races
 # alone) and the cup decides a GP's course, so mode 0 class 1 (probe 0x401) is chosen, then the course LOAD takes is poked (_fzx_scn_gp_course).
-# VS Battle (lane claude/vs-build): the second human boosts every 20 ticks (fzx_vs_cfg2[1]) and the first human's driver starts 300 ticks late (fzx_vs_cfg2[4]), so the second finishes ahead.
+# VS Battle (lane claude/vs-build): the first human's driver starts 300 ticks late (fzx_vs_cfg2[4]) and the second does not boost, so the second finishes ahead.
 # engine_gate.py substitutes COURSE (two hex digits).
 until 1 1 2000
 mark title

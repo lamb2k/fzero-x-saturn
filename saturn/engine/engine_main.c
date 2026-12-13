@@ -800,6 +800,9 @@ __attribute__((section(".bss.lowcold.bal_rows"))) /* written once a picture by t
 #endif
 uint16_t fzx_bal_rows[BAL_ROWS];
 static uint32_t bal_row = BAL_ROWS, bal_ratio;
+#if ENG_BAL_LEAVE_B
+static uint16_t bal_last_wait; /* the last picture's wait for the track, master FRT units, 0 when it was early (ENG_BAL_LEAVE_B) */
+#endif
 
 #if ENG_BAL_SPLIT
 /* The second half of the fade bands is claimed by whichever SH-2 gets to it first once the setup is out (the
@@ -1299,9 +1302,14 @@ static void build(row_t *row, const fzx_engine_cam_t *cam, uint32_t tick, uint16
         fzx_bal_split[8] += (uint16_t)(sp1 - sp0); fzx_bal_split[9] += (uint16_t)(sp2 - sp1); ++fzx_bal_split[11];
 #if ENG_BAL_SPLIT == 1
 #if ENG_BAL_LEAVE_B
-        /* ENG_BAL_LEAVE_B (claude/practice-wl1): the master holds the job because the slave was still on its track when the master got here, so the
-         * slave will be the later CPU; it takes the second half (side B never waits for a claim nobody makes) and the master goes on to the wait.
-         * The output is the same on either CPU. The master's thief step below still takes the half when the slave holds the job. */
+        /* ENG_BAL_LEAVE_B (claude/practice-wl1): the master holds the job because the slave was still on its track when the master got here.
+         * Unless the master waited for the track on the last picture (the slave is then the later CPU), the slave takes the second half (side B
+         * never waits for a claim nobody makes) and the master goes on to its own wait. The output is the same on either CPU. The master's
+         * thief step below still takes the half when the slave holds the job. */
+        if (bal_last_wait > ENG_BAL_LEAVE_B) {
+            if (bal_claim2.want_b == bf) ++fzx_bal_split[2];
+            bal_b_mine = sh2z_claim_a(&bal_claim2, bf);
+        }
         (void)sp2;
 #else
         if (bal_claim2.want_b == bf) ++fzx_bal_split[2];
@@ -1466,6 +1474,9 @@ static void build(row_t *row, const fzx_engine_cam_t *cam, uint32_t tick, uint16
         fail(27, "TRACK", fzx_road_stream_stats.fault * 100u + fzx_slave_road_status);
 #endif
     row->wait_road_ticks = (uint16_t)(cpu_frt_count_get() - t1);
+#if ENG_BAL_LEAVE_B && ENG_BAL_SPLIT
+    bal_last_wait = row->wait_road_ticks < 32768u ? row->wait_road_ticks : 0u;
+#endif
 #if E0_ROAD_HASH
     /* Verification builds only: FNV over this frame's road commands (the user clip first) and Gouraud words, per frame row. */
     if (row >= rows && (uint32_t)(row - rows) < row_capacity && (uint32_t)(row - rows) < 4608u) {

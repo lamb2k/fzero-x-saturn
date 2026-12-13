@@ -194,7 +194,7 @@ def patch_wait(mem, window_tick, value):
     return out
 
 
-def frame_rows(mem, window_tick, stall_row=None, signed_wait=True):
+def frame_rows(mem, window_tick, stall_row=None, signed_wait=True, window_end=None):
     """The engine's frame rows (fzx_e0_report: rows at [3], count at [1], FRT ticks per field at [12]).
     Returns per-row timings in ms over the window (from tick window_tick on drive images, every row on E0).
     The wait word is signed (signed_wait=False is the reader before 2026-12-11, kept for the control that shows its failure)."""
@@ -204,7 +204,7 @@ def frame_rows(mem, window_tick, stall_row=None, signed_wait=True):
     rep = mem.words('fzx_e0_report', 16)
     ms = FIELD_MS / rep[12] if rep[12] else 0.0
     rows = [struct.unpack(fmt, mem.raw(rep[3] + rw * i, rw)) for i in range(rep[1])]
-    idx = [i for i, x in enumerate(rows) if x[0] >= window_tick] if drive else list(range(len(rows)))
+    idx = [i for i, x in enumerate(rows) if x[0] >= window_tick and (window_end is None or x[0] < window_end)] if drive else list(range(len(rows)))
     balrows = None
     if mem.has('fzx_bal_rows'):
         balrows = struct.unpack('>6144H', mem.raw(mem.sym['_fzx_bal_rows'], 2 * 6144))
@@ -996,6 +996,15 @@ class Gate:
                 elif host is not None:
                     self.host_check(name, mkv, mchk, host, full_final=False, sink=sink, against=host_label, mem=mem if scripted else None)
                 self.cadence_checks(name, frame_rows(mem, self.lim['race_window_tick']), sink)
+                if vsx is None and not scripted:
+                    # INFO (claude/practice-wl1, 2026-12-13): the same race scored over the Practice rows' window (ticks race_window_tick..practice
+                    # end_tick), so a Grand Prix row and its Practice row are compared like for like; the start crowd is not diluted by later laps.
+                    pw = frame_rows(mem, self.lim['race_window_tick'], window_end=self.practice_window()['end_tick'])
+                    ok_, prod_ = margin_ok(pw['critical_p99_raw'], self.lim)
+                    self.add('timing-pw', name, True, 'critical p99 %.4f ms x %s = %.4f ms over ticks %d..%d (%s the margin limit %s); mean %s, max %s, %d intervals' % (
+                        pw['critical_p99_raw'], self.lim['critical_margin'], prod_, self.lim['race_window_tick'], self.practice_window()['end_tick'],
+                        'within' if ok_ else 'OVER', self.lim['critical_budget_ms'], pw['critical'][0], pw['critical'][2], pw['intervals']),
+                        'INFO; MODELLED (Ymir)', info=True, sink=sink)
                 self.memory_checks(name, mem, mkv, sink)
                 self.fx_check(name, mem, sink)
                 self.roster_check(name, mem, sink)

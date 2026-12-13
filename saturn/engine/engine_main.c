@@ -1138,7 +1138,7 @@ static void field_stage(const fzx_engine_cam_t *cam) {
     PROF_MARK(vp);
     const unsigned ncars = fzx_field_cars(field_cars, fzx_drive_body());
 #if ENG_VS_LIVE && ENG_VS_COM2
-    for (unsigned i = 1; i < ncars && i <= FZX_VS_COM_COUNT; ++i) fzx_vs_com_pose(i - 1u, field_cars[i].pos, field_cars[i].basis);
+    for (unsigned i = 1; i < ncars && i <= 2u; ++i) fzx_vs_com_pose(i - 1u, field_cars[i].pos, field_cars[i].basis);
 #endif
 #if ENG_SND
     engine_snd_cars(fzx_drive_body(), field_cars, ncars);

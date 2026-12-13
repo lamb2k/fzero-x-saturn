@@ -1006,7 +1006,8 @@
    "kind": "practice",
    "script": "course_pr_p1.txt",
    "courses": [
-    "mute-city-2"
+    "mute-city-2",
+    "white-land-1"
    ],
    "player": 1,
    "tag": "p1",

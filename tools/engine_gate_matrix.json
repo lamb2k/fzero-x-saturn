@@ -1016,20 +1016,6 @@
    ]
   },
   {
-   "name": "practice-p3",
-   "image": "scenes-drv",
-   "kind": "practice",
-   "script": "course_pr_p3.txt",
-   "courses": [
-    "mute-city-2"
-   ],
-   "player": 3,
-   "tag": "p3",
-   "modes": [
-    "full"
-   ]
-  },
-  {
    "name": "gp-g34",
    "image": "scenes-gp",
    "kind": "guestgp",
@@ -1961,10 +1947,10 @@
    "name": "ctl-sd-grow",
    "check": "guestp",
    "how": "a copy of the observed families of the stock-player row whose rival hosts a guest (Fire Stingray: the guest on its fixed rival, Blue Falcon dropped): the fixture fails (both the guest and Blue Falcon must race)",
-   "image": "scenes-drv",
-   "kind": "practice",
-   "course": "mute-city-2",
-   "reuse": "practice-p3-mute-city-2",
+   "image": "scenes-gp",
+   "kind": "guestgp",
+   "course": null,
+   "reuse": "gp-p3",
    "player": 3,
    "mutate": "grow"
   },

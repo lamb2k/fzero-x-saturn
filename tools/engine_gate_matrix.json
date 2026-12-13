@@ -968,7 +968,8 @@
    "tag": "g34",
    "modes": [
     "full"
-   ]
+   ],
+   "fixed_image": true
   },
   {
    "name": "practice-g33",
@@ -984,7 +985,8 @@
    "tag": "g33",
    "modes": [
     "full"
-   ]
+   ],
+   "fixed_image": true
   },
   {
    "name": "practice-p0",
@@ -999,7 +1001,8 @@
    "tag": "p0",
    "modes": [
     "full"
-   ]
+   ],
+   "fixed_image": true
   },
   {
    "name": "gp-g34",

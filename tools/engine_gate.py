@@ -1801,7 +1801,7 @@ class Gate:
                         continue   # a row that names its courses (the Practice rows: the Jack Cup, whose HOST rows are frozen)
                     if c.get('only_run', r['name']) != r['name']:
                         continue   # a row that belongs to one run (the scripted player's rows: atkplay-*)
-                    rr = dict(r, name='%s-%s%s' % (r['kind'], r['tag'] + '-' if r.get('tag') else '', c.get('row', c['slug'])), course=c.get('row', c['slug']), image=c.get('image', r['image']))
+                    rr = dict(r, name='%s-%s%s' % (r['kind'], r['tag'] + '-' if r.get('tag') else '', c.get('row', c['slug'])), course=c.get('row', c['slug']), image=r['image'] if r.get('fixed_image') else c.get('image', r['image']))
                     jobs.append((rr, 'script', self.script_for(c.get('script', r['script']), c['index'], play=c.get('play'))))
                     if c.get('determinism') and mode == 'full':   # a VS row (claude/vs-build): two runs, identical tick trace, pixels, RAM and VRAM
                         jobs.append((dict(rr, name=rr['name'] + '.2', repeat=True), 'script', self.script_for(c.get('script', r['script']), c['index'], play=c.get('play'))))

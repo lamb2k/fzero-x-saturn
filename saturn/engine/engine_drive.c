@@ -1066,7 +1066,13 @@ void fzx_vs_step2(uint32_t n) {
     for (uint32_t k = 0; k < n && ticks2 < RACE_END_TICK; ++k) {
         uint16_t button = ticks2 >= RACE_START_TICK + delay ? N64_A : 0u;
         signed char sx = 0;
-        if (body2.intro == 0) sx = driver_stick_of(&body2);
+        if (body2.intro == 0) {
+#if E1_DRIVER == 2
+            sx = DRV_MODE == 2u ? fzx_drive_ahead(&course.track, &body2, 0.1f, &button) : driver_stick_of(&body2);   /* the scripted second human drives as the first (White Land 1 retires under R01) */
+#else
+            sx = driver_stick_of(&body2);
+#endif
+        }
 #if ENG_VS_LIVE
         if (boost && body2.intro == 0 && ticks2 % boost == 0u) button |= N64_B;
 #endif

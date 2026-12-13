@@ -130,7 +130,16 @@ volatile uint32_t fzx_e0_rsp_counts[FZX_RSPC_COUNTERS];
 #endif
 enum { E0_PROW_WORDS = 45u };
 uint16_t fzx_e0_prow[E0_PROW_ROWS][E0_PROW_WORDS];
-static void prow_fill(uint32_t index) {
+#ifndef E0_PROW_TICK0
+#define E0_PROW_TICK0 0u /* E4_PROW_TICK0 (Makefile): the table holds the rows from the first one shown at or after this tick on (windowed capture) */
+#endif
+uint32_t fzx_e0_prow_first = 0xffffffffu; /* the frame row of the table's first record */
+static void prow_fill(uint32_t frame_row, uint32_t shown_tick) {
+    if (fzx_e0_prow_first == 0xffffffffu) {
+        if (shown_tick < E0_PROW_TICK0) return;
+        fzx_e0_prow_first = frame_row;
+    }
+    const uint32_t index = frame_row - fzx_e0_prow_first;
     if (index >= E0_PROW_ROWS) return;
     uint16_t *r = fzx_e0_prow[index];
     const volatile uint32_t *t = (const volatile uint32_t *)((uintptr_t)fzx_rsp.ticks | CPU_CACHE_THROUGH);
@@ -2268,7 +2277,7 @@ bool fzx_race_frame(void) {
         row->slave_ticks = (uint16_t)(fzx_slave_road_busy_sum - fzx_e0_report[11]); /* this frame's slave job */
         fzx_e0_report[11] = fzx_slave_road_busy_sum;
 #if FZX_ROAD_STREAM_PHASES
-        if (row != &scratch_row) prow_fill(row_index);
+        if (row != &scratch_row) prow_fill(row_index, shown);
 #endif
 #if E0_POP_LOG
         if (row != &scratch_row && row_index < POP_ROWS)

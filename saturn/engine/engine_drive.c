@@ -1014,13 +1014,10 @@ static uint16_t prev_n64_2;
 static uint32_t ticks2;
 #if ENG_VS_LIVE
 volatile uint32_t fzx_vs_pad2_override;
-volatile int32_t fzx_vs_cfg2[8];   /* gate pokes: [4] the first human's driver starts late (ticks); [0] scripted start delay (ticks), [1] scripted boost period (0 none), [2] retire tick (0 none), [3] grid offset to the left (units; 0: 12 for a pad 2, none for the scripted machine) */
+volatile int32_t fzx_vs_cfg2[8];   /* gate pokes: [4] the first human's driver starts late (ticks); [0] scripted start delay (ticks), [1] scripted boost period (0 none), [2] retire tick (0 none), [3] grid offset to the left (units; 0: the second human takes its own grid place, grid2_place) */
 static FzxPadState pad_state2;
 static bool grid2_done;
 volatile uint32_t fzx_vs_grid2[4];   /* gate-visible: the first human's grid place, the second's, along-the-line and left shifts (units) */
-#ifndef FZX_VS_GRID_OFFSET
-#define FZX_VS_GRID_OFFSET 12 /* units to the left of the first machine at the grid */
-#endif
 const sh2z_vd_body_t *fzx_vs_body2(void) { return &body2; }
 uint32_t fzx_vs_ticks2(void) { return ticks2; }
 #endif
@@ -1042,8 +1039,11 @@ static void grid2_place(void) {
         for (unsigned c = 0; c < 3u; ++c) body2.pos[c] += (int32_t)(((int64_t)body2.body[2][c] * ((int64_t)fzx_vs_cfg2[3] << 16)) >> 30);
         return;
     }
-    if (!fzx_field_grid_src) {   /* no field grid (a build without it): beside the first machine as before */
-        for (unsigned c = 0; c < 3u; ++c) body2.pos[c] += (int32_t)(((int64_t)body2.body[2][c] * ((int64_t)FZX_VS_GRID_OFFSET << 16)) >> 30);
+    if (!fzx_field_grid_src) {   /* the humans alone (no COM: the field builds no grid): the next place back and the next column to the left, as the grid steps */
+        const int32_t ahead = -100, left = 100;
+        for (unsigned c = 0; c < 3u; ++c)
+            body2.pos[c] += (int32_t)(((int64_t)body2.body[0][c] * ((int64_t)ahead << 16) + (int64_t)body2.body[2][c] * ((int64_t)left << 16)) >> 30);
+        fzx_vs_grid2[0] = 0; fzx_vs_grid2[1] = 1; fzx_vs_grid2[2] = (uint32_t)ahead; fzx_vs_grid2[3] = (uint32_t)left;   /* nominal places 1 and 2 */
         return;
     }
     const int32_t pa = (int32_t)fzx_field_grid[0] - 1;

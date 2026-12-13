@@ -351,13 +351,25 @@ unsigned fzx_closeup_draw(vdp1_cmdt_t *commands, unsigned capacity, const fzx_vi
         state.model_pos[i] = fixed_to_float(b->pos[i], 16);
         for (unsigned j = 0; j < 3u; ++j) state.model_basis[i][j] = fixed_to_float(b->body[i][j], 30);
     }
+#if ENG_VS_LIVE
+    state.source_lod = (int)ENG_VS_LOD_OWN1;   /* VS Battle: the first human's own car in its view (the pack's LOD of the source number) */
+#endif
 #if defined(ENG_FX) && ENG_FX
     draw_player = true;
     const unsigned n = draw_state(commands, capacity, view, cam, bank, 0, t0);
     draw_player = false;
+#if ENG_VS_LIVE
+    state.source_lod = 1;
+#endif
+    return n;
+#else
+#if ENG_VS_LIVE
+    const unsigned n = draw_state(commands, capacity, view, cam, bank, 0, t0);
+    state.source_lod = 1;
     return n;
 #else
     return draw_state(commands, capacity, view, cam, bank, 0, t0);
+#endif
 #endif
 }
 

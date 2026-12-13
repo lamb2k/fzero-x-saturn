@@ -97,6 +97,13 @@ uint32_t fzx_atk_prof_row = FZX_ATK_PROF_ROWS;
 #define E1_RACE_TICKS 9000u
 #endif
 enum { RACE_START_TICK = 460u, RACE_END_TICK = 460u + E1_RACE_TICKS, CHECKPOINT_EVERY = 256u, CHECKPOINTS = 64u };
+#if ENG_VS_LIVE
+extern volatile int32_t fzx_vs_cfg2[8];
+/* gate poke fzx_vs_cfg2[4]: the first human's scripted driver starts this many ticks late (a scenario where the second finishes ahead) */
+#define P1_START (RACE_START_TICK + (fzx_vs_cfg2[4] > 0 ? (uint32_t)fzx_vs_cfg2[4] : 0u))
+#else
+#define P1_START RACE_START_TICK
+#endif
 #define N64_A 0x8000u
 #define N64_B 0x4000u
 
@@ -570,7 +577,7 @@ void fzx_drive_ahead_prepare(uint32_t req) {
     uint32_t k = 0, t = ticks;
     if (DRV_MODE) {
         for (; k < req && t < RACE_END_TICK; ++k, ++t) {
-            uint16_t button = t >= RACE_START_TICK ? N64_A : 0u;
+            uint16_t button = t >= P1_START ? N64_A : 0u;
             signed char sx = 0;
             if (b.intro == 0) {
 #if E1_DRIVER == 2
@@ -662,7 +669,7 @@ void fzx_drive_ahead_prepare(uint32_t req) {
     uint32_t k = 0, t = ticks;
     if (DRV_MODE) {
         for (; k < req && t < RACE_END_TICK; ++k, ++t) {
-            uint16_t button = t >= RACE_START_TICK ? N64_A : 0u;
+            uint16_t button = t >= P1_START ? N64_A : 0u;
             signed char sx = 0;
             if (b.intro == 0) {
 #if E1_DRIVER == 2
@@ -739,7 +746,7 @@ void fzx_drive_step(uint32_t n) {
     {
     if (DRV_MODE) {
         for (uint32_t k = 0; k < n && ticks < RACE_END_TICK; ++k) {
-            uint16_t button = ticks >= RACE_START_TICK ? N64_A : 0u;
+            uint16_t button = ticks >= P1_START ? N64_A : 0u;
             signed char sx = 0;
             if (body.intro == 0) {
 #if E1_DRIVER == 2
@@ -796,7 +803,7 @@ void fzx_drive_step(uint32_t n) {
                 continue;
             }
 #endif
-            uint16_t button = ticks >= RACE_START_TICK ? N64_A : 0u;
+            uint16_t button = ticks >= P1_START ? N64_A : 0u;
             signed char sx = 0;
             if (body.intro == 0) {
 #if E1_DRIVER == 2
@@ -1007,7 +1014,7 @@ static uint16_t prev_n64_2;
 static uint32_t ticks2;
 #if ENG_VS_LIVE
 volatile uint32_t fzx_vs_pad2_override;
-volatile int32_t fzx_vs_cfg2[4];   /* gate pokes: [0] scripted start delay (ticks), [1] scripted boost period (0 none), [2] retire tick (0 none), [3] grid offset to the left (units; 0: 12 for a pad 2, none for the scripted machine) */
+volatile int32_t fzx_vs_cfg2[8];   /* gate pokes: [4] the first human's driver starts late (ticks); [0] scripted start delay (ticks), [1] scripted boost period (0 none), [2] retire tick (0 none), [3] grid offset to the left (units; 0: 12 for a pad 2, none for the scripted machine) */
 static FzxPadState pad_state2;
 #ifndef FZX_VS_GRID_OFFSET
 #define FZX_VS_GRID_OFFSET 12 /* units to the left of the first machine at the grid */

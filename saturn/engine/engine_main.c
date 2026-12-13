@@ -134,12 +134,15 @@ uint16_t fzx_e0_prow[E0_PROW_ROWS][E0_PROW_WORDS];
 #define E0_PROW_TICK0 0u /* E4_PROW_TICK0 (Makefile): the table holds the rows from the first one shown at or after this tick on (windowed capture) */
 #endif
 uint32_t fzx_e0_prow_first = 0xffffffffu; /* the frame row of the table's first record */
+uint16_t fzx_rsp_qr[4][FZX_RSP_QMAX];
+volatile uint8_t fzx_rsp_qwin; /* set while the table has room: the per-quad outcome counts are kept (the window) */
 static void prow_fill(uint32_t frame_row, uint32_t shown_tick) {
     if (fzx_e0_prow_first == 0xffffffffu) {
         if (shown_tick < E0_PROW_TICK0) return;
         fzx_e0_prow_first = frame_row;
     }
     const uint32_t index = frame_row - fzx_e0_prow_first;
+    fzx_rsp_qwin = index + 1u < E0_PROW_ROWS;
     if (index >= E0_PROW_ROWS) return;
     uint16_t *r = fzx_e0_prow[index];
     const volatile uint32_t *t = (const volatile uint32_t *)((uintptr_t)fzx_rsp.ticks | CPU_CACHE_THROUGH);

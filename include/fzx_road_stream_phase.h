@@ -61,10 +61,17 @@ static inline void fzx_rsp_begin(void){
     for(unsigned i=0;i<FZX_RSPC_COUNTERS;++i)fzx_rsp.counts[i]=0;
     fzx_rsp.phase=FZX_RSP_EYE;fzx_rsp.last=fzx_rsp_now();
 }
+/* Per-quad outcome counts while fzx_rsp_qwin is set (windowed capture, engine_main.c): [0] culled by a shared outcode, [1] by winding,
+ * [2] by an empty clip, [3] reached piece construction (a diagnostic of what a bake could drop). */
+enum { FZX_RSP_QMAX = 2560u };
+extern uint16_t fzx_rsp_qr[4][FZX_RSP_QMAX];
+extern volatile uint8_t fzx_rsp_qwin;
+#define FZX_RSP_Q(id,r) do { if (fzx_rsp_qwin && (id) < FZX_RSP_QMAX) ++fzx_rsp_qr[r][id]; } while (0)
 #define FZX_RSP(p) fzx_rsp_set(FZX_RSP_##p)
 #define FZX_RSP_COUNT(c,n) (fzx_rsp.counts[FZX_RSPC_##c]+=(uint16_t)(n))
 #else
 #define FZX_RSP(p) ((void)0)
 #define FZX_RSP_COUNT(c,n) ((void)0)
+#define FZX_RSP_Q(id,r) ((void)0)
 #endif
 #endif

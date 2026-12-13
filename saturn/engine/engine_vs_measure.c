@@ -210,7 +210,25 @@ enum { VS_CAR_CMDS = 96u };
 #ifndef ENG_VS_LOD_OTHER
 #define ENG_VS_LOD_OTHER 5u
 #endif
-static vdp1_cmdt_t vs_car1[VS_CAR_CMDS], vs_car2[2u * VS_CAR_CMDS], vs_clip1;
+#ifndef ENG_VS_COM2
+#define ENG_VS_COM2 0       /* experiment (lane vs-gaps): the two COM cars in the second view as 3D poses, slots 6 and 7 (needs FZX_CLOSEUP_CARS 8) */
+#endif
+#ifndef ENG_VS_COM2_RANGE
+#define ENG_VS_COM2_RANGE 300   /* whole units from the second view's eye */
+#endif
+enum { VS_VIEW2_CARS = ENG_VS_COM2 ? 4u : 2u };
+static vdp1_cmdt_t vs_car1[VS_CAR_CMDS], vs_car2[VS_VIEW2_CARS * VS_CAR_CMDS], vs_clip1;
+#if ENG_VS_COM2
+static int32_t vs_com_pos[FZX_VS_COM_COUNT][3];
+static int16_t vs_com_basis[FZX_VS_COM_COUNT][3][3];
+static volatile uint32_t vs_com_seen;
+/* The master, with the field's cars of this frame (before the slave's kick): the COM cars' poses for the second view. */
+void fzx_vs_com_pose(unsigned i, const int32_t pos[3], const int16_t basis[3][3]) {
+    if (i >= FZX_VS_COM_COUNT) return;
+    memcpy(vs_com_pos[i], pos, sizeof(vs_com_pos[i])); memcpy(vs_com_basis[i], basis, sizeof(vs_com_basis[i]));
+    vs_com_seen |= 1u << i;
+}
+#endif
 static volatile unsigned vs_car1_n __uncached, vs_car2_n __uncached;
 /* The cars' job is shared as the effects' jobs are (dual-claim-1): the slave takes it after its track when it is idle first, else the
  * master at the point it would otherwise wait for the track. [0] built by the master, [1] by the slave, [2] master ticks, [3] slave ticks
@@ -240,6 +258,31 @@ static void vs_cars_build(void) {
     const unsigned c1 = fzx_closeup_draw_pose(vs_car1, VS_CAR_CMDS, &fzx_native_view, vs_cam1, bank, 3u, p2, b2);
     vs_car1_n = c1;
     if (cnt) { fzx_vs_cars_stat[5] += (uint16_t)(cpu_frt_count_get() - q); fzx_vs_cars_stat[8] += c1 ? 1u : 0u; ++fzx_vs_cars_stat[11]; }
+#if ENG_VS_COM2
+    /* the second view: every car in range, the farthest first (painter's order from this view's eye) */
+    unsigned n = 0;
+    {
+        const int32_t *ps[4] = { p1, p2, vs_com_pos[0], vs_com_pos[1] };
+        const int16_t (*bs[4])[3] = { b1, b2, vs_com_basis[0], vs_com_basis[1] };
+        const unsigned slot_of[4] = { 5u, 4u, 6u, 7u };
+        int64_t d[4]; unsigned order[4], cnt = 0;
+        const int64_t range = (int64_t)ENG_VS_COM2_RANGE * 256, range2 = range * range;
+        for (unsigned i = 0; i < 4u; ++i) {
+            d[i] = dist2(ps[i], fzx_vs_cam2.eye);
+            if (i >= 2u && (!(vs_com_seen & (1u << (i - 2u))) || d[i] > range2)) continue;
+            order[cnt++] = i;
+        }
+        for (unsigned a = 1; a < cnt; ++a) { const unsigned v = order[a]; unsigned b = a; while (b && d[order[b - 1]] < d[v]) { order[b] = order[b - 1]; --b; } order[b] = v; }
+        for (unsigned k = 0; k < cnt; ++k) {
+            const unsigned i = order[k];
+            fzx_closeup_lod = i == 1u ? ENG_VS_LOD_OWN : ENG_VS_LOD_OTHER;
+            q = cpu_frt_count_get();
+            const unsigned dn = fzx_closeup_draw_pose(vs_car2 + n, VS_CAR_CMDS, &fzx_vs_view2, &fzx_vs_cam2, bank, slot_of[i], ps[i], bs[i]);
+            if (fzx_vs_cfg[7] >= NEAR_TICK && i >= 2u) { fzx_vs_cars_stat[12] += (uint16_t)(cpu_frt_count_get() - q); fzx_vs_cars_stat[13] += dn ? 1u : 0u; }
+            n += dn;
+        }
+    }
+#else
     /* the second view: the farther machine first (painter's order from this view's eye) */
     const bool own_far = dist2(p2, fzx_vs_cam2.eye) > dist2(p1, fzx_vs_cam2.eye);
     unsigned n = 0;
@@ -251,6 +294,7 @@ static void vs_cars_build(void) {
         if (cnt) { fzx_vs_cars_stat[own ? 6 : 7] += (uint16_t)(cpu_frt_count_get() - q); fzx_vs_cars_stat[own ? 9 : 10] += dn ? 1u : 0u; }
         n += dn;
     }
+#endif
     vs_car2_n = n;
     memset(&vs_clip1, 0, sizeof(vs_clip1)); vdp1_cmdt_user_clip_coord_set(&vs_clip1);
     vs_clip1.cmd_xa = fzx_native_view.clip[0]; vs_clip1.cmd_ya = fzx_native_view.clip[1];

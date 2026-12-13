@@ -87,6 +87,7 @@ const sh2z_vd_body_t *fzx_vs_body2(void);
 unsigned fzx_vs_append(vdp1_cmdt_t *out, unsigned capacity);
 #if ENG_VS_LIVE
 void fzx_vs_cars_arm(void);
+void fzx_vs_com_pose(unsigned i, const int32_t pos[3], const int16_t basis[3][3]);   /* ENG_VS_COM2 */
 void fzx_vs_cars_master(void);
 void fzx_vs_cars_slave(void);
 extern volatile uint32_t fzx_vs_cars_stat[16];

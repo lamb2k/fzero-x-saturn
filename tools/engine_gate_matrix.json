@@ -1843,7 +1843,7 @@
    "name": "ctl-gp-other",
    "check": "guestp",
    "how": "a copy of the observed families with the other guest (Robotnik) left out of the field: the fixture fails",
-   "image": "scenes-drv",
+   "image": "scenes-drv-r03",
    "kind": "practice",
    "course": "white-land-1",
    "reuse": "practice-g34-white-land-1",

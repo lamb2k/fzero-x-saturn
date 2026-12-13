@@ -95,7 +95,20 @@ static bool draw_player;
  * engine_low_init() has copied the image down and zeroed it, first thing in main. */
 __attribute__((section(".bss.lowhost.closeup_tables")))
 #endif
-static fzx_vehicle_native_tables_t tables[2][FZX_CLOSEUP_CARS] __attribute__((aligned(32))); /* per bank, per slot */
+#if ENG_LOW_COLD
+#define LOWCOLD(n) __attribute__((section(".bss.lowcold." n)))
+#else
+#define LOWCOLD(n)
+#endif
+#if FZX_CLOSEUP_CARS > 6
+#define TABLE_SLOTS 6u
+LOWCOLD("closeup_tables_hi") static fzx_vehicle_native_tables_t tables_hi[2][FZX_CLOSEUP_CARS - 6] __attribute__((aligned(32)));
+#define TABLE_OF(b, s) ((s) < TABLE_SLOTS ? &tables[b][s] : &tables_hi[b][(s) - TABLE_SLOTS])
+#else
+#define TABLE_SLOTS FZX_CLOSEUP_CARS
+#define TABLE_OF(b, s) (&tables[b][s])
+#endif
+static fzx_vehicle_native_tables_t tables[2][TABLE_SLOTS] __attribute__((aligned(32))); /* per bank, per slot */
 static uint8_t *pixels, *shades[2][FZX_CLOSEUP_CARS];
 static uint16_t texture_ctrl, texture_pmod, solid_ctrl, solid_pmod;
 static RefMachine state;
@@ -139,11 +152,6 @@ static pack_id_t loaded;
 #if VS_P2
 /* The second human's pack (state of its own: metadata, work, draw state, palettes), in the low work RAM block (cold section: only two
  * poses a picture read it). The texels sit at the end of the region below the first pack's. Slots 3 and 4 use it when p2_ok. */
-#if ENG_LOW_COLD
-#define LOWCOLD(n) __attribute__((section(".bss.lowcold." n)))
-#else
-#define LOWCOLD(n)
-#endif
 enum { META2_MAX = 22528u, VS_P2_SLOTS = 0x18u };   /* the largest metadata of any pack is 22,088 B */
 LOWCOLD("vs_meta2") static uint32_t meta2[META2_MAX / 4u] __attribute__((aligned(32)));
 LOWCOLD("vs_pack2") static fzx_vehicle_pack_t pack2;
@@ -234,6 +242,9 @@ static uint32_t load_pack(const pack_id_t *id, const vdp1_vram_partitions_t *par
     memset(shades[0][0], 0, 2u * FZX_CLOSEUP_CARS * SHADE_BYTES);
     memset(&work, 0, sizeof(work));
     memset(tables, 0, sizeof(tables));
+#if FZX_CLOSEUP_CARS > 6
+    memset(tables_hi, 0, sizeof(tables_hi));
+#endif
 #if defined(ENG_FX) && ENG_FX
     pal_gen = 0; memset(table_gen, 0, sizeof(table_gen));
 #endif
@@ -303,6 +314,9 @@ void fzx_closeup_reset(void) {
     memset(shades[0][0], 0, 2u * FZX_CLOSEUP_CARS * SHADE_BYTES);
     memset(&work, 0, sizeof(work));
     memset(tables, 0, sizeof(tables));
+#if FZX_CLOSEUP_CARS > 6
+    memset(tables_hi, 0, sizeof(tables_hi));
+#endif
 #if VS_P2
     if (p2_ok) { memset(&work2, 0, sizeof(work2)); memset(base_pal2, 0, sizeof(base_pal2)); pal_gen2 = 0; }
 #endif
@@ -337,6 +351,9 @@ uint32_t fzx_closeup_load(const vdp1_vram_partitions_t *parts, uint32_t ceiling,
     memset(shades[0][0], 0, 2u * FZX_CLOSEUP_CARS * SHADE_BYTES);
     memset(&work, 0, sizeof(work));
     memset(tables, 0, sizeof(tables));
+#if FZX_CLOSEUP_CARS > 6
+    memset(tables_hi, 0, sizeof(tables_hi));
+#endif
 #if defined(ENG_FX) && ENG_FX
     pal_gen = 0; memset(table_gen, 0, sizeof(table_gen));
 #endif
@@ -408,7 +425,7 @@ static unsigned draw_state(vdp1_cmdt_t *commands, unsigned capacity, const fzx_v
         const int64_t r = ((int64_t)619924842 - (int64_t)view->rotation[2][i]) * 16383; /* 0.57735 Q30 */
         D_STATE.reflection[i] = (short)((r + (r >= 0 ? (1 << 29) : -(1 << 29))) / (1 << 30));
     }
-    D_WORK.tables = &tables[bank][slot];
+    D_WORK.tables = TABLE_OF(bank, slot);
     const fzx_vehicle_target_t target = {
         .commands = (uint32_t (*)[8])(void *)commands, .capacity = capacity, .pixels = D_PIX, .shades = shades[bank][slot],
         .palette_bytes = D_PALNOW, .gouraud_bytes = D_GOURNOW,
@@ -530,14 +547,14 @@ static void prewarm(void) {
 #if VS_P2
             const bool alt = slot_alt(s);
             fzx_vehicle_work_t *const wk = alt ? &work2 : &work;
-            wk->tables = &tables[b][s];
+            wk->tables = TABLE_OF(b, s);
             const fzx_vehicle_target_t target = {
                 .commands = (uint32_t (*)[8])(void *)scratch_cmd, .capacity = 1u, .pixels = alt ? pixels2 : pixels, .shades = shades[b][s],
                 .palette_bytes = alt ? loaded2.palette_bytes : PALETTE_NOW, .gouraud_bytes = alt ? loaded2.gouraud_bytes : GOURAUD_NOW,
                 .texture_ctrl = texture_ctrl, .texture_pmod = texture_pmod, .solid_ctrl = solid_ctrl, .solid_pmod = solid_pmod};
             if (!fzx_vehicle_native_prewarm(alt ? &pack2 : &pack, s ? (int)rival : 1, wk, &target)) ++fzx_ab_report[5];
 #else
-            work.tables = &tables[b][s];
+            work.tables = TABLE_OF(b, s);
             const fzx_vehicle_target_t target = {
                 .commands = (uint32_t (*)[8])(void *)scratch_cmd, .capacity = 1u, .pixels = pixels, .shades = shades[b][s],
                 .palette_bytes = PALETTE_NOW, .gouraud_bytes = GOURAUD_NOW,

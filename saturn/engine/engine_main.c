@@ -733,6 +733,9 @@ static volatile uint32_t stage_ready;
 #ifndef ENG_BAL_EARLY
 #define ENG_BAL_EARLY 0
 #endif
+#ifndef ENG_BAL_LEAVE_B
+#define ENG_BAL_LEAVE_B 0
+#endif
 #ifndef ENG_BAL_FORCE
 #define ENG_BAL_FORCE 0
 #endif
@@ -1295,8 +1298,15 @@ static void build(row_t *row, const fzx_engine_cam_t *cam, uint32_t tick, uint16
         const uint16_t sp2 = cpu_frt_count_get();
         fzx_bal_split[8] += (uint16_t)(sp1 - sp0); fzx_bal_split[9] += (uint16_t)(sp2 - sp1); ++fzx_bal_split[11];
 #if ENG_BAL_SPLIT == 1
+#if ENG_BAL_LEAVE_B
+        /* ENG_BAL_LEAVE_B (claude/practice-wl1): the master holds the job because the slave was still on its track when the master got here, so the
+         * slave will be the later CPU; it takes the second half (side B never waits for a claim nobody makes) and the master goes on to the wait.
+         * The output is the same on either CPU. The master's thief step below still takes the half when the slave holds the job. */
+        (void)sp2;
+#else
         if (bal_claim2.want_b == bf) ++fzx_bal_split[2];
         bal_b_mine = sh2z_claim_a(&bal_claim2, bf);
+#endif
 #elif ENG_BAL_SPLIT == 3
         bal_b_mine = true; /* control: the master always */
 #endif

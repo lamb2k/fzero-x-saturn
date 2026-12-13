@@ -680,7 +680,7 @@ static bool quad_body(draw_t *d,unsigned id,const vref_t vertices[4],unsigned fl
     const fzx_road_stream_nquad_t *nq,const uint8_t *q,const unsigned rows[4]){
     fzx_road_stream_draw_work_t *w=d->work;bool front=true,safe;
     for(unsigned i=0;i<4;++i)if(vertices[i]->outcode&SH2Z_OUT_NEAR)front=false;
-    if(classify(vertices,&safe)){++d->stats->culled;FZX_RSP_COUNT(CULL_OUT,1);return true;}
+    if(classify(vertices,&safe)){++d->stats->culled;FZX_RSP_COUNT(CULL_OUT,1);FZX_RSP_Q(id,0);return true;}
     FZX_RSP(QCULL);
     int n=4;
 #if FZX_ROAD_STREAM_FAST_CULL
@@ -703,15 +703,15 @@ static bool quad_body(draw_t *d,unsigned id,const vref_t vertices[4],unsigned fl
          n=sh2z_view_clip_guard_src_center_divu(d->hot->clip_out,&d->view,d->view.view.clip,d->hot->clip_in,4,0,10);}
         FZX_RSP(QCULL);if(n>0)FZX_RSP_COUNT(CLIP_CORNERS,n);
         if(n<0)return fail(d,FZX_RS_CLIP);
-        if(n<3){++d->stats->culled;FZX_RSP_COUNT(CULL_CLIP,1);return true;}
+        if(n<3){++d->stats->culled;FZX_RSP_COUNT(CULL_CLIP,1);FZX_RSP_Q(id,2);return true;}
     }
     {const sh2z_view_vertex_t *winding[SH2Z_VIEW_GUARD_MAX_OUT];
-     if(area(winding,corners_of(d->hot,vertices,safe,n,winding))>=0){++d->stats->culled;FZX_RSP_COUNT(CULL_WIND,1);return true;}}
+     if(area(winding,corners_of(d->hot,vertices,safe,n,winding))>=0){++d->stats->culled;FZX_RSP_COUNT(CULL_WIND,1);FZX_RSP_Q(id,1);return true;}}
 #if FZX_ROAD_STREAM_FAST_CULL
 culled_ok:
 #endif
 #if FZX_ROAD_STREAM_PHASES
-    d->alive=1;
+    d->alive=1;FZX_RSP_Q(id,3);
 #endif
     FZX_RSP(QUAD);
     if(flags&2u){const bool ok=piece(d,vertices,id,0,0,0,0,0,0,true);FZX_RSP(QPIECE);return ok;}

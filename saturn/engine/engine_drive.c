@@ -2666,6 +2666,15 @@ void fzx_drive_hud_prepare(void) {
 }
 
 #else
+/* "%*lu" / "%0*lu" of an unsigned value without printf: the width pads on the left, a longer value prints whole. */
+static char *hud1_u(char *p, uint32_t v, unsigned width, char pad) {
+    char t[10]; unsigned n = 0;
+    do { const uint32_t q = v < 16384u ? (v * 6554u) >> 16 : v / 10u; t[n++] = (char)('0' + (v - q * 10u)); v = q; } while (v && n < sizeof(t));
+    while (width > n) { *p++ = pad; --width; }
+    while (n) *p++ = t[--n];
+    return p;
+}
+static char *hud1_s(char *p, const char *s) { while (*s) *p++ = *s++; return p; }
 static char hud_str[3][48];
 static uint32_t hud_ready;
 void fzx_drive_hud_prepare(void) {
@@ -2674,9 +2683,12 @@ void fzx_drive_hud_prepare(void) {
     const uint32_t laps = (uint32_t)course.track.laps;
     uint32_t lap = (uint32_t)(body.laps_done > 0 ? body.laps_done : 1);
     if (lap > laps) lap = laps;
-    snprintf(hud_str[0], sizeof(hud_str[0]), "[2;2H%4lu KM/H  LAP %lu/%lu  %lu'%02lu\"%02lu ", (unsigned long)kmh, (unsigned long)lap,
-             (unsigned long)laps, (unsigned long)(ms / 60000u), (unsigned long)((ms / 1000u) % 60u),
-             (unsigned long)((ms / 10u) % 100u));
+    {   /* The same bytes as snprintf("\033[2;2H%4lu KM/H  LAP %lu/%lu  %lu'%02lu\"%02lu ", ...) without printf (claude/practice-wl1; the VS HUD's formatter, ENG_VS_LIVE above, does the same). */
+        char *p = hud_str[0];
+        *p++ = '\033'; p = hud1_s(p, "[2;2H"); p = hud1_u(p, kmh, 4, ' '); p = hud1_s(p, " KM/H  LAP ");
+        p = hud1_u(p, lap, 0, ' '); *p++ = '/'; p = hud1_u(p, laps, 0, ' '); p = hud1_s(p, "  "); p = hud1_u(p, ms / 60000u, 0, ' '); *p++ = '\'';
+        p = hud1_u(p, (ms / 1000u) % 60u, 2, '0'); *p++ = '"'; p = hud1_u(p, (ms / 10u) % 100u, 2, '0'); *p++ = ' '; *p = 0;
+    }
     if (body.flags & SH2Z_VD_FINISHED) snprintf(hud_str[1], sizeof(hud_str[1]), "[4;14HFINISH");
 #if ENG_COUNTDOWN
     /* The original's sign draws the countdown (engine_countdown.c); the text digits stay only when its charts did not load, on the
@@ -2685,7 +2697,7 @@ void fzx_drive_hud_prepare(void) {
 #else
     else if (body.intro > 0) snprintf(hud_str[1], sizeof(hud_str[1]), "[4;14H%s", body.intro > 180 ? "      " : body.intro > 120 ? "  3   " : body.intro > 60 ? "  2   " : "  1   ");
 #endif
-    else snprintf(hud_str[1], sizeof(hud_str[1]), "[4;14H      ");
+    else { char *q = hud_str[1]; *q++ = '\033'; q = hud1_s(q, "[4;14H      "); *q = 0; }
     hud_ready = 1u;
 }
 

@@ -2040,6 +2040,33 @@
    "script": "vs-ctl-unpub.txt"
   },
   {
+   "name": "ctl-vs-p2same",
+   "check": "vs",
+   "how": "the second human picks the first one's machine (the first pack serves both): the check for its own pack fails",
+   "image": "scenes-vs",
+   "kind": "course",
+   "course": "vs-mute-city-2",
+   "script": "vs-ctl-p2same.txt"
+  },
+  {
+   "name": "ctl-vs-nohudfont",
+   "check": "vs",
+   "how": "the HUD font outline left out (fzx_vs_ctl bit 2): the outline check fails",
+   "image": "scenes-vs",
+   "kind": "course",
+   "course": "vs-mute-city-2",
+   "script": "vs-ctl-nohudfont.txt"
+  },
+  {
+   "name": "ctl-vs-grid",
+   "check": "vs",
+   "how": "a gate poke puts the second human beside the first (grid offset poke): no grid place of its own, the check fails",
+   "image": "scenes-vs",
+   "kind": "course",
+   "course": "vs-mute-city-2",
+   "script": "vs-ctl-grid.txt"
+  },
+  {
    "name": "ctl-vs-stale",
    "check": "vs",
    "how": "a completed snapshot of the previous run (run_id one behind): the VS result check fails",

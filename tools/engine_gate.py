@@ -739,6 +739,18 @@ class Gate:
                  'the second human is not ahead (places %d / %d, %d / %d ms)' % (rows[0]['place'], rows[1]['place'], rows[0]['ms'], rows[1]['ms']))
         if expect.get('machines'):
             need([r['machine'] for r in rows] == expect['machines'], 'machines %s, want %s' % ([r['machine'] for r in rows], expect['machines']))
+        # lane vs-gaps: the second human draws its own machine (a pack of its own beside the first's), the HUD font carries its outline while the race
+        # draws (and is the plain font again after), and the second human stands on a grid place of its own.
+        if mem.has('fzx_vs_p2pack'):
+            pk = mem.words('fzx_vs_p2pack', 8)
+            want = (expect.get('machines') or [0, 1])[1]
+            need(pk[0] == 1 and pk[1] == want, "the second human's own pack: loaded %d for machine %d, want machine %d" % (pk[0], pk[1], want))
+        if mem.has('fzx_vs_hudfont'):
+            hf = mem.words('fzx_vs_hudfont', 2)
+            need(hf[0] >= 1 and hf[1] == hf[0], 'HUD outline written %d times, plain font restored %d times' % (hf[0], hf[1]))
+        if mem.has('fzx_vs_grid2'):
+            g = mem.words('fzx_vs_grid2', 4)
+            need(g[0] != g[1] and (g[2] or g[3]), 'second human not on its own grid place (places %d / %d, shifts %d / %d)' % (g[0], g[1], g[2], g[3]))
         self.add('vs', name, ok, 'run %d, %d entrants, human 1: %s place %d %d ms; human 2: %s place %d %d ms' % (
             run_id, entrants, {1: 'finished', 2: 'retired', 3: 'quit'}.get(rows[0]['status'], '?'), rows[0]['place'], rows[0]['ms'],
             {1: 'finished', 2: 'retired', 3: 'quit'}.get(rows[1]['status'], '?'), rows[1]['place'], rows[1]['ms']), '; '.join(notes), sink=sink)

@@ -1700,8 +1700,12 @@ vdp1_cmdt_t *fzx_race_list(unsigned *count, unsigned *capacity) {
  * which the font does not use and which is set to black here. The font is reloaded when the race lets go, so every menu keeps its own letters.
  * The glyph data is NBG3's pattern block (VDP2_MAP.md: VRAM 0x7c000, one 32 B cell per character code). The transform is idempotent. */
 enum { VS_FONT_CELLS = 255u, VS_SHADOW = 1u };
+extern volatile uint32_t fzx_vs_ctl;   /* engine_vs.c, gate pokes: bit 2 leaves the font plain (a control of the outline check) */
+volatile uint32_t fzx_vs_hudfont[2];   /* gate-visible: [0] times the outline was written, [1] times the plain font was restored */
 static void vs_hud_font(bool shadow) {
-    if (!shadow) { dbgio_dev_font_load(); return; }
+    if (!shadow) { dbgio_dev_font_load(); ++fzx_vs_hudfont[1]; return; }
+    if (fzx_vs_ctl & 4u) return;
+    ++fzx_vs_hudfont[0];
     volatile uint32_t *const cell = (volatile uint32_t *)0x25E7C000u;
     *(volatile uint16_t *)VDP2_CRAM_MODE_1_OFFSET(0, 0, 1008u + VS_SHADOW) = 0x8000u;   /* palette 63, value 1: black */
     for (unsigned c = 0; c < VS_FONT_CELLS; ++c) {

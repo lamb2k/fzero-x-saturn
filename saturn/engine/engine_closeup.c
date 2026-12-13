@@ -91,24 +91,26 @@ static uint32_t pal_gen, table_gen[2][FZX_CLOSEUP_CARS];
 static bool draw_player;
 #endif
 #if ENG_LOW_COLD
-/* Also the host of the low work RAM block's load image (engine_low.x .bsshost): written only after
- * engine_low_init() has copied the image down and zeroed it, first thing in main. */
-__attribute__((section(".bss.lowhost.closeup_tables")))
-#endif
-#if ENG_LOW_COLD
 #define LOWCOLD(n) __attribute__((section(".bss.lowcold." n)))
 #else
 #define LOWCOLD(n)
 #endif
 #if FZX_CLOSEUP_CARS > 6
 #define TABLE_SLOTS 6u
-LOWCOLD("closeup_tables_hi") static fzx_vehicle_native_tables_t tables_hi[2][FZX_CLOSEUP_CARS - 6] __attribute__((aligned(32)));
 #define TABLE_OF(b, s) ((s) < TABLE_SLOTS ? &tables[b][s] : &tables_hi[b][(s) - TABLE_SLOTS])
 #else
 #define TABLE_SLOTS FZX_CLOSEUP_CARS
 #define TABLE_OF(b, s) (&tables[b][s])
 #endif
+#if ENG_LOW_COLD
+/* Also the host of the low work RAM block's load image (engine_low.x .bsshost): written only after
+ * engine_low_init() has copied the image down and zeroed it, first thing in main. */
+__attribute__((section(".bss.lowhost.closeup_tables")))
+#endif
 static fzx_vehicle_native_tables_t tables[2][TABLE_SLOTS] __attribute__((aligned(32))); /* per bank, per slot */
+#if FZX_CLOSEUP_CARS > 6
+LOWCOLD("closeup_tables_hi") static fzx_vehicle_native_tables_t tables_hi[2][FZX_CLOSEUP_CARS - 6] __attribute__((aligned(32)));
+#endif
 static uint8_t *pixels, *shades[2][FZX_CLOSEUP_CARS];
 static uint16_t texture_ctrl, texture_pmod, solid_ctrl, solid_pmod;
 static RefMachine state;

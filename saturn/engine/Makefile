@@ -626,9 +626,9 @@ $(error ENG_BAL_SPLIT needs ENG_BAL_CLOUDS=2)
 endif
 endif
 # ENG_BAL_LEAVE_B (claude/practice-wl1; needs ENG_BAL_SPLIT=1): when the master holds the cloud job it leaves the second half of the fade bands to the
-#   slave, which is the later CPU in the frames where the master got there first; =0 is the master's try-claim as before (the control).
-ENG_BAL_LEAVE_B ?= $(if $(filter 1,$(ENG_BAL_SPLIT)),1,0)
-SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_BAL_LEAVE_B)),-lvb,)
+#   slave unless the master waited for the track on the last picture; the value is that wait in master FRT units (170 = 0.2 ms), 0 is the master's try-claim as before (the control).
+ENG_BAL_LEAVE_B ?= $(if $(filter 1,$(ENG_BAL_SPLIT)),170,0)
+SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(ENG_BAL_LEAVE_B)),-lvb$(ENG_BAL_LEAVE_B),)
 BAL_SWITCHES := $(ENG_BAL_CLOUDS)$(ENG_BAL_EARLY)$(ENG_BAL_FORCE)$(ENG_BAL_HASH)$(ENG_BAL_PREWARM)
 EMIT_SWITCHES := $(E2_EMIT_PROF)$(E2_EMIT_HINT)$(E2_EMIT_CMD)$(E2_EMIT_SHADOW)$(E2_EMIT_POSE)$(E2_EMIT_SETUP)$(E2_EMIT_LINK)$(E2_EMIT_CULL)$(E2_EMIT_YAW)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(subst 0,,$(EMIT_SWITCHES))),-em$(EMIT_SWITCHES),)

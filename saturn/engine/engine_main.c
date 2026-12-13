@@ -914,14 +914,38 @@ static volatile uint32_t fx_tag __uncached, fx_done[FZX_FX_JOBS] __uncached;
 static bool fx_mine[FZX_FX_JOBS];
 #endif
 #if FZX_E1_DRIVE
+#if E2_PROF
+/* Diagnostic (E2_PROF=1): the slave's part after its road job, per frame row, master FRT units: [0] wait for the staging, [1] sprite fills,
+ * [2] clouds (bal_slave), [3] effect jobs, [4] total, [5] FRT at entry (slave's own clock, low 16 bits, DIV_128). */
+#if ENG_LOW_COLD
+__attribute__((section(".bss.lowcold.sl_prof")))
+#endif
+uint16_t fzx_sl_prof[2048][6];
+#define SLP(k, v) do { const uint16_t n_ = cpu_frt_count_get(); if (slr < 2048u) fzx_sl_prof[slr][k] = (uint16_t)((uint16_t)(n_ - (v)) * slr_ratio); (v) = n_; } while (0)
+#endif
 void fzx_engine_slave_after(void) {
+#if E2_PROF
+    const uint32_t slr = bal_row < 2048u ? bal_row : 2048u;
+    const uint8_t slr_cks = *(volatile uint8_t *)0xfffffe92u & 3u;
+    const uint16_t slr_ratio = slr_cks == 0 ? 16u : slr_cks == 1 ? 4u : 1u;
+    uint16_t slp = cpu_frt_count_get(); const uint16_t slp0 = slp;
+#endif
 #if E1_FIELD && E2_EARLY
     /* The master stages the cars (and queues their fills) after the kick: wait for it. */
     while (!STAGE_READY) {}
 #endif
+#if E2_PROF
+    SLP(0, slp);
+#endif
     fzx_drive_slave_fill();
+#if E2_PROF
+    SLP(1, slp);
+#endif
 #if ENG_BAL_CLOUDS
     bal_slave();
+#endif
+#if E2_PROF
+    SLP(2, slp);
 #endif
 #if ENG_FX && E1_FIELD && E2_EARLY
     {
@@ -934,6 +958,10 @@ void fzx_engine_slave_after(void) {
             fx_done[j] = tag;
         }
     }
+#endif
+#if E2_PROF
+    SLP(3, slp);
+    if (slr < 2048u) fzx_sl_prof[slr][4] = (uint16_t)((uint16_t)(slp - slp0) * slr_ratio);
 #endif
 #if ENG_VS_LIVE
     fzx_vs_cars_slave(); /* the humans' 3D cars, if the master has not taken them (engine_vs_measure.c) */

@@ -1842,7 +1842,12 @@ static const sh2z_rspr_set_t *roster_find(const uint8_t *pak, const char key[8],
 #error "ENG_GUEST_RIVAL needs ENG_ROSTER=1"
 #endif
 static int32_t rival_family(uint32_t id) {
-    return (int32_t)fzx_guest_machine(id, (uint32_t)CSEL(field,fzx_rivals_field)[id][5]);
+#if ENG_SCENES
+    const uint32_t player = fzx_session.machine_id; /* a guest the player picked is not also a rival */
+#else
+    const uint32_t player = 0xFFu;
+#endif
+    return (int32_t)fzx_guest_machine(player, id, (uint32_t)CSEL(field,fzx_rivals_field)[id][5]);
 }
 #define RIVAL_FAMILY(id) rival_family(id)
 #define RIVAL_MACHINE(id, fam) ((int32_t)CSEL(field,fzx_rivals_field)[id][5])

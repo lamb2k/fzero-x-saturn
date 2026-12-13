@@ -382,6 +382,36 @@
    "kind": "scenes",
    "note": "scenes, driver, roster LOAD self-check on (the diagnostic image: its 60 KiB buffer is in low work RAM); never shipped",
    "sound": true
+  },
+  "scenes-vs": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
+    "E1_DRIVER=1",
+    "ENG_GATE_COURSE=1",
+    "ENG_VS_LIVE=1",
+    "E1_FIELD=2",
+    "E0_CHUNK_CAP=18"
+   ],
+   "kind": "scenes",
+   "note": "VS Battle race image (claude/vs-build): two live views, two humans and two COM (E1_FIELD=2), chunk cap 18; the scenes-drv driver for the first human",
+   "sound": false
+  },
+  "scenes-vs-r03": {
+   "vars": [
+    "FZX_E1_DRIVE=1",
+    "ENG_SCENES=1",
+    "FZX_MENU_UNLOCK_ALL=1",
+    "E1_DRIVER=2",
+    "ENG_GATE_COURSE=1",
+    "ENG_VS_LIVE=1",
+    "E1_FIELD=2",
+    "E0_CHUNK_CAP=18"
+   ],
+   "kind": "scenes",
+   "note": "VS Battle race image (claude/vs-build): two live views, two humans and two COM (E1_FIELD=2), chunk cap 18; the scenes-drv driver for the first human",
+   "sound": false
   }
  },
  "identity": {
@@ -559,7 +589,10 @@
    "index": 0,
    "tubes": false,
    "only_run": "atkplay-*",
-   "play": [500, 1],
+   "play": [
+    500,
+    1
+   ],
    "host_args": "--play 500,1"
   },
   {
@@ -568,7 +601,10 @@
    "index": 0,
    "tubes": false,
    "only_run": "atkplay-*",
-   "play": [500, 2],
+   "play": [
+    500,
+    2
+   ],
    "host_args": "--play 500,2"
   },
   {
@@ -577,7 +613,10 @@
    "index": 2,
    "tubes": true,
    "only_run": "atkplay-*",
-   "play": [500, 1],
+   "play": [
+    500,
+    1
+   ],
    "host_args": "--play 500,1"
   },
   {
@@ -586,8 +625,93 @@
    "index": 2,
    "tubes": true,
    "only_run": "atkplay-*",
-   "play": [500, 2],
+   "play": [
+    500,
+    2
+   ],
    "host_args": "--play 500,2"
+  },
+  {
+   "slug": "mute-city-2",
+   "index": 9,
+   "row": "vs-mute-city-2",
+   "tubes": false,
+   "image": "scenes-vs",
+   "only_run": "course-*",
+   "vs": {},
+   "determinism": true
+  },
+  {
+   "slug": "sand-ocean-1",
+   "index": 2,
+   "row": "vs-sand-ocean-1",
+   "tubes": true,
+   "image": "scenes-vs",
+   "only_run": "course-*",
+   "vs": {}
+  },
+  {
+   "slug": "white-land-1",
+   "index": 11,
+   "row": "vs-white-land-1",
+   "tubes": false,
+   "image": "scenes-vs-r03",
+   "only_run": "course-*",
+   "vs": {}
+  },
+  {
+   "slug": "mute-city-2",
+   "index": 9,
+   "row": "vs-p2ahead",
+   "tubes": false,
+   "image": "scenes-vs",
+   "only_run": "course-*",
+   "vs": {
+    "p2_ahead": true
+   },
+   "script": "vs-p2ahead.txt"
+  },
+  {
+   "slug": "mute-city-2",
+   "index": 9,
+   "row": "vs-retire",
+   "tubes": false,
+   "image": "scenes-vs",
+   "only_run": "course-*",
+   "vs": {
+    "states": [
+     1,
+     2
+    ]
+   },
+   "script": "vs-retire.txt"
+  },
+  {
+   "slug": "mute-city-2",
+   "index": 9,
+   "row": "vs-guests",
+   "tubes": false,
+   "image": "scenes-vs",
+   "only_run": "course-*",
+   "vs": {
+    "machines": [
+     33,
+     33
+    ]
+   },
+   "script": "vs-guests.txt"
+  },
+  {
+   "slug": "mute-city-2",
+   "index": 9,
+   "row": "vs-comoff",
+   "tubes": false,
+   "image": "scenes-vs",
+   "only_run": "course-*",
+   "vs": {
+    "entrants": 2
+   },
+   "script": "vs-comoff.txt"
   }
  ],
  "runs": [
@@ -1427,7 +1551,10 @@
    "course": "mute-city-1-aside",
    "host_course": "mute-city-1-aspin",
    "script": "course_play.txt",
-   "play": [500, 1]
+   "play": [
+    500,
+    1
+   ]
   },
   {
    "name": "ctl-play-off",
@@ -1438,7 +1565,10 @@
    "course": "mute-city-1-aside",
    "host_course": "mute-city-1-aside",
    "script": "course_play.txt",
-   "play": [500, 0]
+   "play": [
+    500,
+    0
+   ]
   },
   {
    "name": "ctl-play-late",
@@ -1449,7 +1579,10 @@
    "course": "mute-city-1-aspin",
    "host_course": "mute-city-1-aspin",
    "script": "course_play.txt",
-   "play": [560, 2]
+   "play": [
+    560,
+    2
+   ]
   },
   {
    "name": "ctl-wait",
@@ -1896,6 +2029,24 @@
    "kind": "death",
    "reuse": "death-natural",
    "mutate": "noref"
+  },
+  {
+   "name": "ctl-vs-unpublished",
+   "check": "vs",
+   "how": "an unfinished current snapshot (published stays 0): the VS result check fails",
+   "image": "scenes-vs",
+   "kind": "course",
+   "course": "vs-mute-city-2",
+   "script": "vs-ctl-unpub.txt"
+  },
+  {
+   "name": "ctl-vs-stale",
+   "check": "vs",
+   "how": "a completed snapshot of the previous run (run_id one behind): the VS result check fails",
+   "image": "scenes-vs",
+   "kind": "course",
+   "course": "vs-mute-city-2",
+   "script": "vs-ctl-stale.txt"
   }
  ],
  "regenerate": [

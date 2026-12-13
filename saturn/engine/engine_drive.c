@@ -10,6 +10,7 @@
 #include "engine_ghost.h"
 #endif
 #include "engine_drive.h"
+#include "engine_vs_measure.h"
 #include "engine_atk_prof.h"
 #ifndef ENG_COUNTDOWN
 #define ENG_COUNTDOWN 0
@@ -96,6 +97,13 @@ uint32_t fzx_atk_prof_row = FZX_ATK_PROF_ROWS;
 #define E1_RACE_TICKS 9000u
 #endif
 enum { RACE_START_TICK = 460u, RACE_END_TICK = 460u + E1_RACE_TICKS, CHECKPOINT_EVERY = 256u, CHECKPOINTS = 64u };
+#if ENG_VS_LIVE
+extern volatile int32_t fzx_vs_cfg2[8];
+/* gate poke fzx_vs_cfg2[4]: the first human's scripted driver starts this many ticks late (a scenario where the second finishes ahead) */
+#define P1_START (RACE_START_TICK + (fzx_vs_cfg2[4] > 0 ? (uint32_t)fzx_vs_cfg2[4] : 0u))
+#else
+#define P1_START RACE_START_TICK
+#endif
 #define N64_A 0x8000u
 #define N64_B 0x4000u
 
@@ -569,7 +577,7 @@ void fzx_drive_ahead_prepare(uint32_t req) {
     uint32_t k = 0, t = ticks;
     if (DRV_MODE) {
         for (; k < req && t < RACE_END_TICK; ++k, ++t) {
-            uint16_t button = t >= RACE_START_TICK ? N64_A : 0u;
+            uint16_t button = t >= P1_START ? N64_A : 0u;
             signed char sx = 0;
             if (b.intro == 0) {
 #if E1_DRIVER == 2
@@ -661,7 +669,7 @@ void fzx_drive_ahead_prepare(uint32_t req) {
     uint32_t k = 0, t = ticks;
     if (DRV_MODE) {
         for (; k < req && t < RACE_END_TICK; ++k, ++t) {
-            uint16_t button = t >= RACE_START_TICK ? N64_A : 0u;
+            uint16_t button = t >= P1_START ? N64_A : 0u;
             signed char sx = 0;
             if (b.intro == 0) {
 #if E1_DRIVER == 2
@@ -738,7 +746,7 @@ void fzx_drive_step(uint32_t n) {
     {
     if (DRV_MODE) {
         for (uint32_t k = 0; k < n && ticks < RACE_END_TICK; ++k) {
-            uint16_t button = ticks >= RACE_START_TICK ? N64_A : 0u;
+            uint16_t button = ticks >= P1_START ? N64_A : 0u;
             signed char sx = 0;
             if (body.intro == 0) {
 #if E1_DRIVER == 2
@@ -795,7 +803,7 @@ void fzx_drive_step(uint32_t n) {
                 continue;
             }
 #endif
-            uint16_t button = ticks >= RACE_START_TICK ? N64_A : 0u;
+            uint16_t button = ticks >= P1_START ? N64_A : 0u;
             signed char sx = 0;
             if (body.intro == 0) {
 #if E1_DRIVER == 2
@@ -856,6 +864,12 @@ void fzx_drive_step(uint32_t n) {
     }
 #if ENG_PHYS_AHEAD
     ahead.valid = 0;
+#endif
+#endif
+#if ENG_VS_MEASURE
+    fzx_vs_step2(n);
+#if ENG_VS_LIVE
+    fzx_vs_update();
 #endif
 #endif
     fzx_e1_report[0] = ticks; fzx_e1_report[1] = (uint32_t)body.laps_done; fzx_e1_report[2] = (uint32_t)body.race_time;
@@ -988,6 +1002,102 @@ void fzx_drive_camera(fzx_engine_cam_t *cam, const fzx_engine_cam_t *lens) {
     uint32_t limited = 0;
     camera_of(cam, lens, &body, &limited);
     fzx_e1_roll_limited += limited;
+}
+#endif
+#if ENG_VS_MEASURE
+/* ENG_VS_MEASURE (gate only) / ENG_VS_LIVE: the second player's machine, stepped after the first each frame without contact, effects,
+ * sound or the field (its physics step is the cost measured). Gate only: scripted by the same driver as the first, ENG_VS_DELAY ticks
+ * after the first leaves the grid. ENG_VS_LIVE: pad 2 drives it (fzx_vs_pad2_override pokes a pad word, bit 16 set: the gate's
+ * scripts), the scripted driver only while no pad 2 is connected. */
+static sh2z_vd_body_t body2;
+static uint16_t prev_n64_2;
+static uint32_t ticks2;
+#if ENG_VS_LIVE
+volatile uint32_t fzx_vs_pad2_override;
+volatile int32_t fzx_vs_cfg2[8];   /* gate pokes: [4] the first human's driver starts late (ticks); [0] scripted start delay (ticks), [1] scripted boost period (0 none), [2] retire tick (0 none), [3] grid offset to the left (units; 0: 12 for a pad 2, none for the scripted machine) */
+static FzxPadState pad_state2;
+#ifndef FZX_VS_GRID_OFFSET
+#define FZX_VS_GRID_OFFSET 12 /* units to the left of the first machine at the grid */
+#endif
+const sh2z_vd_body_t *fzx_vs_body2(void) { return &body2; }
+uint32_t fzx_vs_ticks2(void) { return ticks2; }
+#endif
+void fzx_vs_p2_reset(void) {
+    body2 = course.start; prev_n64_2 = 0; ticks2 = 0;
+#if ENG_VS_LIVE
+    memset(&pad_state2, 0, sizeof(pad_state2));
+    /* The grid: the second machine to the left of the first (the body frame's left row, Q30). */
+    {   /* a person on pad 2 starts beside the first machine; the gate's scripted second machine (no pad 2) starts on the same spot unless poked (cfg2[3]) */
+        smpc_peripheral_digital_t dg = {0};
+        smpc_peripheral_digital_port(2, &dg);
+        const int32_t off = fzx_vs_cfg2[3] ? fzx_vs_cfg2[3] : (dg.connected ? FZX_VS_GRID_OFFSET : 0);
+        for (unsigned c = 0; c < 3u; ++c) body2.pos[c] += (int32_t)(((int64_t)body2.body[2][c] * ((int64_t)off << 16)) >> 30);
+    }
+#endif
+}
+void fzx_vs_step2(uint32_t n) {
+    if (!ENG_VS_SECOND) return;
+    const uint16_t q0 = cpu_frt_count_get();
+    const uint32_t t_in = ticks;
+#if ENG_VS_LIVE
+    uint16_t pad = 0; bool padded = false;
+    {
+        const uint32_t o = fzx_vs_pad2_override;
+        if (o & 0x10000u) { pad = (uint16_t)o; padded = true; }
+        else {
+            smpc_peripheral_digital_t dg = {0};
+            smpc_peripheral_digital_port(2, &dg);
+            if (dg.connected) { pad = dg.pressed.raw; padded = true; }
+        }
+    }
+    const uint32_t delay = (uint32_t)(fzx_vs_cfg2[0] > 0 ? fzx_vs_cfg2[0] : 0), boost = (uint32_t)(fzx_vs_cfg2[1] > 0 ? fzx_vs_cfg2[1] : 0);
+    if (padded) {
+        sh2z_vd_input_t in;
+        fzx_phys_pad(&pad_state2, pad, &in);
+        for (uint32_t k = 0; k < n && ticks2 < RACE_END_TICK; ++k) {
+            fzx_phys_step(&course, &body2, &fzx_phys_rules, &in);
+            in.pressed = 0; in.released = 0; /* one edge per press: the later ticks hold */
+            ++ticks2;
+        }
+    } else
+#else
+    const uint32_t delay = ENG_VS_DELAY;
+#endif
+    for (uint32_t k = 0; k < n && ticks2 < RACE_END_TICK; ++k) {
+        uint16_t button = ticks2 >= RACE_START_TICK + delay ? N64_A : 0u;
+        signed char sx = 0;
+        if (body2.intro == 0) {
+#if E1_DRIVER == 2
+            sx = DRV_MODE == 2u ? fzx_drive_ahead(&course.track, &body2, 0.1f, &button) : driver_stick_of(&body2);   /* the scripted second human drives as the first (White Land 1 retires under R01) */
+#else
+            sx = driver_stick_of(&body2);
+#endif
+        }
+#if ENG_VS_LIVE
+        if (boost && body2.intro == 0 && ticks2 % boost == 0u) button |= N64_B;
+#endif
+        sh2z_vd_input_t in;
+        in.held = fzx_phys_buttons_n64(button);
+        in.pressed = fzx_phys_buttons_n64((uint16_t)((prev_n64_2 ^ button) & button));
+        in.released = fzx_phys_buttons_n64((uint16_t)((prev_n64_2 ^ button) & prev_n64_2));
+        in.stick_x = sx; in.stick_y = 0;
+        prev_n64_2 = button;
+        fzx_phys_step(&course, &body2, &fzx_phys_rules, &in);
+        ++ticks2;
+    }
+#if ENG_VS_LIVE
+    if (fzx_vs_cfg2[2] > 0 && ticks2 >= (uint32_t)fzx_vs_cfg2[2] && !(body2.flags & SH2Z_VD_FINISHED)) {   /* gate: a human retirement */
+        body2.energy = 0; body2.flags |= SH2Z_VD_SPINNING;
+    }
+#endif
+    if (t_in >= 420u) {
+        const uint32_t d = (uint16_t)(cpu_frt_count_get() - q0);
+        fzx_vs_master[6][0] += d; if (d > fzx_vs_master[6][1]) fzx_vs_master[6][1] = d;
+    }
+}
+void fzx_drive_camera2(fzx_engine_cam_t *cam, const fzx_engine_cam_t *lens) {
+    uint32_t limited = 0;
+    camera_of(cam, lens, &body2, &limited);
 }
 #endif
 #if ENG_PICK_AHEAD
@@ -1251,6 +1361,9 @@ static void field_state_reset(void);
 #endif
 void fzx_drive_reset(void) {
     body = course.start; prev_n64 = 0; ticks = 0; finish_timer = 0;
+#if ENG_VS_MEASURE
+    fzx_vs_p2_reset();
+#endif
 #if ENG_PHYS_AHEAD
     ahead.valid = 0;
 #if ENG_PICK_AHEAD
@@ -2505,6 +2618,49 @@ void fzx_drive_hud(void) {
  * frame the slave's track holds up) and written to the dbgio buffer after it (fzx_drive_hud_text), so the previous
  * frame's flush, which sits in the wait for the present, still sends the previous frame's text. The strings are the
  * ones dbgio_printf formats, from the same state. */
+#if ENG_VS_LIVE
+static char hud_str[8][48];
+/* One view's HUD text: row r (the second line r + 1, the status line r + 2), from machine b. */
+static char *hud_u(char *p, uint32_t v, unsigned width, char pad) {   /* the printf "%*lu" / "%0*lu" of an unsigned value, without printf */
+    char t[10]; unsigned n = 0;
+    do { const uint32_t q = v < 16384u ? (v * 6554u) >> 16 : v / 10u; t[n++] = (char)('0' + (v - q * 10u)); v = q; } while (v && n < sizeof(t));
+    while (width > n) { *p++ = pad; --width; }
+    while (n) *p++ = t[--n];
+    return p;
+}
+static char *hud_s(char *p, const char *s) { while (*s) *p++ = *s++; return p; }
+/* One view's HUD text: row r (the second line r + 1, the status line r + 2), from machine b. The same bytes the three snprintf calls
+ * of the first draft wrote ("33[%u;2H%4lu KM/H  LAP %lu/%lu  %lu'%02lu\"%02lu ", "33[%u;2HPOS %u/%u   ENERGY %3ld%% ", "33[%u;14H..."). */
+static void vs_hud_view(char (*s)[48], unsigned row, const sh2z_vd_body_t *b, unsigned human) {
+    const uint32_t kmh = (uint32_t)(((int64_t)(b->speed < 0 ? -b->speed : b->speed) * 216) / (65536 * 10));
+    const uint32_t ms = b->race_time > 0 ? (uint32_t)b->race_time : 0u;
+    const uint32_t laps = (uint32_t)course.track.laps;
+    uint32_t lap = (uint32_t)(b->laps_done > 0 ? b->laps_done : 1);
+    if (lap > laps) lap = laps;
+    int64_t en = ((int64_t)b->energy * 100) / ((int64_t)178 << 16);
+    en = en < 0 ? 0 : en > 100 ? 100 : en;
+    char *p = s[0];
+    *p++ = '\033'; *p++ = '['; p = hud_u(p, row, 0, ' '); p = hud_s(p, ";2H"); p = hud_u(p, kmh, 4, ' '); p = hud_s(p, " KM/H  LAP ");
+    p = hud_u(p, lap, 0, ' '); *p++ = '/'; p = hud_u(p, laps, 0, ' '); p = hud_s(p, "  "); p = hud_u(p, ms / 60000u, 0, ' '); *p++ = '\'';
+    p = hud_u(p, (ms / 1000u) % 60u, 2, '0'); *p++ = '"'; p = hud_u(p, (ms / 10u) % 100u, 2, '0'); *p++ = ' '; *p = 0;
+    p = s[1];
+    *p++ = '\033'; *p++ = '['; p = hud_u(p, row + 1u, 0, ' '); p = hud_s(p, ";2HPOS "); p = hud_u(p, fzx_vs_hud_place(human), 0, ' '); *p++ = '/';
+    p = hud_u(p, fzx_vs_entrants(), 0, ' '); p = hud_s(p, "   ENERGY "); p = hud_u(p, (uint32_t)en, 3, ' '); p = hud_s(p, "% "); *p = 0;
+    p = s[2];
+    *p++ = '\033'; *p++ = '['; p = hud_u(p, row + 2u, 0, ' '); p = hud_s(p, ";14H");
+    if (b->flags & SH2Z_VD_FINISHED) p = hud_s(p, "FINISH");
+    else if (b->intro > 0) p = hud_s(p, b->intro > 180 ? "      " : b->intro > 120 ? "  3   " : b->intro > 60 ? "  2   " : "  1   ");
+    else p = hud_s(p, "      ");
+    *p = 0;
+}
+static uint32_t hud_ready;
+void fzx_drive_hud_prepare(void) {
+    vs_hud_view(&hud_str[0], 2u, &body, 0u);    /* the first view's band starts at row 8 (text row 1) */
+    vs_hud_view(&hud_str[3], 15u, fzx_vs_body2(), 1u);   /* the second view's band starts at row 112 (text row 14) */
+    hud_ready = 1u;
+}
+
+#else
 static char hud_str[3][48];
 static uint32_t hud_ready;
 void fzx_drive_hud_prepare(void) {
@@ -2528,9 +2684,14 @@ void fzx_drive_hud_prepare(void) {
     hud_ready = 1u;
 }
 
+#endif
 void fzx_drive_hud_text(void) {
     if (!hud_ready) fzx_drive_hud_prepare();
     hud_ready = 0u;
+#if ENG_VS_LIVE
+    for (unsigned i = 0; i < 6u; ++i) dbgio_puts(hud_str[i]);
+#else
     dbgio_puts(hud_str[0]);
     dbgio_puts(hud_str[1]);
+#endif
 }

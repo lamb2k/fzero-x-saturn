@@ -136,6 +136,8 @@ static bool emit(void *context,const fzx_floor_polygon_t *q) {
     c->cmd_xa=q->x[0];c->cmd_ya=q->y[0];c->cmd_xb=q->x[1];c->cmd_yb=q->y[1];
     c->cmd_xc=q->x[2];c->cmd_yc=q->y[2];c->cmd_xd=q->x[3];c->cmd_yd=q->y[3];return true;
 }
+/* VS: the same polygon emit for a second view's floor (context: {commands,capacity,count}). */
+bool fzx_floor_emit_vdp1(void *context,const fzx_floor_polygon_t *q){return emit(context,q);}
 bool fzx_floor_native(vdp1_cmdt_t *commands,unsigned capacity,const fzx_view_t *view,
                        const RefBackdrop *source,uint32_t *count) {
 #if FZX_VDP1_DBANK

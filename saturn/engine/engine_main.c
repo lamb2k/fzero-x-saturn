@@ -35,6 +35,7 @@
 #endif
 #if FZX_E1_DRIVE
 #include "engine_drive.h"
+#include "engine_vs_measure.h"
 #include "engine_atk_prof.h"
 #endif
 #ifndef E1_CLOSEUP
@@ -171,7 +172,11 @@ enum {
      * (close-up arm A: and the 3D model's commands). */
     CLOSEUP_SLOTS = CLOSEUP_COMMANDS,
     DRIVE_SLOTS = FZX_E1_DRIVE ? 3u + CLOSEUP_SLOTS : 0u,
+#if ENG_VS_DRAW
+    CMD_CAPACITY = SCENE_CAPACITY + 3u + DRIVE_SLOTS + FX_COMMANDS + 128u, /* + the second view's list (its skyline and a cropped road; a longer road is cut, counted in fzx_vs_cfg[6] is not: see engine_vs_measure.c) */
+#else
     CMD_CAPACITY = SCENE_CAPACITY + 3u + DRIVE_SLOTS + FX_COMMANDS,
+#endif
     PATH_BASE = 0x00200000u, PATH_CAPACITY = 0x0008C000u, /* Makefile: sat_stub_data_end follows */
     ROW_MAGIC = 0x45305246u, /* "E0RF" */
     ROW_WORDS = 9u + (FZX_E1_DRIVE ? 3u : 0u) + (E1_FIELD ? 3u : 0u)
@@ -265,6 +270,9 @@ static vdp1_cmdt_t commands_buf[CMD_CAPACITY];
 static vdp1_cmdt_list_t command_list;
 static vdp1_vram_partitions_t partitions;
 static void *skyline_vram, *planes_vram, *road_pixels, *road_shades[2];
+#if ENG_VS_MEASURE
+static void *vs_shades2; /* the second view's shade table in VDP1 VRAM (gate only) */
+#endif
 static volatile uint32_t video_fields;
 static volatile uint16_t vblank_frt, field_frt;
 #if FZX_E1_DRIVE && ENG_SCENES
@@ -632,9 +640,16 @@ void engine_smpc_quiet(bool on) {
 
 void user_init(void) {
     const unsigned command_reserve = (CMD_CAPACITY + 31u) & ~31u;
+#if ENG_VS_MEASURE
+    /* gate only: the second view's 4 KB shade table is taken from the texture partition (Gouraud entries are 8 bytes) */
+    vdp1_vram_partitions_set(command_reserve,
+        VDP1_VRAM_DEFAULT_TEXTURE_SIZE + (VDP1_VRAM_DEFAULT_CMDT_COUNT - command_reserve) * 32u - FZX_ROAD_STREAM_SHADE_BYTES,
+        VDP1_VRAM_DEFAULT_GOURAUD_COUNT + FZX_ROAD_STREAM_SHADE_BYTES / 8u, VDP1_VRAM_DEFAULT_CLUT_COUNT);
+#else
     vdp1_vram_partitions_set(command_reserve,
         VDP1_VRAM_DEFAULT_TEXTURE_SIZE + (VDP1_VRAM_DEFAULT_CMDT_COUNT - command_reserve) * 32u,
         VDP1_VRAM_DEFAULT_GOURAUD_COUNT, VDP1_VRAM_DEFAULT_CLUT_COUNT);
+#endif
 #if ENG_CDDA
     engine_cdda_power(); /* before peripheral polling: SMPC sound commands must not meet an INTBACK */
 #endif
@@ -678,6 +693,19 @@ static void commands_init(void) {
 }
 
 #include "engine_pick_body.h"
+#if ENG_VS_MEASURE
+/* The second view's pick (slave): the same pick on the second camera into its own plan, with its own cap state. */
+bool fzx_vs_pick2(const fzx_engine_cam_t *cam, const void *plan_out) {
+    const fzx_engine_cam_t *const keep = job_cam;
+    uint32_t save[6];
+    for (unsigned i = 0; i < 6u; ++i) save[i] = fzx_e0_pick[i];
+    job_cam = cam; vs_pick_out = (RefRoadPlan *)(void *)(uintptr_t)plan_out; vs_view = 1u;
+    const bool ok = fzx_engine_slave_pick();
+    vs_view = 0u; vs_pick_out = 0; job_cam = keep;
+    for (unsigned i = 0; i < 6u; ++i) fzx_e0_pick[i] = save[i];
+    return ok;
+}
+#endif
 
 /* The slave's job after the track build (slave_road.c, E1): sprite slot fills. */
 #if FZX_E1_DRIVE && E1_FIELD && E2_EARLY
@@ -907,6 +935,9 @@ void fzx_engine_slave_after(void) {
         }
     }
 #endif
+#if ENG_VS_LIVE
+    fzx_vs_cars_slave(); /* the humans' 3D cars, if the master has not taken them (engine_vs_measure.c) */
+#endif
 }
 #endif
 
@@ -922,14 +953,26 @@ static void dbank_init(void) {
     const uint32_t guard = DBANK_GUARD_WORDS * 4u;
     sh2z_vdp1_banks_init(&fzx_dbank_banks, FZX_VDP1_DBANK_STALE != 0);
     {
+#if ENG_VS_MEASURE
+        /* gate only: the second view's shade table beside the first view's second bank (one bank, 4 KB) */
+        const uint32_t sizes[2] = { FZX_ROAD_STREAM_SHADE_BYTES, FZX_ROAD_STREAM_SHADE_BYTES }, aligns[2] = { 8u, 8u };
+        uintptr_t out[2], end;
+        const unsigned carve_n = 2u;
+#else
         const uint32_t sizes[1] = { FZX_ROAD_STREAM_SHADE_BYTES }, aligns[1] = { 8u };
         uintptr_t out[1], end;
+        const unsigned carve_n = 1u;
+#endif
         if ((uintptr_t)partitions.gouraud_base < (uintptr_t)partitions.texture_base + partitions.texture_size ||
-            !sh2z_vdp1_carve((uintptr_t)partitions.gouraud_base, partitions.gouraud_size, guard, sizes, aligns, 1u, out, &end))
+            !sh2z_vdp1_carve((uintptr_t)partitions.gouraud_base, partitions.gouraud_size, guard, sizes, aligns, carve_n, out, &end))
             fail(40, "DBANK GOURAUD PARTITION", partitions.gouraud_size);
         fzx_dbank_bytes = (uint32_t)(end + guard - (uintptr_t)partitions.gouraud_base);
         dbank_guard_lo = (volatile uint32_t *)(uintptr_t)partitions.gouraud_base; dbank_guard_hi = (volatile uint32_t *)end;
         road_shades[1] = (void *)out[0];
+#if ENG_VS_MEASURE
+        vs_shades2 = (void *)out[1];
+        memcpy(vs_shades2, road_shades[0], FZX_ROAD_STREAM_SHADE_BYTES);
+#endif
         sh2z_vdp1_guard_fill(dbank_guard_lo, DBANK_GUARD_WORDS, DBANK_GUARD, 0u);
         sh2z_vdp1_guard_fill(dbank_guard_hi, DBANK_GUARD_WORDS, DBANK_GUARD, 8u);
         memcpy(road_shades[1], road_shades[0], FZX_ROAD_STREAM_SHADE_BYTES);
@@ -1265,6 +1308,9 @@ static void build(row_t *row, const fzx_engine_cam_t *cam, uint32_t tick, uint16
 #else
     /* The master's prelude: sky lines and cloud fade bands, skyline, floor. */
     if (!fzx_clouds_sky_lines(&fzx_native_view, &fzx_source_backdrop)) fail(22, "SKY LINES", fzx_sky_stats.fault);
+#if ENG_VS_LIVE
+    fzx_vs_master_view2(&path.consts, tick, skyline_vram); /* the second view's prelude: its sky lines, skyline, floor tables and polygons */
+#endif
     PROF(1, pt);
     if (!fzx_clouds_native(&commands[CMD_FIRST], FZX_SLAVE_ROAD_RESERVE - 1u, &fzx_native_view, &fzx_source_backdrop, &first))
         fail(23, "CLOUDS", fzx_clouds_rbg.fault);
@@ -1362,6 +1408,16 @@ static void build(row_t *row, const fzx_engine_cam_t *cam, uint32_t tick, uint16
     for (unsigned j = 0; j < FZX_FX_JOBS; ++j) {   /* the master from the first job up too (measured: it beat the opposite orders) */
         fx_mine[j] = sh2z_claim_a(&fx_claim[j], fx_tag);
         if (fx_mine[j]) fzx_fx_job(j);
+    }
+#endif
+#if ENG_VS_LIVE
+    fzx_vs_cars_master(); /* the humans' 3D cars: the master's if the slave has not taken them (it is still on its track) */
+#endif
+#if ENG_VS_MEASURE && !ENG_VS_LIVE
+    {   /* the second view's prelude on the master, in the time it would wait for the slave's tracks */
+        const uint16_t q1 = cpu_frt_count_get();
+        fzx_vs_master_view2(&path.consts, tick, skyline_vram);
+        row->phys_ticks = (uint16_t)(row->phys_ticks + (uint16_t)(cpu_frt_count_get() - q1));
     }
 #endif
     const uint16_t t1 = cpu_frt_count_get();
@@ -1546,6 +1602,13 @@ static void build(row_t *row, const fzx_engine_cam_t *cam, uint32_t tick, uint16
             memcpy(&commands[CMD_FIRST + draws], fzx_cdn_commands(), cdn_n * sizeof(vdp1_cmdt_t));
             draws += cdn_n;
         } else fzx_cdn_dropped(cdn_n);
+    }
+#endif
+#if ENG_VS_DRAW
+    {
+        const uint16_t va0 = cpu_frt_count_get();
+        draws += fzx_vs_append(&commands[CMD_FIRST + draws], CMD_CAPACITY - (CMD_FIRST + draws) - 2u);
+        row->wait_road_ticks = (uint16_t)(row->wait_road_ticks + (uint16_t)(cpu_frt_count_get() - va0)); /* the cars' wait and the list copy count against the critical path */
     }
 #endif
     vdp1_cmdt_t *end = &commands[CMD_FIRST + draws];
@@ -1865,6 +1928,14 @@ void fzx_race_load(void) {
 #endif
 #if ENG_SCENES
     scn_hz = hz; scn_lens = lens;
+#if ENG_VS_MEASURE
+    {   /* gate only: both views are half-height bands (ENG_VS_HALF) */
+        static fzx_engine_cam_t lens_vs;
+        fzx_vs_consts_first(&path.consts);
+        fzx_vs_lens(&lens_vs, lens);
+        scn_lens = &lens_vs;
+    }
+#endif
     SCN_STAMP(6);
 }
 
@@ -2003,6 +2074,13 @@ bool fzx_race_frame(void) {
 #endif
 #if E1_FIELD
         row->rival_ticks = (uint16_t)fzx_field_sim_ticks;
+#endif
+#if ENG_VS_MEASURE
+        {   /* the second camera, view and job record, before the slave's kick; counted in the master's physics-side time */
+            const uint16_t q0 = cpu_frt_count_get();
+            fzx_vs_prepare(&path.consts, lens, road_pixels, vs_shades2, shown, cam);
+            row->phys_ticks = (uint16_t)(row->phys_ticks + (uint16_t)(cpu_frt_count_get() - q0));
+        }
 #endif
         const uint16_t w0 = cpu_frt_count_get();
         before_slave();

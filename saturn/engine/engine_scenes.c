@@ -24,6 +24,9 @@
 #include "engine_ghost.h"
 #endif
 #include "engine_scenes.h"
+#if defined(ENG_VS_LIVE) && ENG_VS_LIVE
+#include "engine_vs_measure.h"
+#endif
 #include "engine_closeup.h"
 #ifndef FZX_P3_BASELINE
 #include "title_identity.h"
@@ -2283,6 +2286,9 @@ static bool race_enter(void *u, uint32_t s) {
     ++run_counter;
     fzx_scn_report[12] = (fzx_records_boot_id() << 16) | (run_counter & 0xFFFFu);
     race_run_id = fzx_scn_report[12];
+#if ENG_VS_LIVE
+    fzx_vs_begin(race_run_id);   /* race side: clears the VS snapshot's published flag at every run's start */
+#endif
     memset(&scn_cls, 0, sizeof(scn_cls));
     for (unsigned i = 0; i < 8u; ++i) fzx_scn_cls[i] = 0;
     const bool gp = fzx_cup()->state == FZX_CUP_READY && fzx_cup_race_start(race_run_id);
@@ -2379,6 +2385,11 @@ static void race_tick(void *u, uint32_t s) {
     if (end_reason == FZX_END_NONE) {
         const uint32_t forced = POKED(fzx_scn_force_end);
         if (forced) { end_reason = forced & 3u; POKED(fzx_scn_force_end) = 0; end_wait = 30u; }
+#if ENG_VS_LIVE
+        else if (true) {   /* VS: the race runs until both humans have a terminal outcome (engine_vs.c publishes the snapshot) */
+            if (fzx_vs_over()) { end_reason = ((b->flags & SH2Z_VD_FINISHED) || (fzx_vs_body2()->flags & SH2Z_VD_FINISHED)) ? FZX_END_FINISH : FZX_END_RETIRE; end_wait = 120u; }
+        }
+#endif
         else if (b->flags & SH2Z_VD_FINISHED) { end_reason = FZX_END_FINISH; end_wait = 120u; }
 #if ENG_GATE_DRV_POKE
         else if (POKED(fzx_gate_place) && cls_armed && !cls_done && fzx_cup()->state == FZX_CUP_RACING && fzx_drive_tick() >= 480u) {
@@ -2409,6 +2420,9 @@ static void race_tick(void *u, uint32_t s) {
 
 static void race_quit(void) {
     end_reason = FZX_END_QUIT; end_wait = 30u;
+#if ENG_VS_LIVE
+    fzx_vs_quit();
+#endif
     race_snapshot(end_reason);
     if (fzx_cup()->state == FZX_CUP_RACING) {
         const fzx_cl_key_t k = cls_key(FZX_OUT_QUIT);

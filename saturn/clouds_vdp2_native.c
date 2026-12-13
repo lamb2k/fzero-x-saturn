@@ -4,6 +4,7 @@
 #include "sky_colors.h"
 #include "course_select.h"
 #include <string.h>
+#include "engine/engine_vs_measure.h"
 
 /* VDP2 layout (see generated/C5-CLOUDS-VDP2-PLAN.md). The floor owns A0 0..0xfff,
  * A1 0..0x5f (RP A) and 0x4000..0x7fff (map), all of B0 (coefficients) and the
@@ -159,13 +160,14 @@ bool fzx_clouds_vdp2_load(const void *planes_vram) {
         const uint16_t c=CSEL(sky_colors,fzx_sky_colors)[i];
         sky_keys[i]=(uint8_t)((c&31u)+((c>>5)&31u)+((c>>10)&31u));
 #if ENG_COURSE_SELECT
-        if(!fzx_cid->sky_linear && i && sky_keys[i]<sky_keys[i-1]){fzx_clouds_status=5;return false;}
+        if(!ENG_VS_LIVE && !fzx_cid->sky_linear && i && sky_keys[i]<sky_keys[i-1]){fzx_clouds_status=5;return false;}
 #elif !FZX_SKY_LINEAR_PICK
         if(i && sky_keys[i]<sky_keys[i-1]){fzx_clouds_status=5;return false;}
 #endif
     }
     /* Cloud-only pack, rebased: variant 0 (unfaded), level 0 = 64x32 RGB1555
      * row-major at offset 0. VDP2 RGB cells are 8x8 row-major, 128 bytes. */
+#if !ENG_VS_LIVE
     const volatile uint16_t *src=(const volatile uint16_t *)planes_vram;
     volatile uint16_t *chars=(volatile uint16_t *)CLOUD_CHARS;
     for(unsigned cy=0;cy<4;++cy)for(unsigned cx=0;cx<8;++cx)
@@ -174,14 +176,21 @@ bool fzx_clouds_vdp2_load(const void *planes_vram) {
     volatile uint32_t *map=(volatile uint32_t *)CLOUD_MAP;
     for(unsigned y=0;y<64;++y)for(unsigned x=0;x<64;++x)
         map[y*64+x]=CLOUD_CHAR_NUMBER+((y&3u)*8u+(x&7u))*4u;
+#endif
     memset((void *)CLOUD_RP,0,96);
     for(unsigned y=0;y<224;++y){((volatile uint16_t *)CLOUD_WINDOW)[y*2]=640;((volatile uint16_t *)CLOUD_WINDOW)[y*2+1]=0;}
     for(unsigned y=0;y<224;++y)((volatile uint16_t *)SKY_BACK)[y]=CSEL(sky_colors,fzx_sky_colors)[63];
     saved_capture();
     const vdp2_scrn_cell_format_t format={.scroll_screen=VDP2_SCRN_RBG0_PB,
         .ccc=VDP2_SCRN_CCC_RGB_32768,.char_size=VDP2_SCRN_CHAR_SIZE_1X1,.pnd_size=2,
-        .aux_mode=VDP2_SCRN_AUX_MODE_0,.plane_size=VDP2_SCRN_PLANE_SIZE_1X1,.cpd_base=CLOUD_CHARS};
+        .aux_mode=VDP2_SCRN_AUX_MODE_0,.plane_size=VDP2_SCRN_PLANE_SIZE_1X1,
+#if ENG_VS_LIVE
+        .cpd_base=VDP2_VRAM_ADDR(0,0)}; /* VS: parameter B shows view 2's floor: the floor's own characters and map */
+    const vdp2_scrn_rotation_map_t map_b={.single=true,.plane=VDP2_VRAM_ADDR(1,0x4000)};
+#else
+        .cpd_base=CLOUD_CHARS};
     const vdp2_scrn_rotation_map_t map_b={.single=true,.plane=CLOUD_MAP};
+#endif
     vdp2_scrn_rotation_cell_format_set(&format,&map_b);
     /* Keep the cloud mapping the helper produced; apply/restore own these
      * words from here on (the helper is not called again). */
@@ -195,6 +204,16 @@ bool fzx_clouds_vdp2_load(const void *planes_vram) {
 }
 
 #include "fzx_sky_lines_body.h"
+#if ENG_VS_LIVE
+/* VS: the second view's sky lines into the same bank; the first view's rows (and black outside both) are kept. */
+bool fzx_clouds_sky_lines2(const fzx_view_t *view,const RefBackdrop *source) {
+    uint16_t keep[224];
+    memcpy(keep,SKY_LINES,sizeof(keep));
+    if(!fzx_clouds_sky_lines(view,source))return false;
+    for(int y=0;y<224;++y)if(y<view->clip[1] || y>=view->clip[3])SKY_LINES[y]=keep[y];
+    return true;
+}
+#endif
 
 typedef struct {vdp1_cmdt_t *commands;unsigned capacity,count;} submit_t;
 static bool emit(void *context,const fzx_floor_polygon_t *q) {
@@ -434,6 +453,32 @@ void fzx_clouds_purge_remote(void) {
     purge_cached((void *)&fzx_clouds_degenerate,sizeof(fzx_clouds_degenerate));
     purge_cached((void *)&fzx_clouds_bands,sizeof(fzx_clouds_bands));
     purge_cached((void *)&fzx_clouds_status,sizeof(fzx_clouds_status));
+}
+#elif ENG_VS_LIVE
+/* VS: no clouds. The "cloud" tables (rotation parameter B, window W1) carry the second view's floor, prepared by the master in
+ * fzx_vs_master_view2; this only sets the first view's user clip and queues the bank. */
+bool fzx_clouds_native(vdp1_cmdt_t *commands,unsigned capacity,const fzx_view_t *view,
+                       const RefBackdrop *source,uint32_t *count) {
+    (void)source;
+    if(!commands || capacity<2 || !view || !count || fzx_clouds_status!=1 ||
+       !clouds_stage[clouds_bank] || !sky_stage[clouds_bank] || !sh2z_vdp1_queue_free(&clouds_queue,clouds_bank))return false;
+    memset(commands,0,sizeof(*commands));vdp1_cmdt_user_clip_coord_set(commands);
+    commands->cmd_xa=view->clip[0];commands->cmd_ya=view->clip[1];commands->cmd_xc=view->clip[2]-1;commands->cmd_yc=view->clip[3]-1;
+    if(!fzx_vs_floor2_stage(&CLOUDS_STAGE.rp,CLOUDS_STAGE.window)){fzx_clouds_status=3;return false;}
+    unsigned n=1;
+    {   /* black side borders (outside the view's columns, over the whole height), as the cloud path draws them */
+        const int16_t sides[2][2]={{0,(int16_t)(view->clip[0]-1)},{(int16_t)view->clip[2],319}};
+        for(unsigned i=0;i<2;++i) {
+            if(sides[i][1]<sides[i][0] || n+1>=capacity)continue;
+            vdp1_cmdt_t *c=&commands[n++];memset(c,0,sizeof(*c));vdp1_cmdt_polygon_set(c);
+            const vdp1_cmdt_draw_mode_t mode={.end_code_disable=1,.trans_pixel_disable=1};
+            vdp1_cmdt_draw_mode_set(c,mode);c->cmd_colr=0x8000u;
+            c->cmd_xa=sides[i][0];c->cmd_ya=0;c->cmd_xb=sides[i][1];c->cmd_yb=0;
+            c->cmd_xc=sides[i][1];c->cmd_yc=223;c->cmd_xd=sides[i][0];c->cmd_yd=223;
+        }
+    }
+    (void)queue_push(&clouds_queue,clouds_bank,fzx_input_count?fzx_input_count:1u);
+    *count=n;fzx_clouds_pending=fzx_input_count?fzx_input_count:1;return true;
 }
 #else
 bool fzx_clouds_native(vdp1_cmdt_t *commands,unsigned capacity,const fzx_view_t *view,

@@ -52,6 +52,7 @@
 #endif
 #if E1_FIELD
 #include "engine_field.h"
+#include "engine_vs.h"
 #endif
 #ifndef ENG_ATTACKS
 #define ENG_ATTACKS 0
@@ -1877,7 +1878,11 @@ static int32_t rival_family(uint32_t id) {
 #else
     const uint32_t player = 0xFFu;
 #endif
-    return (int32_t)fzx_guest_machine(player, id, (uint32_t)CSEL(field,fzx_rivals_field)[id][5]);
+    uint32_t m = fzx_guest_machine(player, id, (uint32_t)CSEL(field,fzx_rivals_field)[id][5]);
+#if ENG_VS_LIVE
+    if (m >= 33u && m == fzx_vs_entry.player[1].machine_id) m = (uint32_t)CSEL(field,fzx_rivals_field)[id][5]; /* VS: a guest the second human picked is not also a rival */
+#endif
+    return (int32_t)m;
 }
 #define RIVAL_FAMILY(id) rival_family(id)
 #define RIVAL_MACHINE(id, fam) ((int32_t)CSEL(field,fzx_rivals_field)[id][5])

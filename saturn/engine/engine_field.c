@@ -1067,7 +1067,13 @@ unsigned fzx_field_retired_now(void) {
 bool fzx_field_entrants(fzx_entrants_t *out, uint8_t player_machine, uint8_t player_skin) {
     uint8_t machine[FZX_ENTRANTS_MAX] = { 0 };
 #if E2_PACK
-    for (unsigned i = 1; i < FZX_FIELD_CARS; ++i) machine[i] = (uint8_t)fzx_guest_machine(player_machine, i, (uint32_t)fzx_rivals_field[i][5]);
+    for (unsigned i = 1; i < FZX_FIELD_CARS; ++i) {
+        uint32_t m = fzx_guest_machine(player_machine, i, (uint32_t)fzx_rivals_field[i][5]);
+#if ENG_VS_LIVE
+        if (m >= 33u && m == fzx_vs_entry.player[1].machine_id) m = (uint32_t)fzx_rivals_field[i][5];   /* VS: not a rival too when the second human picked it */
+#endif
+        machine[i] = (uint8_t)m;
+    }
 #else
     for (unsigned i = 1; i < FZX_FIELD_CARS; ++i) machine[i] = (uint8_t)(i % 30u);
 #endif

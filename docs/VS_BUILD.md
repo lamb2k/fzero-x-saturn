@@ -67,8 +67,9 @@ Numbers (critical mean / p99 / max, master p99, slave p99, `over2` 0 on every ro
 | + cap2 12/10 (l10, l11) | 24.97 / 24.56 | 23.8 | 24.88 / 24.84 |
 | + HUD without snprintf (l13, own 5, cap2 10) | 24.48 | 23.43 | 24.58 |
 | + own cars of both views at LOD 4, cap2 12 (final, l16) | 20.3 / **22.94** | 20.0 / **21.61** | 19.9 / **23.41** |
+| final, gate rows after the scripted second human drives R03 on WL1 (it retired before and drew less) | **22.95** | **21.61** | **24.04** |
 
-Final margins against 24.485: MC2 1.5, SO1 2.9, WL1 1.1 ms. WL1 is slave bound (slave p99 22.75) and master p99 19.96.
+Final margins against 24.485: MC2 1.5, SO1 2.9, WL1 0.44 ms (the WL1 gate row now has both humans racing the whole course; WL1 is slave bound, slave p99 about 22.8). WL1 is the tight one: any added work there needs a matching cut.
 
 ## Open
 - **Per-machine models.** One 3D pack is resident (machine of the first player). The second human's 3D car and the first human in view 2

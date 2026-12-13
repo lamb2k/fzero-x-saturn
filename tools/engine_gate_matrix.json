@@ -1001,6 +1001,20 @@
    ]
   },
   {
+   "name": "practice-p1",
+   "image": "scenes-drv",
+   "kind": "practice",
+   "script": "course_pr_p1.txt",
+   "courses": [
+    "mute-city-2"
+   ],
+   "player": 1,
+   "tag": "p1",
+   "modes": [
+    "full"
+   ]
+  },
+  {
    "name": "practice-p3",
    "image": "scenes-drv",
    "kind": "practice",
@@ -1031,6 +1045,17 @@
    "kind": "guestgp",
    "script": "gp_guest_g33.txt",
    "player": 33,
+   "cap": 40000,
+   "modes": [
+    "full"
+   ]
+  },
+  {
+   "name": "gp-p1",
+   "image": "scenes-gp",
+   "kind": "guestgp",
+   "script": "gp_p1.txt",
+   "player": 1,
    "cap": 40000,
    "modes": [
     "full"
@@ -1911,25 +1936,36 @@
   {
    "name": "ctl-sd-old",
    "check": "guestp",
-   "how": "a copy of the observed families of the stock-player row (Fire Stingray) with the old rule applied (the player's own machine drawn on its row too, Blue Falcon absent): the fixture fails (the duplicate this lane removes)",
+   "how": "a copy of the observed families of the stock-player row (Golden Fox) with the old rule applied (the player's own machine drawn on its row too, Blue Falcon absent): the fixture fails (the duplicate this lane removes)",
    "image": "scenes-drv",
    "kind": "practice",
    "course": "mute-city-2",
-   "reuse": "practice-p3-mute-city-2",
-   "player": 3,
+   "reuse": "practice-p1-mute-city-2",
+   "player": 1,
    "mutate": "old"
   },
   {
    "name": "ctl-sd-ents",
    "check": "guestp",
-   "how": "a copy of the GP cup's entrants (Fire Stingray as the player) naming the player's machine twice and no Blue Falcon: the entrants check fails",
+   "how": "a copy of the GP cup's entrants (Golden Fox as the player) naming the player's machine twice and no Blue Falcon: the entrants check fails",
    "image": "scenes-gp",
    "kind": "guestgp",
    "course": null,
-   "reuse": "gp-p3",
-   "player": 3,
+   "reuse": "gp-p1",
+   "player": 1,
    "mutate": "old",
    "entrants": true
+  },
+  {
+   "name": "ctl-sd-grow",
+   "check": "guestp",
+   "how": "a copy of the observed families of the stock-player row whose rival hosts a guest (Fire Stingray: the guest on its fixed rival, Blue Falcon dropped): the fixture fails (both the guest and Blue Falcon must race)",
+   "image": "scenes-drv",
+   "kind": "practice",
+   "course": "mute-city-2",
+   "reuse": "practice-p3-mute-city-2",
+   "player": 3,
+   "mutate": "grow"
   },
   {
    "name": "ctl-pr-energy",

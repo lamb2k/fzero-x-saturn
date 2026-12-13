@@ -955,6 +955,75 @@
    ]
   },
   {
+   "name": "practice-g34",
+   "image": "scenes-drv",
+   "kind": "practice",
+   "script": "course_pr_g34.txt",
+   "courses": [
+    "mute-city-1",
+    "mute-city-2",
+    "white-land-1"
+   ],
+   "player": 34,
+   "tag": "g34",
+   "modes": [
+    "full"
+   ]
+  },
+  {
+   "name": "practice-g33",
+   "image": "scenes-drv",
+   "kind": "practice",
+   "script": "course_pr_g33.txt",
+   "courses": [
+    "mute-city-1",
+    "mute-city-2",
+    "white-land-1"
+   ],
+   "player": 33,
+   "tag": "g33",
+   "modes": [
+    "full"
+   ]
+  },
+  {
+   "name": "practice-p0",
+   "image": "scenes-drv",
+   "kind": "practice",
+   "script": "course_pr.txt",
+   "courses": [
+    "mute-city-2",
+    "white-land-1"
+   ],
+   "player": 0,
+   "tag": "p0",
+   "modes": [
+    "full"
+   ]
+  },
+  {
+   "name": "gp-g34",
+   "image": "scenes-gp",
+   "kind": "guestgp",
+   "script": "gp_guest_g34.txt",
+   "player": 34,
+   "cap": 40000,
+   "modes": [
+    "full"
+   ]
+  },
+  {
+   "name": "gp-g33",
+   "image": "scenes-gp",
+   "kind": "guestgp",
+   "script": "gp_guest_g33.txt",
+   "player": 33,
+   "cap": 40000,
+   "modes": [
+    "full"
+   ]
+  },
+  {
    "name": "ghost-f0",
    "image": "scenes-drv",
    "kind": "ghost",
@@ -1758,6 +1827,62 @@
    "course": "mute-city-1",
    "reuse": "practice-mute-city-1",
    "mutate": "noguest"
+  },
+  {
+   "name": "ctl-gp-dupe",
+   "check": "guestp",
+   "how": "a copy of the observed families with the player's guest (Metal Sonic) drawn on its old rival as well: the guest-player fixture fails (the duplicate this lane removes)",
+   "image": "scenes-drv",
+   "kind": "practice",
+   "course": "mute-city-2",
+   "reuse": "practice-g34-mute-city-2",
+   "player": 34,
+   "mutate": "dupe"
+  },
+  {
+   "name": "ctl-gp-other",
+   "check": "guestp",
+   "how": "a copy of the observed families with the other guest (Robotnik) left out of the field: the fixture fails",
+   "image": "scenes-drv",
+   "kind": "practice",
+   "course": "white-land-1",
+   "reuse": "practice-g34-white-land-1",
+   "player": 34,
+   "mutate": "other"
+  },
+  {
+   "name": "ctl-gp-slot",
+   "check": "guestp",
+   "how": "a copy of the observed families with the vacated rival drawn as its neighbour's machine instead of its own stock machine: the fixture fails",
+   "image": "scenes-drv",
+   "kind": "practice",
+   "course": "mute-city-2",
+   "reuse": "practice-g33-mute-city-2",
+   "player": 33,
+   "mutate": "slot"
+  },
+  {
+   "name": "ctl-gp-stock",
+   "check": "guestp",
+   "how": "a copy of the observed families of the stock-player row (Blue Falcon) with Robotnik left out of the field: the fixture fails (both guests must still race)",
+   "image": "scenes-drv",
+   "kind": "practice",
+   "course": "mute-city-2",
+   "reuse": "practice-p0-mute-city-2",
+   "player": 0,
+   "mutate": "other"
+  },
+  {
+   "name": "ctl-gp-ents",
+   "check": "guestp",
+   "how": "a copy of the GP cup's entrants naming Metal Sonic twice (the player and its old rival): the entrants check fails",
+   "image": "scenes-gp",
+   "kind": "guestgp",
+   "course": null,
+   "reuse": "gp-g34",
+   "player": 34,
+   "mutate": "dupe",
+   "entrants": true
   },
   {
    "name": "ctl-pr-energy",

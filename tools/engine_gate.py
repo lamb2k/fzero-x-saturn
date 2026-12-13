@@ -352,6 +352,22 @@ PR_OBS_MUT = {
     'seed': lambda o: dict(o, ident=o['ident'][:2] + [o['ident'][2] + 1] + o['ident'][3:]),
     'count': lambda o: dict(o, ident=o['ident'][:1] + [o['ident'][1] - 1] + o['ident'][2:]),
 }
+# Guest-player fixture controls (claude/guest-dupe): each edits a copy of what the image reported. player: the player's machine (0, 33, 34).
+def _gpm_dupe(o, player, gids):      # the player's guest is drawn on its old rival as well: the duplicate
+    f = list(o['family']); f[gids[player]] = player
+    return dict(o, family=f)
+def _gpm_other(o, player, gids):     # the other guest left out of the field
+    f = list(o['family']); other = 67 - player if player else 33
+    f[gids[other]] = o['roster'][gids[other]]
+    return dict(o, family=f)
+def _gpm_slot(o, player, gids):      # the vacated rival drawn as a neighbour's machine instead of its own stock machine
+    f = list(o['family']); i = gids[player]; j = 1 if i != 1 else 2
+    f[i] = f[j]
+    return dict(o, family=f)
+GP_OBS_MUT = dict(dupe=_gpm_dupe, other=_gpm_other, slot=_gpm_slot)
+def _gpe_dupe(ents, player, gids):   # the cup's entrants name the player's guest twice
+    return [list(e) for e in ents[:gids[player]]] + [[gids[player], player]] + [list(e) for e in ents[gids[player] + 1:]]
+GP_ENT_MUT = dict(dupe=_gpe_dupe)
 def _gh_frames(o):
     g = [e for e in o['log'] if e[3] == 2]
     g[1][0] = g[0][0]          # two ghost files in one manager frame (the catch-up pump)
@@ -954,6 +970,9 @@ class Gate:
                 sum(1 for n in notes if n.endswith('scene 1 load 3')), 'yes' if raced else 'no'), '; '.join(notes) or error_text(run_dir), sink=sink)
         elif kind == 'practice':
             self.score_practice(run, run_dir, build_dir, lines, mk, sym, host, host_label, sink)
+        elif kind == 'guestgp':
+            self.guestp_fixture(name, run_dir, mk, sym, run['player'], sink=sink)
+            self.guestp_entrants(name, run_dir, mk, sym, run['player'], sink=sink)
         elif kind == 'ghost':
             self.score_ghost(run, run_dir, build_dir, lines, mk, sym, host, sink)
         elif kind == 'death':
@@ -1204,6 +1223,94 @@ class Gate:
                  else 'asked: Practice (mode %d) class %d, %s' % (want['mode'], want['cls'], want['slug']), sink=sink)
         return ok
 
+    def guestp_fixture(self, name, run_dir, mk, sym, player, mutate=None, sink=None):
+        """The guest-player fixture (claude/guest-dupe) at RACE entry: the player is machine `player` (0, the stock machine, or the guest 33
+        / 34) and the 29 rivals are drawn without duplicating it. Rival `gids[g]` (the matrix's practice.guests: family -> rival) is drawn as
+        guest g, except the guest the player picked: that rival keeps the stock machine its row names (the original never races the player's
+        own machine as a rival). Every other rival is drawn as its own stock machine, each machine once. In a GP race the cup's entrants are
+        judged the same way (guestp_entrants). mutate: a control's edit of a copy of the observed state."""
+        why = []
+        if 'race_start' not in mk:
+            self.add('guestp', name, False, 'no race_start mark', error_text(run_dir), sink=sink)
+            return False
+        mem = Mem(run_dir, 'race_start', sym)
+        ses = struct.unpack('>HBBHBBBBBBI', mem.raw(sym['_fzx_session'], 16))
+        machine = ses[3]
+        gids = {int(k): v for k, v in self.m['practice'].get('guests', {}).items()}
+        obs = self.practice_observed(mem, sym)
+        if mutate:
+            obs = mutate(copy.deepcopy(obs), player, gids)
+        if machine != player:
+            why.append('player machine %d, want %d' % (machine, player))
+        if obs['report'] != 1 or obs['ident'][0] != 0x46494431:
+            why.append('field not loaded (report %d, magic %08x)' % (obs['report'], obs['ident'][0]))
+        if 'family' not in obs or 'roster' not in obs:
+            why.append('this image does not report the sprite families of the rivals (no guest rivals)')
+        else:
+            drawn = obs['family'][1:]
+            for i in range(1, 30):
+                fam, stock = obs['family'][i], obs['roster'][i]
+                owner = next((g for g, r in gids.items() if r == i), None)
+                if stock > 29:
+                    why.append('rival %d: its row names machine %d (not a stock machine)' % (i, stock))
+                if fam == player and player:
+                    why.append('rival %d is drawn as the own machine of the player %d' % (i, player))
+                elif owner is not None and owner != player:
+                    if fam != owner:
+                        why.append('rival %d should be guest %d, drawn from family %d' % (i, owner, fam))
+                elif fam != stock:
+                    why.append('rival %d drawn from family %d, its stock machine is %d' % (i, fam, stock))
+            dup = sorted(f for f in set(drawn) if drawn.count(f) > 1)
+            if dup:
+                why.append('machines drawn more than once among the rivals: %s' % dup)
+            rows = obs['machine'][1:]
+            if player and (player in rows or len(set(rows)) != 29):
+                why.append('the rows of the field name machine ids %s' % sorted(set(rows)))
+            rs = obs['roster_set'][1:]
+            if any(x == 0 or x & 3 for x in rs) or len(set(rs)) != len(set(drawn)):
+                why.append('rival sprite sets are not one per machine')
+        seen = 'player %d; rivals: %s' % (machine, ' '.join(str(f) for f in obs['family'][1:])) if 'family' in obs else 'no families'
+        self.add('guestp', name, not why, ('player machine %d, no duplicate among the 29 rivals: %s' % (machine, 'guest(s) ' + ','.join(str(g) for g in sorted(gids) if g != player) if player or gids else 'stock')) if not why
+                 else 'GUEST-PLAYER FIXTURE FAILED, %s' % '; '.join(why[:6]),
+                 seen, sink=sink)
+        return not why
+
+    def guestp_entrants(self, name, run_dir, mk, sym, player, ent_mutate=None, sink=None):
+        """A Grand Prix cup's entrants at round 1's start (fzx_cup.entrants): entrant 0 is the player's machine, the guest the player picked
+        appears once, the other guest on its rival, every other entrant a distinct stock machine."""
+        if 'race_start' not in mk and 'round1_start' not in mk:
+            self.add('guestp', name + ' entrants', False, 'no round1_start mark', error_text(run_dir), sink=sink)
+            return False
+        mem = Mem(run_dir, 'round1_start' if 'round1_start' in mk else 'race_start', sym)
+        raw = mem.raw(sym['_cup'] + 20, 122)
+        count = raw[0]
+        ents = [[raw[2 + 4 * i], raw[3 + 4 * i]] for i in range(min(count, 30))]
+        gids = {int(k): v for k, v in self.m['practice'].get('guests', {}).items()}
+        if ent_mutate:
+            ents = ent_mutate(ents, player, gids)
+        why = []
+        if count != 30 or len(ents) < 30:
+            why.append('%d entrants, want 30' % count)
+        else:
+            if ents[0][1] != player:
+                why.append('entrant 0 is machine %d, want the player machine %d' % (ents[0][1], player))
+            ids = [e[0] for e in ents]
+            if ids != list(range(30)):
+                why.append('entrant ids are not 0..29')
+            machines = [e[1] for e in ents]
+            if len(set(machines)) != 30:
+                why.append('machines named more than once: %s' % sorted(m for m in set(machines) if machines.count(m) > 1))
+            for e in ents[1:]:
+                owner = next((g for g, r in gids.items() if r == e[0]), None)
+                if owner is not None and owner != player:
+                    if e[1] != owner:
+                        why.append('entrant %d is machine %d, want the guest %d' % (e[0], e[1], owner))
+                elif e[1] > 29:
+                    why.append('entrant %d is machine %d, want a stock machine' % (e[0], e[1]))
+        self.add('guestp', name + ' entrants', not why, ('30 entrants, player machine %d named once' % player) if not why else 'ENTRANTS FAILED, %s' % '; '.join(why[:5]),
+                 ' '.join('%d:%d' % (e[0], e[1]) for e in ents), sink=sink)
+        return not why
+
     def practice_window(self):
         w = self.m.get('practice')
         if not w:
@@ -1243,10 +1350,19 @@ class Gate:
         slug = run.get('course')
         c = next((x for x in self.m['courses'] if x['slug'] == slug), None)
         want = dict(slug=slug, index=c['index'] if c else -1, row=c['index'] if c else -1, mode=5, cls=1)
-        self.practice_fixture(name, run_dir, build_dir, lines, mk, sym, want, sink=sink)
+        player = run.get('player')
+        if player is not None:
+            # A guest-player row (claude/guest-dupe): the player's machine is not the HOST reference's (Blue Falcon) and only the Jack Cup's
+            # rows are frozen, so the fixture is the rival sprites' (guestp_fixture) and the SH-2 checkpoints are not compared with HOST.
+            self.guestp_fixture(name, run_dir, mk, sym, player, sink=sink)
+        else:
+            self.practice_fixture(name, run_dir, build_dir, lines, mk, sym, want, sink=sink)
         if 'results' in mk:
             mkv, mchk = result_kv(lines, 'results')
-            self.practice_host(name, mchk, host, host_label or slug, sink)
+            if player is not None:
+                self.add('host', name, True, 'guest-player row: HOST not compared (its reference is Blue Falcon)', info=True, sink=sink)
+            else:
+                self.practice_host(name, mchk, host, host_label or slug, sink)
             mem = Mem(run_dir, 'results', sym)
             self.cadence_checks(name, frame_rows(mem, self.lim['race_window_tick']), sink)
             self.memory_checks(name, mem, mkv, sink)
@@ -1685,7 +1801,7 @@ class Gate:
                         continue   # a row that names its courses (the Practice rows: the Jack Cup, whose HOST rows are frozen)
                     if c.get('only_run', r['name']) != r['name']:
                         continue   # a row that belongs to one run (the scripted player's rows: atkplay-*)
-                    rr = dict(r, name='%s-%s' % (r['kind'], c.get('row', c['slug'])), course=c.get('row', c['slug']), image=c.get('image', r['image']))
+                    rr = dict(r, name='%s-%s%s' % (r['kind'], r['tag'] + '-' if r.get('tag') else '', c.get('row', c['slug'])), course=c.get('row', c['slug']), image=c.get('image', r['image']))
                     jobs.append((rr, 'script', self.script_for(c.get('script', r['script']), c['index'], play=c.get('play'))))
                     if c.get('determinism') and mode == 'full':   # a VS row (claude/vs-build): two runs, identical tick trace, pixels, RAM and VRAM
                         jobs.append((dict(rr, name=rr['name'] + '.2', repeat=True), 'script', self.script_for(c.get('script', r['script']), c['index'], play=c.get('play'))))
@@ -1885,6 +2001,14 @@ class Gate:
                     got = re.search(r'LEGACY off ([0-9a-f]{64})', out)
                     off = got.group(1) if got else ''
                 self.add('legacy', name, off.startswith(self.m['legacy']['recipe']), '%s vs recipe %s' % (off[:16], self.m['legacy']['recipe'][:16]), sink=sink)
+            elif chk == 'guestp' and c.get('reuse'):
+                rd = self.ev / 'runs' / c['reuse']
+                lines = read_result(rd)
+                sym = load_syms(Path(builds[c['image']]['dir']) / 'fzs-engine.sym')
+                if c.get('entrants'):
+                    self.guestp_entrants(name, rd, marks(lines), sym, c['player'], ent_mutate=GP_ENT_MUT[c['mutate']], sink=sink)
+                else:
+                    self.guestp_fixture(name, rd, marks(lines), sym, c['player'], mutate=GP_OBS_MUT[c['mutate']], sink=sink)
             elif chk == 'fixture' and c.get('reuse'):
                 rd = self.ev / 'runs' / c['reuse']
                 lines = read_result(rd)

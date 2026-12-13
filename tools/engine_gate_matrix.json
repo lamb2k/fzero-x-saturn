@@ -1001,6 +1001,20 @@
    ]
   },
   {
+   "name": "practice-p3",
+   "image": "scenes-drv",
+   "kind": "practice",
+   "script": "course_pr_p3.txt",
+   "courses": [
+    "mute-city-2"
+   ],
+   "player": 3,
+   "tag": "p3",
+   "modes": [
+    "full"
+   ]
+  },
+  {
    "name": "gp-g34",
    "image": "scenes-gp",
    "kind": "guestgp",
@@ -1017,6 +1031,17 @@
    "kind": "guestgp",
    "script": "gp_guest_g33.txt",
    "player": 33,
+   "cap": 40000,
+   "modes": [
+    "full"
+   ]
+  },
+  {
+   "name": "gp-p3",
+   "image": "scenes-gp",
+   "kind": "guestgp",
+   "script": "gp_p3.txt",
+   "player": 3,
    "cap": 40000,
    "modes": [
     "full"
@@ -1881,6 +1906,29 @@
    "reuse": "gp-g34",
    "player": 34,
    "mutate": "dupe",
+   "entrants": true
+  },
+  {
+   "name": "ctl-sd-old",
+   "check": "guestp",
+   "how": "a copy of the observed families of the stock-player row (Fire Stingray) with the old rule applied (the player's own machine drawn on its row too, Blue Falcon absent): the fixture fails (the duplicate this lane removes)",
+   "image": "scenes-drv",
+   "kind": "practice",
+   "course": "mute-city-2",
+   "reuse": "practice-p3-mute-city-2",
+   "player": 3,
+   "mutate": "old"
+  },
+  {
+   "name": "ctl-sd-ents",
+   "check": "guestp",
+   "how": "a copy of the GP cup's entrants (Fire Stingray as the player) naming the player's machine twice and no Blue Falcon: the entrants check fails",
+   "image": "scenes-gp",
+   "kind": "guestgp",
+   "course": null,
+   "reuse": "gp-p3",
+   "player": 3,
+   "mutate": "old",
    "entrants": true
   },
   {

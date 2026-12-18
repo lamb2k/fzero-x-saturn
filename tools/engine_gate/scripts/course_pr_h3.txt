@@ -1,0 +1,108 @@
+# Practice / Standard with the guest Metal Sonic (machine 3, speed-mc2; identity probe: marks at 10 drive ticks) picked as the PLAYER on the machine grid (claude/guest-dupe): title, mode board, cup board,
+# course card, then the grid: DOWN x5 reaches the guest row (Robotnik first, RIGHT for Metal Sonic), A picks it. The rest is course_pr.txt (probe 0x451 mode, probe 0x2nn course,
+# the explicit window end at drive tick 3780, QUIT through the pause menu). The route is written out, so engine_gate.py does not substitute the stock one.
+# engine_gate.py substitutes COURSE (two hex digits).
+until 1 1 2000
+mark title
+wait 220
+pad 0800 2
+until 7 1 1200
+wait 20
+pad 0400 2
+until 10 1 1600
+wait 20
+pad 0400 2
+wait 20
+pad 0400 2
+until 11 1 1600
+wait 20
+pad 8000 2
+wait 8
+pad 8000 2
+wait 8
+pad 8000 2
+wait 8
+pad 0400 2
+until 2 1 1600
+wait 4
+pad 0040 3
+wait 6
+poke _fzx_scn_probe 0x451
+wait 3
+poke _fzx_scn_probe 0x2COURSE
+wait 3
+mark select
+pad 0400 2
+until 4 1 4000
+mark race_start
+poke _fzx_e0_hold_tick 600
+untilword _fzx_input_count 0 600 12000
+wait 8
+mark h600
+poke _fzx_e0_hold_tick 0
+wait 4
+poke _fzx_e0_hold_tick 1200
+untilword _fzx_input_count 0 1200 12000
+wait 8
+mark h1200
+poke _fzx_e0_hold_tick 0
+wait 4
+poke _fzx_e0_hold_tick 1700
+untilword _fzx_input_count 0 1700 12000
+wait 8
+mark h1700
+poke _fzx_e0_hold_tick 0
+wait 4
+poke _fzx_e0_hold_tick 1900
+untilword _fzx_input_count 0 1900 12000
+wait 8
+mark h1900
+poke _fzx_e0_hold_tick 0
+wait 4
+poke _fzx_e0_hold_tick 2100
+untilword _fzx_input_count 0 2100 12000
+wait 8
+mark h2100
+poke _fzx_e0_hold_tick 0
+wait 4
+poke _fzx_e0_hold_tick 2300
+untilword _fzx_input_count 0 2300 12000
+wait 8
+mark h2300
+poke _fzx_e0_hold_tick 0
+wait 4
+poke _fzx_e0_hold_tick 2500
+untilword _fzx_input_count 0 2500 12000
+wait 8
+mark h2500
+poke _fzx_e0_hold_tick 0
+wait 4
+poke _fzx_e0_hold_tick 2900
+untilword _fzx_input_count 0 2900 12000
+wait 8
+mark h2900
+poke _fzx_e0_hold_tick 0
+wait 4
+poke _fzx_e0_hold_tick 3300
+untilword _fzx_input_count 0 3300 12000
+wait 8
+mark h3300
+poke _fzx_e0_hold_tick 0
+wait 4
+poke _fzx_e0_hold_tick 3780
+untilword _fzx_input_count 0 3780 12000
+wait 8
+mark h3780
+mark results
+poke _fzx_e0_hold_tick 0
+wait 4
+pad 0800 2
+wait 6
+pad 2000 2
+wait 4
+pad 2000 2
+wait 4
+pad 0400 2
+until 5 1 1200
+wait 6
+mark quit

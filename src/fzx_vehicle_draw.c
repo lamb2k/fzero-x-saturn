@@ -22,6 +22,11 @@
 #if FZX_VEHICLE_FAST
 #include "sh2zam/shade_experimental.h"
 #endif
+/* FZX_VEHICLE_PAL_FAST (default 0, set by the engine line): palettes() with the per-channel loop unrolled; the palettes are identical to the generic loop's.
+ * The legacy recipe leaves it 0 and keeps its binary. */
+#ifndef FZX_VEHICLE_PAL_FAST
+#define FZX_VEHICLE_PAL_FAST 0
+#endif
 #ifndef FZX_VEHICLE_PROFILE
 #define FZX_VEHICLE_PROFILE 0
 #endif
@@ -126,6 +131,7 @@ static void palettes(const fzx_vehicle_pack_t *pack,const RefMachine *state,fzx_
     for(unsigned i=0;i<pack->palettes;++i){const uint8_t *p=pack->data+pack->palette_at+i*112;
         work->palette_dirty[i]=0;
         if(work->palette_valid&&(!p[6]||!changed))continue;
+#if FZX_VEHICLE_PAL_FAST
         /* Unrolled per channel (the SH-2 has no variable shift): the same blend and packing as the generic loop it replaced. */
         const unsigned env0=p[6]?state->body[0]:p[3],env1=p[6]?state->body[1]:p[4],env2=p[6]?state->body[2]:p[5];
         const unsigned n=p[8];unsigned s0=0,s1=0,s2=0;uint16_t *out=work->palette[i];
@@ -140,6 +146,15 @@ static void palettes(const fzx_vehicle_pack_t *pack,const RefMachine *state,fzx_
                 s0+=v0;s1+=v1;s2+=v2;out[j]=(uint16_t)(0x8000u|(v0>>4)|((v1>>4)<<5)|((v2>>4)<<10));}
         }
         const unsigned sum[3]={s0,s1,s2};
+#else
+        unsigned sum[3]={0,0,0};
+        for(unsigned j=0;j<p[8];++j){const uint8_t *tex=p+16+j*4;uint16_t native=0x8000;
+            for(unsigned k=0;k<3;++k){unsigned env=p[6]?state->body[k]:p[3+k];
+                unsigned value=p[7]?blend(tex[k],env,tex[3]):blend(p[k],env,tex[k]);
+                sum[k]+=value;native|=(uint16_t)((value>>4)<<(5*k));}
+            work->palette[i][j]=native;
+        }
+#endif
         for(unsigned j=p[8];j<16;++j)work->palette[i][j]=work->palette[i][0];
         for(unsigned k=0;k<3;++k)work->representative[i][k]=(uint8_t)(sum[k]/p[8]);
         work->palette_dirty[i]=1;++stats->palette_updates;

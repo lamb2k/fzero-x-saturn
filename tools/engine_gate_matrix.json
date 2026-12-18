@@ -1066,6 +1066,16 @@
    "clear": "yes"
   },
   {
+   "name": "practice-h3c",
+   "image": "scenes-drv",
+   "kind": "practice",
+   "script": "course_pr_h3c.txt",
+   "courses": ["mute-city-2"],
+   "player": 3,
+   "tag": "h3c",
+   "modes": ["full"]
+  },
+  {
    "name": "gp-g34",
    "image": "scenes-gp",
    "kind": "guestgp",

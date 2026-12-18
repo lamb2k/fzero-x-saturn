@@ -82,6 +82,11 @@
 #endif
 #if ENG_COUNTDOWN
 #include "engine_countdown.h"
+#if ENG_SCENES
+/* The pause panel (engine_menus_ui.inc): placed in the race load, appended to each race frame while paused. */
+void fzx_pause_art_place(const vdp1_vram_partitions_t *parts, uint32_t top, uint32_t floor_min);
+unsigned fzx_pause_append(vdp1_cmdt_t *cmds, unsigned cap);
+#endif
 /* The sign's commands for this frame, staged in the master's idle time (cdn_stage_frame) and appended after the cars. */
 static unsigned cdn_n;
 static uintptr_t cdn_low_end; /* the end of the sign's low RAM block, 0 when it is not loaded */

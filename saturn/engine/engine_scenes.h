@@ -52,10 +52,6 @@ extern void (*volatile fzx_scn_vblank_hook)(void);
 
 #ifndef FZX_P3_BASELINE
 uintptr_t fzx_title_cart_limit(void);
-/* The pause panel (engine_menus_ui.inc): the race load places its art in VRAM below the countdown art (top and floor_min are
- * texture-partition offsets; no room means the text panel) and each race frame appends the panel's commands while paused. */
-void fzx_pause_art_place(const vdp1_vram_partitions_t *parts, uint32_t top, uint32_t floor_min);
-unsigned fzx_pause_append(vdp1_cmdt_t *cmds, unsigned cap);
 #endif
 void fzx_scn_main(void) __attribute__((noreturn));
 

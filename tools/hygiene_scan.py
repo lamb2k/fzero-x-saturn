@@ -53,6 +53,17 @@ DUMP_NAME = re.compile(
 )
 
 
+# Original loading-card art. Pin both path and contents for the binary check.
+LOADING_ART_SHA256 = {
+    "generated/loading/HOST-preview.png": "8c785f794bc341097e7bac9705c6ac7bc1353a4650cae5fa6f6813c80e34d825",
+    "generated/loading/LDBACK.png": "86ed0da2ce225ae434ba5ed0fbc457cd7b43dadf423b9d57b68f990f6fd67e4e",
+    "generated/loading/LDFILL.png": "d375794fa940cbf5df478efa21c01e42862b269c2eb0b6f16d952843717e97b3",
+    "generated/loading/LDFILL_END.png": "6d7ad1a15387e19ded361cab374b06d6d3ddab4c6be1171fa2255821921acc41",
+    "generated/loading/LDFRAME.png": "503cab27cee39136138e3566c3721dbc39680fc189a902ca3caa24039b0f857c",
+    "generated/loading/LDSPIN.png": "2628b280e1b83746698d60eff4352bcdc71a2a0d8784c09a1127e5608f141ed3",
+}
+
+
 def tracked_files() -> list[Path]:
     out = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--cached"],
                          check=True, capture_output=True).stdout
@@ -73,7 +84,9 @@ def scan_file(path: Path) -> list[str]:
     if len(data) > MAX_BYTES:
         problems.append(f"larger than {MAX_BYTES // 1024} KiB ({len(data)} bytes)")
     if b"\0" in data[:65536]:
-        problems.append("binary content (NUL bytes)")
+        relative = path.resolve().relative_to(ROOT).as_posix() if path.resolve().is_relative_to(ROOT) else ""
+        if LOADING_ART_SHA256.get(relative) != hashlib.sha256(data).hexdigest():
+            problems.append("binary content (NUL bytes)")
         return problems
     text = data.decode("utf-8", errors="replace")
     for number, line in enumerate(text.splitlines(), 1):

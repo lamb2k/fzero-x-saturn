@@ -287,7 +287,7 @@ uint32_t fzx_closeup_load(const vdp1_vram_partitions_t *parts, uint32_t ceiling,
 #endif
 
 #if E2_PROF
-__attribute__((section(".bss.lowcold.diag3"))) uint16_t fzx_diag3[2048][8];
+__attribute__((section(".bss.lowcold.diag3"))) uint16_t fzx_diag3[2048][2];
 static uint32_t diag3_n;
 #endif
 /* The draw for a pose already in `state` (model_pos, model_basis), into a slot's tables. */
@@ -344,10 +344,8 @@ static unsigned draw_state(vdp1_cmdt_t *commands, unsigned capacity, const fzx_v
     if (slot == 0u && diag3_n < 2048u) {   /* speed-mc2 temporary: the player's draw, split */
         bool dd = false;
         for (unsigned i = 0; i < pack.palettes; ++i) dd |= work.palette_dirty[i] != 0;
-        fzx_diag3[diag3_n][0] = (uint16_t)(dg1 - dg0); fzx_diag3[diag3_n][1] = (uint16_t)(dd ? 1 : 0);
-        fzx_diag3[diag3_n][2] = (uint16_t)(cpu_frt_count_get() - dg1); fzx_diag3[diag3_n][3] = (uint16_t)drawn;
-        fzx_diag3[diag3_n][4] = (uint16_t)fzx_ab_vehicle_stats.palette_updates; fzx_diag3[diag3_n][5] = (uint16_t)pack.palettes;
-        fzx_diag3[diag3_n][6] = (uint16_t)(fzx_ab_vehicle_stats.culled); fzx_diag3[diag3_n][7] = (uint16_t)fzx_ab_vehicle_stats.positions;
+        fzx_diag3[diag3_n][0] = (uint16_t)((uint16_t)(dg1 - dg0) & 0x7fffu) | (uint16_t)(dd ? 0x8000u : 0u);
+        fzx_diag3[diag3_n][1] = (uint16_t)(cpu_frt_count_get() - dg1);
         ++diag3_n;
     }
 #endif

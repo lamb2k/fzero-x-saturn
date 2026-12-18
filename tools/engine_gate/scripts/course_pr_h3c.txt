@@ -35,20 +35,38 @@ mark select
 pad 0400 2
 until 4 1 4000
 mark race_start
-untilword _fzx_input_count 0 993 12000
-mark a0
-wait 1
-mark a1
-wait 1
-mark a2
-wait 1
-mark a3
-wait 1
-mark a4
-wait 1
-mark a5
-wait 1
-mark a6
-wait 1
-mark a7
-wait 1
+poke _fzx_e0_hold_tick 600
+untilword _fzx_input_count 0 600 12000
+wait 8
+mark h600
+poke _fzx_e0_hold_tick 0
+wait 4
+poke _fzx_e0_hold_tick 995
+untilword _fzx_input_count 0 995 12000
+wait 8
+mark h995
+poke _fzx_e0_hold_tick 0
+wait 4
+poke _fzx_e0_hold_tick 1200
+untilword _fzx_input_count 0 1200 12000
+wait 8
+mark h1200
+poke _fzx_e0_hold_tick 0
+wait 4
+poke _fzx_e0_hold_tick 3780
+untilword _fzx_input_count 0 3780 12000
+wait 8
+mark h3780
+mark results
+poke _fzx_e0_hold_tick 0
+wait 4
+pad 0800 2
+wait 6
+pad 2000 2
+wait 4
+pad 2000 2
+wait 4
+pad 0400 2
+until 5 1 1200
+wait 6
+mark quit

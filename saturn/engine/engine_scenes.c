@@ -31,6 +31,9 @@
 #ifndef FZX_P3_BASELINE
 #include "title_identity.h"
 #include "cards.h"
+#ifndef FZX_P3_BASELINE
+#include "loading_art.h"
+#endif
 #include "menu_pages.h"
 #include "cup_ui.h"
 #define FZX_GRID_GUEST_BINDING 1
@@ -1873,14 +1876,38 @@ static bool load_running;
 #define BAR_EST_FIRST 320u /* hooks (2 fields each) of a cold Mute City load, measured 2026-12-12: 313 */
 static uint32_t bar_est = BAR_EST_FIRST, bar_drawn;
 static bool bar_cold;
+#ifdef FZX_P3_BASELINE
 static uint16_t bar_on, bar_off;
+#else
+/* The card's art (generated/loading, tools/engine_loading_art.py) is NBG3 cells in palette 12 from char 0x100 (VDP2 B1 0x62000);
+ * the bar frame, its fill states and the spinner frames are composited onto the backdrop offline, so a bar column or a
+ * spinner frame is a few map words. */
+#define LD_PAL 0xc000u
+#define LD_TILE0 0x100u
+static bool bar_fin;
+static void bar_put(unsigned col, unsigned state) {
+    volatile uint16_t *m = (volatile uint16_t *)NBG3_MAP;
+    for (unsigned r = 0; r < 3u; ++r)
+        m[(LDART_BAR_ROW + r) * 64u + LDART_BAR_COL + col] =
+            (uint16_t)(LD_PAL | (LD_TILE0 + ldart_bar[(state * LDART_BAR_COLS + col) * 3u + r]));
+}
+#endif
 
 static void bar_draw(uint32_t hooks) {
     if (!bar_cold) return; /* a retry keeps the card empty, as before */
     uint32_t n = load_running ? (hooks * BAR_COLS) / bar_est : BAR_COLS;
     if (load_running && n >= BAR_COLS) n = BAR_COLS - 1u;
+#ifdef FZX_P3_BASELINE
     volatile uint16_t *row = (volatile uint16_t *)(NBG3_MAP + (BAR_ROW * 64u + 3u) * 2u);
     while (bar_drawn < n) row[bar_drawn++] = bar_on;
+#else
+    while (bar_drawn < n) { /* the leading column wears the arrow head, the columns behind it the plain fill */
+        const unsigned k = bar_drawn++;
+        if (k) bar_put(k - 1u, 1u);
+        bar_put(k, 2u);
+    }
+    if (n >= BAR_COLS && !bar_fin) { bar_fin = true; bar_put(BAR_COLS - 1u, 1u); }
+#endif
 }
 
 void fzx_scn_stamp(unsigned i) {
@@ -1922,7 +1949,13 @@ static volatile uint32_t card_updates;
 static void spin_hook(void) {
     if (++spin_fields % 2u) return;
     spin_phase = (spin_phase + 1u) & 3u;
+#ifdef FZX_P3_BASELINE
     *(volatile uint16_t *)(NBG3_MAP + (SPIN_ROW * 64u + SPIN_COL) * 2u) = spin_words[spin_phase];
+#else
+    volatile uint16_t *m = (volatile uint16_t *)NBG3_MAP;
+    for (unsigned i = 0; i < 16u; ++i)
+        m[(LDART_SPIN_ROW + i / 4u) * 64u + LDART_SPIN_COL + i % 4u] = (uint16_t)(LD_PAL | (LD_TILE0 + ldart_spin[spin_phase * 16u + i]));
+#endif
     bar_draw(spin_fields / 2u);
     ++card_updates;
 }
@@ -1961,7 +1994,7 @@ static void card_track(const uint16_t *card, unsigned map_row, unsigned map_col)
 static const uint16_t *course_card(unsigned course) {
     return (const uint16_t *)(cards_base() + fzx_cards[course].at);
 }
-static void card_show(unsigned course, unsigned name_row, unsigned track_row, unsigned track_col) {
+static void card_show(unsigned course, unsigned name_row, unsigned track_row, unsigned track_col, unsigned name_col) {
     if (course >= sizeof(fzx_cards)/sizeof(fzx_cards[0])) return;
     const uint16_t *card = course_card(course);
     const unsigned cols = card[0];
@@ -1976,7 +2009,7 @@ static void card_show(unsigned course, unsigned name_row, unsigned track_row, un
     for (unsigned i = 0; i < card_used; ++i) tiles[i] = cells[i];
     volatile uint16_t *map = (volatile uint16_t *)NBG3_MAP;
     for (unsigned i = 0; i < 2u*cols; ++i)
-        map[(name_row+i/cols)*64u + (40u-cols)/2u + i%cols] = (uint16_t)(0xe000u | (0xd80u+i));
+        map[(name_row+i/cols)*64u + (name_col == 0xffu ? (40u-cols)/2u : name_col) + i%cols] = (uint16_t)(0xe000u | (0xd80u+i));
     card_track(card, track_row, track_col);
 }
 static void card_release(void) {
@@ -1988,6 +2021,80 @@ static void card_release(void) {
     for (unsigned i = 0; i < 2048u + card_used; ++i) tiles[i] = 0;
     card_used = 0;
     track_shown = false;
+}
+
+/* The loading card's text is Font 3 composed at load entry from the glyph table CARDS.PAK carries (tools/engine_load_cards.py),
+ * so the mode, the machine and LOADING wear the course name's lettering. A line is two rows of cells in the card palette (62),
+ * char numbers 0x300 + 0x40 per line (VDP2 B1 0x66000..), at most 24 cells wide. */
+#define LD_LABEL0 0x300u
+#define LD_LABEL_MAX 24u
+static uint8_t label_buf[LD_LABEL_MAX * 2u * 32u];
+static const uint8_t *label_glyph(const uint8_t *font, unsigned ch) {
+    const uint8_t *g = font + 4;
+    for (unsigned i = (font[0] << 8) | font[1]; i; --i) {
+        if (g[0] == ch) return g;
+        g += 4 + 16u * ((g[1] + 1u) / 2u);
+    }
+    return NULL;
+}
+static void label_put(unsigned line, const char *text, unsigned row, unsigned col) {
+    const uint8_t *font = (const uint8_t *)(cards_base() + FZX_CARDS_FONT_AT);
+    const unsigned space = (font[2] << 8) | font[3];
+    unsigned x = 0, extent = 0;
+    for (const char *t = text; *t; ++t) {
+        const uint8_t *g = label_glyph(font, (unsigned char)*t);
+        if (!g) { x += space; continue; }
+        if (x + g[1] > LD_LABEL_MAX * 8u) break;
+        extent = x + g[1];
+        x += g[2];
+    }
+    const unsigned cols = (extent + 7u) / 8u;
+    if (!cols) return;
+    memset(label_buf, 0, cols * 64u);
+    x = 0;
+    for (const char *t = text; *t; ++t) {
+        const uint8_t *g = label_glyph(font, (unsigned char)*t);
+        if (!g) { x += space; continue; }
+        if (x + g[1] > LD_LABEL_MAX * 8u) break;
+        const unsigned w = g[1], stride = (w + 1u) / 2u;
+        for (unsigned y = 0; y < 16u; ++y)
+            for (unsigned i = 0; i < w; ++i) {
+                const uint8_t byte = g[4 + y * stride + i / 2u];
+                const uint8_t v = (uint8_t)((i & 1u ? byte : byte >> 4) & 15u);
+                if (!v) continue;
+                const unsigned px = x + i, cell = (y / 8u) * cols + px / 8u;
+                uint8_t *b = &label_buf[cell * 32u + (y % 8u) * 4u + (px % 8u) / 2u];
+                *b |= (px & 1u) ? v : (uint8_t)(v << 4);
+            }
+        x += g[2];
+    }
+    volatile uint16_t *dst = (volatile uint16_t *)VDP2_VRAM_ADDR(3, (LD_LABEL0 + line * 0x40u) * 32u);
+    for (unsigned i = 0; i < cols * 32u; ++i) dst[i] = (uint16_t)(label_buf[2u * i] << 8 | label_buf[2u * i + 1u]);
+    volatile uint16_t *map = (volatile uint16_t *)NBG3_MAP;
+    for (unsigned i = 0; i < 2u * cols; ++i)
+        map[(row + i / cols) * 64u + col + i % cols] = (uint16_t)(0xe000u | (LD_LABEL0 + line * 0x40u + i));
+}
+static uint16_t ld_saved_pal[16];
+static bool ld_shown;
+/* The art: palette 12 (CRAM 960..975), the tiles, the backdrop map and the back screen colour, which is the art's colour 1 so
+ * the transparent pixels of the text and outline cells match the backdrop. */
+static void ld_show(void) {
+    volatile uint16_t *pal = (volatile uint16_t *)VDP2_CRAM_MODE_1_OFFSET(0, 0, 960);
+    for (unsigned i = 0; i < 16u; ++i) { ld_saved_pal[i] = pal[i]; pal[i] = ldart_palette[i]; }
+    volatile uint16_t *tiles = (volatile uint16_t *)VDP2_VRAM_ADDR(3, LD_TILE0 * 32u);
+    for (unsigned i = 0; i < LDART_TILES * 16u; ++i) tiles[i] = ldart_cells[i];
+    volatile uint16_t *map = (volatile uint16_t *)NBG3_MAP;
+    for (unsigned y = 0; y < 28u; ++y)
+        for (unsigned x = 0; x < 40u; ++x) map[y * 64u + x] = (uint16_t)(LD_PAL | (LD_TILE0 + ldart_map[y * 40u + x]));
+    vdp2_scrn_back_color_set(VDP2_VRAM_ADDR(3, 0x01FFFE), RGB1555(1, 1, 1, 3));
+    ld_shown = true;
+}
+static void ld_release(void) {
+    if (!ld_shown) return;
+    ld_shown = false;
+    volatile uint16_t *pal = (volatile uint16_t *)VDP2_CRAM_MODE_1_OFFSET(0, 0, 960);
+    for (unsigned i = 0; i < 16u; ++i) pal[i] = ld_saved_pal[i];
+    vdp2_scrn_back_color_set(VDP2_VRAM_ADDR(3, 0x01FFFE), RGB1555(1, 0, 0, 0));
 }
 
 #endif
@@ -2002,13 +2109,17 @@ static bool load_enter(void *u, uint32_t s) {
 #ifndef FZX_P3_BASELINE
     const uint8_t course = fzx_session.menu_mode == 0u && fzx_cup()->state != FZX_CUP_IDLE
                            ? fzx_cup_next_course() : fzx_session.course;
-    dbgio_printf("\x1b[H\x1b[2J\x1b[8;5H%s\x1b[10;5H%s\x1b[14;4H|/-\\  LOADING",
-                 #if ENG_MODES
-                 demo ? "DEMO" : mode_name(fzx_session.menu_mode),
+    dbgio_printf("\x1b[H\x1b[2J");
+    dbgio_flush();
+    ld_show();
+    card_show(course, 3, 6, 24, 5);
+#if ENG_MODES
+    label_put(0, demo ? "DEMO" : mode_name(fzx_session.menu_mode), 8, 5);
 #else
-                 demo ? "DEMO" : fzx_session.menu_mode ? "TIME ATTACK" : "JACK CUP",
+    label_put(0, demo ? "DEMO" : fzx_session.menu_mode ? "TIME ATTACK" : "JACK CUP", 8, 5);
 #endif
-                 machine_name(fzx_session.machine_id));
+    label_put(1, machine_name(fzx_session.machine_id), 10, 5);
+    label_put(2, "LOADING", 19, 10);
 #else
     const char *name = "?";
     for (unsigned i = 0; i < MACHINE_COUNT; ++i) if (machines[i].id == fzx_session.machine_id) name = machines[i].name;
@@ -2021,6 +2132,7 @@ static bool load_enter(void *u, uint32_t s) {
     dbgio_printf("\x1b[H\x1b[2J\n\n\n\n\n     MUTE CITY\n\n     TIME ATTACK\n\n     %s\n\n\n\n   |/-\\  LOADING\n", name);
 #endif
 #endif
+#ifdef FZX_P3_BASELINE
     dbgio_flush();
     for (unsigned k = 0; k < 4u; ++k) spin_words[k] = *(volatile uint16_t *)(NBG3_MAP + (SPIN_ROW * 64u + 3u + k) * 2u);
     dbgio_printf("\x1b[14;5H   ");
@@ -2032,8 +2144,6 @@ static bool load_enter(void *u, uint32_t s) {
     bar_on = *(volatile uint16_t *)(NBG3_MAP + (BAR_ROW * 64u + 3u) * 2u);
     bar_off = *(volatile uint16_t *)(NBG3_MAP + (BAR_ROW * 64u + 4u) * 2u);
     *(volatile uint16_t *)(NBG3_MAP + (BAR_ROW * 64u + 3u) * 2u) = bar_off;
-#ifndef FZX_P3_BASELINE
-    card_show(course, 3, 5, 22);
 #endif
     text_dirty = false;
     return true;
@@ -2111,6 +2221,9 @@ static void load_tick(void *u, uint32_t s) {
     } else {
         /* Cold load: the loading screen takes a turn inside every CD read (load_turn). */
         turn_field = video_fields_get(); turn_gap_max = 0; bar_drawn = 0; bar_cold = true;
+#ifndef FZX_P3_BASELINE
+        bar_fin = false;
+#endif
         fzx_cd_clock = video_fields_get;
         fzx_cd_yield = load_turn;
         load_running = true;
@@ -2119,6 +2232,9 @@ static void load_tick(void *u, uint32_t s) {
             fzx_cd_yield = NULL;
             fzx_scn_vblank_hook = NULL;
             fzx_texture_cd_reset();
+#ifndef FZX_P3_BASELINE
+            ld_release();
+#endif
             *vdp2_regs_get() = baseline_regs;
             resident_key = 0; race_regs_kept = false; retry_entering = false;
             ++fzx_scn_report[9]; ++fzx_scn_report[21];
@@ -2196,7 +2312,7 @@ static void load_draw(void) {}
 /* The VBlank spinner stays on until LOAD leaves, so the card moves from the first field
  * of the load to the fade out. */
 #ifndef FZX_P3_BASELINE
-static void load_leave(void *u, uint32_t s) { (void)u; (void)s; leaving = true; fzx_scn_vblank_hook = NULL; card_release(); }
+static void load_leave(void *u, uint32_t s) { (void)u; (void)s; leaving = true; fzx_scn_vblank_hook = NULL; card_release(); ld_release(); }
 #else
 static void load_leave(void *u, uint32_t s) { (void)u; (void)s; leaving = true; fzx_scn_vblank_hook = NULL; }
 #endif
@@ -2730,7 +2846,7 @@ void fzx_scn_main(void) {
 #ifndef FZX_P3_BASELINE
                 if (seq.current == FZX_SCN_CUPS && printed) {
                     card_release();
-                    if (browsing_courses) card_show(cup_course(), 24, 16, 12);
+                    if (browsing_courses) card_show(cup_course(), 24, 16, 12, 0xffu);
                 }
                 if (seq.current == FZX_SCN_SELECT && !from_grid && printed && course_cursor < sizeof(fzx_cards)/sizeof(fzx_cards[0]))
                     card_track(course_card(course_cursor), 16, 22);

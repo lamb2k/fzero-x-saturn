@@ -55,6 +55,42 @@ def preview_masks(folder, course_ids=range(6)):
     return masks
 
 
+def symbol_name(ch):
+    return {"'": "Prime", ".": "Period", "-": "Dash", ":": "Colon", ",": "Comma"}.get(ch) or ("Num" + ch if ch.isdigit() else ch)
+
+
+# The loading card's text (mode, machine, LOADING) is composed at run time from these glyphs.
+GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.-"
+GLYPH_STRINGS = ("ABCDEFGHIJKLMNOPQR", "STUVWXYZ01234567", "89'.-")
+
+
+def glyph_pack(source, palette):
+    """FZXFONT: u16 count, u16 space advance, then per glyph u8 char, u8 width, u8 advance, u8 0 and 16 rows of ceil(w/2)
+    bytes of 4-bit palette indices (the card palette; 0 is transparent)."""
+    atlas = (source / "COURSEUI.PAK").read_bytes()
+    manifest = json.loads((source / "course_menu.json").read_text())
+    table = manifest["fonts"]["3"]
+    blob = bytearray(struct.pack(">HH", len(GLYPHS), table["space"]))
+    for ch in GLYPHS:
+        idx = table["symbols"].index("aFont3" + symbol_name(ch) + "Tex")
+        glyph = manifest["images"][table["images"][idx]]
+        w, h = glyph["width"], glyph["height"]
+        if not glyph["clut"] or h != 16:
+            raise ValueError("Font glyph layout changed")
+        blob += struct.pack(">4B", ord(ch), w, table["advance"][idx], 0)
+        for row in range(h):
+            pix = []
+            for col in range(w):
+                at = row*w + col
+                b = atlas[glyph["offset"] + at//2]
+                color = glyph["palette"][(b & 15) if at%2 else b >> 4]
+                pix.append(palette.index(color) if color else 0)
+            if w % 2:
+                pix.append(0)
+            blob += bytes(pix[i]*16 + pix[i+1] for i in range(0, len(pix), 2))
+    return blob
+
+
 def labels(source, names):
     atlas = (source / "COURSEUI.PAK").read_bytes()
     manifest = json.loads((source / "course_menu.json").read_text())
@@ -71,7 +107,7 @@ def labels(source, names):
             if ch == " ":
                 x += table["space"]
                 continue
-            symbol = "Prime" if ch == "'" else "Num" + ch if ch.isdigit() else ch
+            symbol = symbol_name(ch)
             idx = table["symbols"].index("aFont3" + symbol + "Tex")
             glyph = manifest["images"][table["images"][idx]]
             w, h = glyph["width"], glyph["height"]
@@ -150,7 +186,8 @@ def bake_catalog(source, dest, upstream):
     if len(colors) != 4:
         raise ValueError("Expected four stock cup preview colors")
     masks = preview_masks(source.parent / "course_menu_preview", range(24))
-    palette, layouts, patterns = labels(source, names)
+    palette, layouts, patterns = labels(source, names + list(GLYPH_STRINGS))
+    layouts = layouts[:len(names)]
     dest.mkdir(parents=True, exist_ok=True)
     blob = bytearray()
     rows = []
@@ -161,10 +198,12 @@ def bake_catalog(source, dest, upstream):
         card = struct.pack(">HH16H", cols, tint, *(palette + [0]*(16-len(palette)))) + mask + cells
         rows.append(dict(course=course, name=names[course], offset=len(blob), size=len(card), fnv=fnv(card)))
         blob.extend(card)
+    font_at = len(blob)
+    blob.extend(glyph_pack(source, palette))
     (dest / "CARDS.PAK").write_bytes(blob)
     (dest / "cards.json").write_text(json.dumps(rows, indent=2) + "\n")
     hdr = ["/* Generated offsets in CARDS.PAK, indexed by stock course ID. */",
-           f"#define FZX_CARDS_BYTES {len(blob)}u", f"#define FZX_CARDS_HASH {fnv(blob)}u",
+           f"#define FZX_CARDS_BYTES {len(blob)}u", f"#define FZX_CARDS_FONT_AT {font_at}u", f"#define FZX_CARDS_HASH {fnv(blob)}u",
            "static const struct { unsigned int at, size, hash; } fzx_cards[] = {"]
     hdr += ["    {%du,%du,%du}," % (r["offset"],r["size"],r["fnv"]) for r in rows]
     hdr += ["};", "static const char *const card_names[] = {"]

@@ -7,7 +7,7 @@
 #if FZX_MENUS_PART == 1
 #include "engine_settings.h"
 /* One filled rectangle (inclusive corners). half: a half-transparent black shade (greys what is below). */
-static void ui_rect(vdp1_cmdt_t *cmd, int x0, int y0, int x1, int y1, uint16_t color, bool half) {
+static void ui_rect(vdp1_cmdt_t *cmd, int x0, int y0, int x1, int y1, rgb1555_t color, bool half) {
     vdp1_cmdt_draw_mode_t mode = {.pre_clipping_disable = 1, .end_code_disable = 1};
     if (half) mode.cc_mode = VDP1_CMDT_CC_HALF_TRANSPARENT;
     memset(cmd, 0, sizeof(*cmd));

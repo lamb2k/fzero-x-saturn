@@ -15,6 +15,12 @@
 #ifndef ENG_HUD_CELLS
 #define ENG_HUD_CELLS 0
 #endif
+#ifndef ENG_HUD_ART
+#define ENG_HUD_ART 0
+#endif
+#if ENG_HUD_CELLS && ENG_HUD_ART
+#include "hud_art.h"   /* generated/hud, tools/hud_cells_header.py */
+#endif
 #ifndef ENG_COUNTDOWN
 #define ENG_COUNTDOWN 0
 #endif
@@ -2685,12 +2691,14 @@ void fzx_drive_hud_prepare(void) {
  * (hud.c: lap 66,20; position 118,20; energy 220,20; speed 226,204) in 8-pixel cells. */
 #define HUDC_MAP 0x25E7E000u
 #define HUDC_TILES_OFF 0x1b000u            /* B1 offset of the bar tiles: char number 0xd80 */
+#define HUDC_ART_OFF 0x14000u              /* B1 offset of the art cells (296): char number 0xa00 + cell */
+#define HUDC_ART_CN 0xa00u
 #define HUDC_BAR0 0xd80u                   /* 9 fill levels green, then 9 red */
 #define HUDC_PAL 0xe000u                   /* palette 62 (CRAM 992..1007) */
 #define HUDC_FONT 0xf000u                  /* dbgio palette 63 */
 #define HUDC_FONT_CN 0xe00u                /* dbgio font: char number = 0xe00 + ASCII */
 enum { HUDC_ROWS = 28, HUDC_COLS = 40 };
-static const uint8_t hudc_rows[] = { 2, 3, 4, 12, 25 };
+static const uint8_t hudc_rows[] = { 2, 3, 4, 12, 13, 25 };
 #define HUDC_N ((unsigned)sizeof(hudc_rows))
 static uint16_t hudc_want[HUDC_N][HUDC_COLS], hudc_have[HUDC_N][HUDC_COLS];
 static uint32_t hudc_ready, hudc_inited, hudc_lap_prev, hudc_lap_hold;
@@ -2698,6 +2706,11 @@ volatile uint32_t fzx_hudc_report[4]; /* [0] cells written in total, [1] flushes
 static void hudc_init(void) {
     volatile uint16_t *pal = (volatile uint16_t *)VDP2_CRAM_MODE_1_OFFSET(0, 0, 992);
     pal[0] = 0; pal[1] = 0x83e0u; pal[2] = 0x801fu; pal[3] = 0xc210u;
+#if ENG_HUD_ART
+    for (unsigned i = 0; i < 16u; ++i) pal[i] = hud_art_pal[i];
+    volatile uint16_t *a = (volatile uint16_t *)VDP2_VRAM_ADDR(3, HUDC_ART_OFF);
+    for (unsigned i = 0; i < HUD_ART_CELLS * 16u; ++i) a[i] = (uint16_t)((hud_art_tiles[2u*i] << 8) | hud_art_tiles[2u*i+1u]);
+#endif
     volatile uint16_t *t = (volatile uint16_t *)VDP2_VRAM_ADDR(3, HUDC_TILES_OFF);
     for (unsigned lv = 0; lv < 18u; ++lv) {
         const unsigned k = lv % 9u, on = lv < 9u ? 1u : 2u;
@@ -2734,13 +2747,30 @@ void fzx_drive_hud_prepare(void) {
     if (lap > laps) lap = laps;
     char *p = hud_str[0];
     p = hudc_s(p, "LAP "); p = hudc_u(p, lap, 0, ' '); *p++ = '/'; p = hudc_u(p, laps, 0, ' '); *p = 0;
+#if ENG_HUD_ART
+    hudc_text(0, 11, hud_str[0] + 4);                                                /* row 2: the LAP tag art, then n/N */
+#else
     hudc_text(0, 8, hud_str[0]);                                                     /* row 2, col 8 */
+#endif
     p = hud_str[1];
     p = hudc_u(p, ms / 60000u, 0, ' '); *p++ = '''; p = hudc_u(p, (ms / 1000u) % 60u, 2, '0'); *p++ = '"'; p = hudc_u(p, (ms / 10u) % 100u, 2, '0'); *p = 0;
     hudc_text(1, 8, hud_str[1]);                                                     /* row 3, col 8 */
     p = hud_str[2];
     p = hudc_u(p, kmh, 4, ' '); p = hudc_s(p, " KM/H"); *p = 0;
     hudc_text(4, 28, hud_str[2]);                                                    /* row 25, col 28 */
+#if ENG_HUD_ART
+    /* art cells (art.receipt): energy 0..17 fill (normal 0..8, low 9..17), outline 18..53 (12 x 3), LAP tag 245..247, banners FINAL LAP 248, GOAL 272 (12 x 2) */
+    int64_t en = ((int64_t)body.energy * 96) / ((int64_t)178 << 16);
+    en = en < 0 ? 0 : en > 96 ? 96 : en;
+    for (unsigned c = 0; c < 12u; ++c) {
+        hudc_want[0][27u + c] = (uint16_t)(HUDC_PAL | (HUDC_ART_CN + 18u + c));
+        hudc_want[1][27u + c] = (uint16_t)(HUDC_PAL | (HUDC_ART_CN + 18u + 12u + c));   /* the middle row is the fill: below */
+        hudc_want[2][27u + c] = (uint16_t)(HUDC_PAL | (HUDC_ART_CN + 18u + 24u + c));
+        const int64_t f = en - (int64_t)c * 8;
+        hudc_want[1][27u + c] = (uint16_t)(HUDC_PAL | (HUDC_ART_CN + (en < 24 ? 9u : 0u) + (f <= 0 ? 0u : f >= 8 ? 8u : (unsigned)f)));
+    }
+    for (unsigned c = 0; c < 3u; ++c) hudc_want[0][8u + c] = (uint16_t)(HUDC_PAL | (HUDC_ART_CN + 245u + c));
+#else
     int64_t en = ((int64_t)body.energy * 80) / ((int64_t)178 << 16);                 /* 80 steps: 10 cells of 8 */
     en = en < 0 ? 0 : en > 80 ? 80 : en;
     hudc_text(0, 27, "ENERGY");                                                      /* row 2 */
@@ -2749,9 +2779,17 @@ void fzx_drive_hud_prepare(void) {
         const int64_t f = en - (int64_t)c * 8;
         hudc_want[1][27u + c] = (uint16_t)(base + (f <= 0 ? 0u : f >= 8 ? 8u : (unsigned)f));
     }
+#endif
     if (lap != hudc_lap_prev) { hudc_lap_prev = lap; hudc_lap_hold = (lap > 1u && body.race_time > 0) ? 60u : 0u; }
-    if (body.flags & SH2Z_VD_FINISHED) hudc_text(3, 17, "GOAL");                      /* row 12 */
-    else if (hudc_lap_hold) { --hudc_lap_hold; hudc_text(3, lap == laps ? 15u : 17u, lap == laps ? "FINAL LAP" : hud_str[0]); }
+    if ((body.flags & SH2Z_VD_FINISHED) || (hudc_lap_hold && lap == laps)) {
+        if (!(body.flags & SH2Z_VD_FINISHED)) --hudc_lap_hold;
+#if ENG_HUD_ART
+        const unsigned first = (body.flags & SH2Z_VD_FINISHED) ? 272u : 248u;
+        for (unsigned i = 0; i < 24u; ++i) hudc_want[3u + i / 12u][14u + i % 12u] = (uint16_t)(HUDC_PAL | (HUDC_ART_CN + first + i));
+#else
+        hudc_text(3, (body.flags & SH2Z_VD_FINISHED) ? 17u : 15u, (body.flags & SH2Z_VD_FINISHED) ? "GOAL" : "FINAL LAP");
+#endif
+    } else if (hudc_lap_hold) { --hudc_lap_hold; hudc_text(3, 17, hud_str[0]); }
     hudc_ready = 1u;
 }
 void fzx_drive_hud_text(void) {

@@ -679,6 +679,9 @@ SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_COUNTDOWN)),-cdn,)
 ENG_HUD_CELLS ?= $(if $(filter 1,$(FZX_E1_DRIVE)),$(if $(filter-out 0,$(ENG_VS_LIVE)),0,1),0)
 ifeq ($(ENG_HUD_CELLS),1)
 SH_CFLAGS += -DENG_HUD_CELLS=1
+ifneq ($(wildcard ../../generated/hud/hud_art.h),)
+SH_CFLAGS += -DENG_HUD_ART=1 -I../../generated/hud
+endif
 endif
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_HUD_CELLS)),-hudc,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 0,$(E0_FLOOR_NEAR0)),-fn0,)

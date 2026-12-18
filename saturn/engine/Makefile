@@ -1124,8 +1124,7 @@ $(SH_OUTPUT_PATH)/$(SH_PROGRAM).iso: $(GC)/engine_path/ENGPATH.PAK
 ifeq ($(ENG_P3_UI),1)
 ifeq ($(ENG_SCENES),1)
 $(filter %engine_scenes.o,$(SH_OBJS_UNIQ)): $(G)/c8_cards/cards.h $(G)/menu_pages/menu_pages.h $(G)/menus/menus_art.h $(G)/cup_ui/cup_ui.h $(G)/machine_grid/machine_grid.h $(G)/machine_settings/machine_settings.h $(G)/select_art/select_art.h
-$(G)/menus/menus_art.h: $(G)/menus/art.receipt ../../tools/menus_embed.py
-	python3 ../../tools/menus_embed.py $(G)/menus
+# generated/menus/menus_art.h comes from tools/menus_embed.py (run by the stage setup after tools/menus_polish_art.py)
 $(SH_OUTPUT_PATH)/$(SH_PROGRAM).iso: $(G)/$(ENG_TITLE_ART)/TITLE.PAK $(G)/select_art/SELECT.PAK $(G)/c8_cards/CARDS.PAK $(G)/menu_pages/PAGESUI.PAK $(G)/menu_pages/ENDINGS.PAK $(G)/cup_ui/CUPUI.PAK $(G)/machine_grid/MACHGRID.PAK $(G)/machine_settings/SETTINGS.PAK
 $(SH_OUTPUT_PATH)/$(SH_PROGRAM).iso: $(GUEST_PLAYER_PACKS)
 endif

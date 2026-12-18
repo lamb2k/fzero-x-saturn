@@ -364,10 +364,21 @@ def _gpm_slot(o, player, gids):      # the vacated rival drawn as a neighbour's 
     f = list(o['family']); i = gids[player]; j = 1 if i != 1 else 2
     f[i] = f[j]
     return dict(o, family=f)
-GP_OBS_MUT = dict(dupe=_gpm_dupe, other=_gpm_other, slot=_gpm_slot)
+def _gpm_old(o, player, gids):       # claude/stock-dupe: the old rule, a stock player's own machine drawn on its row too and Blue Falcon absent
+    f = [player if (i and x == 0) else x for i, x in enumerate(o['family'])]
+    return dict(o, family=f)
+def _gpm_grow(o, player, gids):      # claude/stock-dupe: the guest left on the player's own row (not moved to the next), Blue Falcon dropped
+    f = list(o['family'])
+    for g, r in gids.items():
+        if o['roster'][r] == player:
+            f[r] = g; f[r + 1] = o['roster'][r + 1]
+    return dict(o, family=f)
+GP_OBS_MUT = dict(dupe=_gpm_dupe, other=_gpm_other, slot=_gpm_slot, old=_gpm_old, grow=_gpm_grow)
 def _gpe_dupe(ents, player, gids):   # the cup's entrants name the player's guest twice
     return [list(e) for e in ents[:gids[player]]] + [[gids[player], player]] + [list(e) for e in ents[gids[player] + 1:]]
-GP_ENT_MUT = dict(dupe=_gpe_dupe)
+def _gpe_old(ents, player, gids):    # claude/stock-dupe: the old rule, the player's machine named twice and Blue Falcon absent
+    return [list(ents[0])] + [[e[0], player if e[1] == 0 else e[1]] for e in ents[1:]]
+GP_ENT_MUT = dict(dupe=_gpe_dupe, old=_gpe_old)
 def _gh_frames(o):
     g = [e for e in o['log'] if e[3] == 2]
     g[1][0] = g[0][0]          # two ghost files in one manager frame (the catch-up pump)
@@ -395,6 +406,22 @@ FRONT_FIRST_SKIN = 'pad 0080 2\nwait 6\n'
 
 SCORER_KINDS = ('front', 'maudio', 'raudio')
 GROUP_OF = {'front': 'front', 'menu-audio': 'maudio', 'race-audio': 'raudio'}   # check name -> run kind of the scorer group
+
+
+def guest_rivals(player, roster, gids):
+    """{rival: guest machine} for the guests that race (engine_guest.h fzx_guest_row): guest g sits on rival gids[g], except the guest the player
+    picked, and except that a stock player's own row (the row whose machine, roster[row], is the player's) goes to Blue Falcon, so a guest on
+    that row moves to the next row that is not the other guest's. roster: the machine each row names (fzx_e2_roster_machine)."""
+    out = {}
+    for g, r in gids.items():
+        if g == player:
+            continue
+        if 1 <= player <= 29 and roster[r] == player:
+            r += 1
+            if r in gids.values():
+                r += 1
+        out[r] = g
+    return out
 
 
 class Gate:
@@ -1237,6 +1264,7 @@ class Gate:
         ses = struct.unpack('>HBBHBBBBBBI', mem.raw(sym['_fzx_session'], 16))
         machine = ses[3]
         gids = {int(k): v for k, v in self.m['practice'].get('guests', {}).items()}
+        swap = 1 <= player <= 29   # a stock player: Blue Falcon (0) races in the place of the row that names the player's own machine
         obs = self.practice_observed(mem, sym)
         if mutate:
             obs = mutate(copy.deepcopy(obs), player, gids)
@@ -1248,29 +1276,35 @@ class Gate:
             why.append('this image does not report the sprite families of the rivals (no guest rivals)')
         else:
             drawn = obs['family'][1:]
+            grows = guest_rivals(player, obs['roster'], gids)
             for i in range(1, 30):
                 fam, stock = obs['family'][i], obs['roster'][i]
-                owner = next((g for g, r in gids.items() if r == i), None)
+                owner = grows.get(i)
                 if stock > 29:
                     why.append('rival %d: its row names machine %d (not a stock machine)' % (i, stock))
                 if fam == player and player:
                     why.append('rival %d is drawn as the own machine of the player %d' % (i, player))
-                elif owner is not None and owner != player:
+                elif owner is not None:
                     if fam != owner:
                         why.append('rival %d should be guest %d, drawn from family %d' % (i, owner, fam))
+                elif swap and stock == player:
+                    if fam != 0:
+                        why.append('rival %d is the row of the player machine %d: Blue Falcon (0) should race there, drawn from family %d' % (i, player, fam))
                 elif fam != stock:
                     why.append('rival %d drawn from family %d, its stock machine is %d' % (i, fam, stock))
+            if swap and 0 not in drawn:
+                why.append('Blue Falcon (0) is absent from the rivals')
             dup = sorted(f for f in set(drawn) if drawn.count(f) > 1)
             if dup:
                 why.append('machines drawn more than once among the rivals: %s' % dup)
             rows = obs['machine'][1:]
-            if player and (player in rows or len(set(rows)) != 29):
+            if player and ((player > 29 and player in rows) or len(set(rows)) != 29):
                 why.append('the rows of the field name machine ids %s' % sorted(set(rows)))
             rs = obs['roster_set'][1:]
             if any(x == 0 or x & 3 for x in rs) or len(set(rs)) != len(set(drawn)):
                 why.append('rival sprite sets are not one per machine')
         seen = 'player %d; rivals: %s' % (machine, ' '.join(str(f) for f in obs['family'][1:])) if 'family' in obs else 'no families'
-        self.add('guestp', name, not why, ('player machine %d, no duplicate among the 29 rivals: %s' % (machine, 'guest(s) ' + ','.join(str(g) for g in sorted(gids) if g != player) if player or gids else 'stock')) if not why
+        self.add('guestp', name, not why, ('player machine %d, no duplicate among the 29 rivals: %s' % (machine, ('Blue Falcon (0) races in the place of row %d, ' % obs['roster'].index(player) if swap else '') + ('guest(s) ' + ','.join(str(g) for g in sorted(gids) if g != player) if player or gids else 'stock'))) if not why
                  else 'GUEST-PLAYER FIXTURE FAILED, %s' % '; '.join(why[:6]),
                  seen, sink=sink)
         return not why
@@ -1286,6 +1320,9 @@ class Gate:
         count = raw[0]
         ents = [[raw[2 + 4 * i], raw[3 + 4 * i]] for i in range(min(count, 30))]
         gids = {int(k): v for k, v in self.m['practice'].get('guests', {}).items()}
+        roster = None
+        if 'race_start' in mk and 1 <= player <= 29:   # the rows' machines, to say exactly who races where (a stock player's row goes to Blue Falcon)
+            roster = self.practice_observed(Mem(run_dir, 'race_start', sym), sym).get('roster')
         if ent_mutate:
             ents = ent_mutate(ents, player, gids)
         why = []
@@ -1298,16 +1335,23 @@ class Gate:
             if ids != list(range(30)):
                 why.append('entrant ids are not 0..29')
             machines = [e[1] for e in ents]
+            if 1 <= player <= 29 and 0 not in machines[1:]:
+                why.append('Blue Falcon (0) is not among the rivals')
             if len(set(machines)) != 30:
                 why.append('machines named more than once: %s' % sorted(m for m in set(machines) if machines.count(m) > 1))
+            grows = guest_rivals(player, roster, gids) if roster else {r: g for g, r in gids.items() if g != player}
             for e in ents[1:]:
-                owner = next((g for g, r in gids.items() if r == e[0]), None)
-                if owner is not None and owner != player:
+                owner = grows.get(e[0])
+                if owner is not None:
                     if e[1] != owner:
                         why.append('entrant %d is machine %d, want the guest %d' % (e[0], e[1], owner))
                 elif e[1] > 29:
                     why.append('entrant %d is machine %d, want a stock machine' % (e[0], e[1]))
-        self.add('guestp', name + ' entrants', not why, ('30 entrants, player machine %d named once' % player) if not why else 'ENTRANTS FAILED, %s' % '; '.join(why[:5]),
+                elif roster:
+                    want = 0 if roster[e[0]] == player else roster[e[0]]
+                    if e[1] != want:
+                        why.append('entrant %d is machine %d, its row names %d%s' % (e[0], e[1], roster[e[0]], ' (the player own machine: Blue Falcon)' if want == 0 else ''))
+        self.add('guestp', name + ' entrants', not why, ('30 entrants, player machine %d named once%s' % (player, ', Blue Falcon among the rivals' if 1 <= player <= 29 else '')) if not why else 'ENTRANTS FAILED, %s' % '; '.join(why[:5]),
                  ' '.join('%d:%d' % (e[0], e[1]) for e in ents), sink=sink)
         return not why
 

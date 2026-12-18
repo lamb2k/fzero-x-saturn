@@ -4,6 +4,7 @@
 #include <yaul.h>
 #include <bup.h>
 #include "engine_records.h"
+#include "engine_settings.h"
 #ifndef ENG_MODES
 #define ENG_MODES 0
 #endif
@@ -214,6 +215,7 @@ fzx_rec_result_t fzx_records_load(void) {
     if (w == FZX_REC_FULL && r != FZX_REC_FAILED) r = FZX_REC_FULL;
     fzx_rec_report[0] = r;
     fzx_rec_report[6] = dirty;
+    fzx_settings_load(); /* the options file (engine_settings.c): absent means defaults */
     return r;
 }
 
@@ -531,4 +533,38 @@ fzx_rec_result_t fzx_records_flush(void) {
     const fzx_rec_result_t r = write_table();
     fzx_rec_report[4] = r; fzx_rec_report[6] = dirty;
     return r;
+}
+
+/* Options > ALL DATA CLEAR (engine_settings.c): ensure_bup for the settings file. */
+void fzx_bup_ensure(void) { ensure_bup(); }
+
+static void bup_remove(const char *name) {
+    bup_directory_t d[1];
+    if (bup_dir(BUP_DEVICE_INTERNAL, name, 1, d) <= 0) return;
+    engine_smpc_quiet(true);
+    (void)bup_delete(BUP_DEVICE_INTERNAL, name);
+    engine_smpc_quiet(false);
+}
+/* Deletes both record files and every ghost file, then writes a fresh empty table (generation continues, so the
+ * write is the newest valid save). The RAM tables read as a new save from here on. */
+fzx_rec_result_t fzx_records_erase_all(void) {
+    ensure_bup();
+    for (unsigned i = 0; i < 2u; ++i) bup_remove(file_name[i]);
+    const uint32_t boot = table.boot_id;
+    const uint32_t gen = file_gen[0] > file_gen[1] ? file_gen[0] : file_gen[1];
+#if ENG_GHOST
+    for (unsigned i = 0; i < 2u; ++i) {
+        char nm[12];
+        for (unsigned k = 0; k < GH_MAX_CHUNKS; ++k) { ghost_name(nm, i, k); bup_remove(nm); }
+        bup_remove(ghost_legacy[i]);
+    }
+    ghost_gen[0] = ghost_gen[1] = 0;
+    kept_machine = -1;
+#endif
+    defaults(&table);
+    table.boot_id = boot;
+    file_gen[0] = file_gen[1] = 0;
+    table.generation = gen;
+    dirty = true;
+    return write_table();
 }

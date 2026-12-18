@@ -879,19 +879,6 @@ static unsigned modes_span(vdp1_cmdt_t *span, unsigned capacity) {
     ui_sprite(span+1, signs[mode_cursor], 32 + 64*(slot%4), 30 + 91*(slot/4));
     return 2;
 }
-static unsigned options_span(vdp1_cmdt_t *span, unsigned capacity) {
-    if (capacity < 9u) return 0;
-    ui_sprite(span, UI_aOptionsFalconHelmetTex, 32, 0);
-    ui_sprite(span+1, UI_aOptionsTex, 112, 18);
-    ui_sprite(span+2, UI_aOptionsFalconHelmetTex, 224, 0);
-    ui_sprite(span+3, UI_aOptionsVsCom2P3PTex, 24, 70);
-    ui_sprite(span+4, UI_aOptionsVsSlotTex, 24, 90);
-    ui_sprite(span+5, UI_aOptionsVsHandicapTex, 24, 110);
-    ui_sprite(span+6, UI_aOptionsSoundModeTex, 24, 130);
-    ui_sprite(span+7, UI_aOptionsAllDataClearTex, 24, 150);
-    ui_sprite(span+8, UI_aOptionsExitTex, 24, 184);
-    return 9;
-}
 static bool panel_enter(void *u, uint32_t scene) {
     (void)u;
     if (scene == FZX_SCN_MODES) mode_cursor = (uint8_t)board_sign(fzx_session.menu_mode);
@@ -1109,22 +1096,15 @@ static void cups_draw(void) {
                (!mode_cursor && !fzx_cup_gp_ready(cup_cursor))) dbgio_printf("\x1b[27;15HUNAVAILABLE");
 }
 static const fzx_scn_menu_hooks_t cups_hooks = {cups_preload, title_cancel, cups_span};
-static void options_tick(void *u, uint32_t scene) {
-    (void)u; (void)scene;
-    if (input.edges & (PAD_A | PAD_B | PAD_START)) (void)request(FZX_SCN_MODES, RANK_GOTO);
-}
+#define FZX_MENUS_PART 1
+#include "engine_menus_ui.inc"
+#undef FZX_MENUS_PART
 static void modes_draw(void) {
     if (!text_dirty) return;
     text_dirty = false;
     dbgio_printf("\x1b[H\x1b[2J");
     if (mode_cursor != 5u && !board_open(mode_cursor))
         dbgio_printf("\x1b[27;15HUNAVAILABLE");
-}
-static void options_draw(void) {
-    if (!text_dirty) return;
-    text_dirty = false;
-    dbgio_printf("\x1b[H\x1b[2J\x1b[10;23HUNAVAILABLE\x1b[13;23HUNAVAILABLE\x1b[15;23HUNAVAILABLE\x1b[18;23H%s\x1b[20;23HUNAVAILABLE\x1b[24;23HA / B",
-                 ENG_SND ? "STEREO" : "SOUND OFF");
 }
 static const fzx_scn_menu_hooks_t modes_hooks = {pages_preload, title_cancel, modes_span};
 static const fzx_scn_menu_hooks_t options_hooks = {pages_preload, title_cancel, options_span};
@@ -1428,47 +1408,56 @@ static void records_tick(void *u, uint32_t s) {
 }
 #ifndef FZX_P3_BASELINE
 
+#define FZX_MENUS_PART 2
+#include "engine_menus_ui.inc"
+#undef FZX_MENUS_PART
+
 static void records_line(const fzx_rec_time_t *entry) {
     if (entry->ms >= FZX_REC_MAX_TIMER) {
-        dbgio_printf("  --\n");
+        dbgio_printf(" --:--.---");
         return;
     }
     unsigned ms = entry->ms;
-    dbgio_printf(" %u:%02u.%03u  %.3s  %s\n", ms / 60000u, ms / 1000u % 60u,
+    dbgio_printf(" %u:%02u.%03u  %.3s  %s", ms / 60000u, ms / 1000u % 60u,
                  ms % 1000u, entry->name, machine_name(entry->machine_id));
 }
-
+/* Text goes on the plates of records_span (engine_menus_ui.inc): rows 11,13..19 are the five times. */
 static void records_draw(void) {
     if (!text_dirty) return;
     text_dirty = false;
     const unsigned course = fzx_cup_def(FZX_CUP_JACK)->course[browser->course];
-    dbgio_printf("\x1b[H\x1b[2J\n  RECORDS    %s\n\n  < %s >\n\n",
-                 browser->kind == FZX_REC_TA ? "TIME ATTACK" : "DEATH RACE", course_name(course));
-    if (browser->kind == FZX_REC_TA) {
+    const bool ta = browser->kind == FZX_REC_TA;
+    dbgio_printf("[H[2J[3;5H%sTIME ATTACK%s[3;19H%sDEATH RACE%s", ta ? "" : " ", "", ta ? " " : "", "");
+    dbgio_printf("[7;3H<  %s  >", course_name(course));
+    if (ta) {
         const fzx_rec_course_t *row = fzx_records_course(course);
         for (unsigned i = 0; i < FZX_REC_TOP; ++i) {
-            dbgio_printf(" %u", i + 1u);
+            dbgio_printf("[%u;3H%u", 11u + 2u * i, i + 1u);
+            dbgio_printf("[%u;5H", 11u + 2u * i);
             records_line(&row->top[i]);
         }
-        dbgio_printf("\n BEST LAP\n ");
+        dbgio_printf("[22;3HBEST LAP");
+        dbgio_printf("[22;13H");
         records_line(&row->best_lap);
         if (row->max_speed)
-            dbgio_printf(" MAX %lu KM/H   %s\n", (unsigned long)row->max_speed,
+            dbgio_printf("[24;3HMAX SPEED  %lu KM/H  %s", (unsigned long)row->max_speed,
                          machine_name(row->max_speed_machine_id));
-        else dbgio_printf(" MAX SPEED  --\n");
+        else dbgio_printf("[24;3HMAX SPEED  --");
 #if ENG_GHOST
         const int ghost_machine = fzx_records_ghost_machine(course);
-        if (ghost_machine >= 0) dbgio_printf(" GHOST  %s\n", machine_name((unsigned)ghost_machine));
+        if (ghost_machine >= 0) dbgio_printf("[26;3HGHOST  %s", machine_name((unsigned)ghost_machine));
+        else dbgio_printf("[26;3HGHOST  --");
 #endif
     } else {
-        dbgio_printf(" BEST TIME\n ");
+        dbgio_printf("[13;3HBEST TIME");
+        dbgio_printf("[13;14H");
 #if ENG_MODES
         records_line(&fzx_records_get()->death_race[course < 24u ? course : 0u]);
 #else
         records_line(&fzx_records_get()->death_race[course]);
 #endif
     }
-    dbgio_printf("\n LEFT/RIGHT COURSE   C MODE   B BACK\n");
+    dbgio_printf("[28;2HLEFT/RIGHT COURSE  C MODE  B BACK");
 #else
 static void records_draw(void) {
     if (!text_dirty) return;
@@ -2330,14 +2319,9 @@ extern volatile uint32_t fzx_e0_hold_tick;
 #define HOLD (*(volatile uint32_t *)((uintptr_t)&fzx_e0_hold_tick | CPU_CACHE_THROUGH))
 static bool paused;
 static unsigned pause_at;
-static void pause_draw(bool locked) {
-    static const char *const item[3] = { "CONTINUE", "RETRY", "QUIT" };
-    dbgio_printf("\x1b[H\x1b[2J\n\n\n\n\n\n\n\n             PAUSE\n\n");
-    for (unsigned i = 0; i < 3u; ++i)
-        dbgio_printf("           %s %s%s\n", i == pause_at ? ">" : " ", item[i], i == 1u && locked ? " (NO SPARES)" : "");
-    dbgio_flush();
-    fzx_scn_pause[5] = pause_at;
-}
+#define FZX_MENUS_PART 3
+#include "engine_menus_ui.inc"
+#undef FZX_MENUS_PART
 static void pause_end(void) {
     paused = false; HOLD = 0u;
     dbgio_printf("\x1b[H\x1b[2J");
@@ -2484,6 +2468,7 @@ static bool boot_enter(void *u, uint32_t s) {
     fzx_scn_menu_hooks_set(FZX_SCN_CUPS, &cups_hooks);
     fzx_scn_menu_hooks_set(FZX_SCN_MODES, &modes_hooks);
     fzx_scn_menu_hooks_set(FZX_SCN_OPTIONS, &options_hooks);
+    fzx_scn_menu_hooks_set(FZX_SCN_RECORDS, &records_hooks);
     fzx_scn_menu_hooks_set(FZX_SCN_ENDING, &ending_hooks);
 #endif
     fzx_cup_score_hook(gp_score);

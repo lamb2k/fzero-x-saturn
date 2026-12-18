@@ -65,6 +65,9 @@ typedef struct {
  * boot_id (saved at once, so run ids never repeat across boots). [Diagnostics in
  * fzx_rec_report.] */
 fzx_rec_result_t fzx_records_load(void);
+/* Options > ALL DATA CLEAR: deletes every save file (records, cup progress, ghosts) and writes an empty table. */
+fzx_rec_result_t fzx_records_erase_all(void);
+void fzx_bup_ensure(void);
 /* Pure: what this run would change (no table change). QUIT and RETIRE rank nothing. */
 void fzx_records_rank(const fzx_run_result_t *run, fzx_rank_t *out);
 /* Once per run_id: insert into the RAM table, then write storage. ALREADY for a second

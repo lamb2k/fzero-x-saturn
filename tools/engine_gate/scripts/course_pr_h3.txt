@@ -1,4 +1,4 @@
-# Practice / Standard with the guest Metal Sonic (machine 3, speed-mc2; identity probe: marks at 10 drive ticks) picked as the PLAYER on the machine grid (claude/guest-dupe): title, mode board, cup board,
+# Practice / Standard with the guest Metal Sonic (machine 3, speed-mc2; identity probe: marks at 13 drive ticks) picked as the PLAYER on the machine grid (claude/guest-dupe): title, mode board, cup board,
 # course card, then the grid: DOWN x5 reaches the guest row (Robotnik first, RIGHT for Metal Sonic), A picks it. The rest is course_pr.txt (probe 0x451 mode, probe 0x2nn course,
 # the explicit window end at drive tick 3780, QUIT through the pause menu). The route is written out, so engine_gate.py does not substitute the stock one.
 # engine_gate.py substitutes COURSE (two hex digits).
@@ -39,6 +39,24 @@ poke _fzx_e0_hold_tick 600
 untilword _fzx_input_count 0 600 12000
 wait 8
 mark h600
+poke _fzx_e0_hold_tick 0
+wait 4
+poke _fzx_e0_hold_tick 994
+untilword _fzx_input_count 0 994 12000
+wait 8
+mark h994
+poke _fzx_e0_hold_tick 0
+wait 4
+poke _fzx_e0_hold_tick 995
+untilword _fzx_input_count 0 995 12000
+wait 8
+mark h995
+poke _fzx_e0_hold_tick 0
+wait 4
+poke _fzx_e0_hold_tick 996
+untilword _fzx_input_count 0 996 12000
+wait 8
+mark h996
 poke _fzx_e0_hold_tick 0
 wait 4
 poke _fzx_e0_hold_tick 1200

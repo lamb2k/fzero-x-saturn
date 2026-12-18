@@ -260,11 +260,14 @@ volatile uint32_t fzx_e0_hold_tick;
 #ifndef E2_PROF
 #define E2_PROF 0
 #endif
+#ifndef FZX_PROF_ROW0
+#define FZX_PROF_ROW0 200u /* the diagnostic tables (E2_PROF, ENG_ATK_PROF) hold frame rows 200..1223, ticks ~400..2450: the image has to fit low work RAM */
+#endif
 #if E2_PROF
 /* Diagnostic (E2_PROF=1; changes timing slightly): the master's phases per frame row, FRT units:
  * [0] backdrop + skyline (VDP2 words), [1] present wait + sky lines, [2] clouds, [3] skyline draw,
  * [4] floor, [5] field poses and selection, [6] 3D cars, [7] sprite emit and sort. */
-enum { E2_PROF_ROWS = 2048u };
+enum { E2_PROF_ROWS = 1024u };
 #if ENG_LOW_COLD
 __attribute__((section(".bss.lowcold.e2_prof"))) /* the scenes image's high work RAM does not hold it */
 #endif
@@ -938,12 +941,12 @@ static bool fx_mine[FZX_FX_JOBS];
 #if ENG_LOW_COLD
 __attribute__((section(".bss.lowcold.sl_prof")))
 #endif
-uint16_t fzx_sl_prof[2048][6];
-#define SLP(k, v) do { const uint16_t n_ = cpu_frt_count_get(); if (slr < 2048u) fzx_sl_prof[slr][k] = (uint16_t)((uint16_t)(n_ - (v)) * slr_ratio); (v) = n_; } while (0)
+uint16_t fzx_sl_prof[1024][6];
+#define SLP(k, v) do { const uint16_t n_ = cpu_frt_count_get(); if (slr < 1024u) fzx_sl_prof[slr][k] = (uint16_t)((uint16_t)(n_ - (v)) * slr_ratio); (v) = n_; } while (0)
 #endif
 void fzx_engine_slave_after(void) {
 #if E2_PROF
-    const uint32_t slr = bal_row < 2048u ? bal_row : 2048u;
+    const uint32_t slr = bal_row >= FZX_PROF_ROW0 && bal_row - FZX_PROF_ROW0 < 1024u ? bal_row - FZX_PROF_ROW0 : 1024u;
     const uint8_t slr_cks = *(volatile uint8_t *)0xfffffe92u & 3u;
     const uint16_t slr_ratio = slr_cks == 0 ? 16u : slr_cks == 1 ? 4u : 1u;
     uint16_t slp = cpu_frt_count_get(); const uint16_t slp0 = slp;
@@ -979,7 +982,7 @@ void fzx_engine_slave_after(void) {
 #endif
 #if E2_PROF
     SLP(3, slp);
-    if (slr < 2048u) fzx_sl_prof[slr][4] = (uint16_t)((uint16_t)(slp - slp0) * slr_ratio);
+    if (slr < 1024u) fzx_sl_prof[slr][4] = (uint16_t)((uint16_t)(slp - slp0) * slr_ratio);
 #endif
 #if ENG_VS_LIVE
     fzx_vs_cars_slave(); /* the humans' 3D cars, if the master has not taken them (engine_vs_measure.c) */
@@ -2074,7 +2077,7 @@ bool fzx_race_frame(void) {
         if (advance > 4u) advance = 4u;
         if (hold && fzx_drive_tick() + advance > hold) advance = fzx_drive_tick() < hold ? hold - fzx_drive_tick() : 0u;
 #if ENG_ATK_PROF
-        fzx_atk_prof_row = row_index < row_capacity && row_index < FZX_ATK_PROF_ROWS && !fzx_e0_done ? row_index : FZX_ATK_PROF_ROWS;
+        fzx_atk_prof_row = row_index < row_capacity && row_index >= FZX_PROF_ROW0 && row_index - FZX_PROF_ROW0 < FZX_ATK_PROF_ROWS && !fzx_e0_done ? row_index - FZX_PROF_ROW0 : FZX_ATK_PROF_ROWS;
 #endif
         const uint16_t p0 = cpu_frt_count_get();
 #if E1_FIELD
@@ -2120,7 +2123,7 @@ bool fzx_race_frame(void) {
 
         row_t scratch_row, *row = row_index < row_capacity && !fzx_e0_done ? &rows[row_index] : &scratch_row;
 #if E2_PROF
-        prof_row = row != &scratch_row ? row_index : E2_PROF_ROWS;
+        prof_row = row != &scratch_row && row_index >= FZX_PROF_ROW0 && row_index - FZX_PROF_ROW0 < E2_PROF_ROWS ? row_index - FZX_PROF_ROW0 : E2_PROF_ROWS;
 #endif
 #if ENG_BAL_CLOUDS
         bal_row = row != &scratch_row ? row_index : BAL_ROWS;

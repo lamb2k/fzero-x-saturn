@@ -13,7 +13,7 @@
 #endif
 #if ENG_ATK_PROF
 #include <yaul.h>
-enum { FZX_ATK_PROF_ROWS = 3584u, FZX_ATK_PROF_COLS = 16u };
+enum { FZX_ATK_PROF_ROWS = 2048u, FZX_ATK_PROF_COLS = 16u };
 extern uint16_t fzx_atk_prof[FZX_ATK_PROF_ROWS][FZX_ATK_PROF_COLS];
 extern uint32_t fzx_atk_prof_row;
 #define APROF_T(v) uint16_t v = cpu_frt_count_get()

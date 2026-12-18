@@ -538,7 +538,9 @@ static fzx_session_t demo_return_session;
  * portrait and caption is resident, fetched during the final round's cold LOAD. */
 static uintptr_t cards_base(void) { return title_cart - SELECT_ART_BYTES - FZX_CARDS_BYTES; }
 static uintptr_t pages_base(void) { return cards_base() - PAGES_UI_BYTES; }
-uintptr_t fzx_title_cart_limit(void) { return title_cart ? pages_base() - ENDING_MAX_BYTES : 0; }
+/* The beta menu sprites (MENUSUI.PAK, engine_menus_ui.inc) sit just below the pages bank. */
+static uintptr_t menus_art_base(void) { return pages_base() - MENUS_ART_BYTES; }
+uintptr_t fzx_title_cart_limit(void) { return title_cart ? menus_art_base() - ENDING_MAX_BYTES : 0; }
 
 static bool title_cache(void) {
     dram_cart_init();
@@ -552,7 +554,9 @@ static bool title_cache(void) {
         && fzx_texture_cd_load("CARDS.PAK", FZX_CARDS_BYTES, FZX_CARDS_HASH,
                                (void *)cards_base(), (void *)scratch, 4096u)
         && fzx_texture_cd_load("PAGESUI.PAK", PAGES_UI_BYTES, PAGES_UI_HASH,
-                               (void *)pages_base(), (void *)scratch, 4096u);
+                               (void *)pages_base(), (void *)scratch, 4096u)
+        && fzx_texture_cd_load("MENUSUI.PAK", MENUS_ART_BYTES, MENUS_ART_HASH,
+                               (void *)menus_art_base(), (void *)scratch, 4096u);
 }
 static void title_cancel(void) { title_at = 0; }
 

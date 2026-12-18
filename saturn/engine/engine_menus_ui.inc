@@ -35,7 +35,7 @@ static bool menus_preload(uint32_t budget) {
         unsigned bytes = MENUS_ART_BYTES - menus_at;
         if (bytes > 512u) bytes = 512u;
         volatile uint16_t *dst = (volatile uint16_t *)(title_vram + MENUS_VRAM_BASE + menus_at);
-        const uint16_t *src = (const uint16_t *)(menus_art + menus_at);
+        const uint16_t *src = (const uint16_t *)(menus_art_base() + menus_at);
         for (unsigned i = 0; i < bytes / 2u; ++i) dst[i] = src[i];
         menus_at += bytes;
         if (menus_at == MENUS_ART_BYTES) { menus_at = 0; return true; }

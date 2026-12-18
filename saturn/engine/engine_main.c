@@ -826,6 +826,7 @@ enum { BAL_ROWS = 6144u };
 __attribute__((section(".bss.lowcold.bal_rows"))) /* written once a picture by the master: low work RAM (the scenes image's master stack headroom) */
 #endif
 uint16_t fzx_bal_rows[BAL_ROWS];
+uint16_t fzx_lj_diag[BAL_ROWS*2]; /* DIAG (to remove): last job ticks/4, flags */
 static uint32_t bal_row = BAL_ROWS, bal_ratio;
 #if ENG_BAL_LEAVE_B
 static uint32_t bal_last_job, bal_job_sum; /* the last picture's slave road job and the busy sum it was read from (ENG_BAL_LONG) */
@@ -1336,6 +1337,7 @@ static void build(row_t *row, const fzx_engine_cam_t *cam, uint32_t tick, uint16
 #if ENG_BAL_H0
         /* Unless the master waited for the track on the last picture, the slave takes the first half too (the setup is out). */
         bal_h_mine = (bal_last_wait > ENG_BAL_LEAVE_B || (ENG_BAL_LONG && bal_last_job > ENG_BAL_LONG)) && sh2z_claim_a(&bal_claim3, bf);
+        if (bal_row < BAL_ROWS) { fzx_lj_diag[bal_row*2] = (uint16_t)(bal_last_job >> 2); fzx_lj_diag[bal_row*2+1] = (uint16_t)((bal_h_mine ? 1u : 0u) | (bal_last_wait > ENG_BAL_LEAVE_B ? 2u : 0u) | (bal_last_job > ENG_BAL_LONG ? 4u : 0u)); }
         if (bal_h_mine)
 #endif
         if (!fzx_clouds_split_half0(&fzx_native_view, &fzx_source_backdrop))

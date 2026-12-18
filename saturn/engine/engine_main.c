@@ -77,6 +77,9 @@
 #else
 #define CLOSEUP_COMMANDS 0u
 #endif
+#ifndef ENG_HUD_CELLS
+#define ENG_HUD_CELLS 0
+#endif
 #ifndef ENG_COUNTDOWN
 #define ENG_COUNTDOWN 0
 #endif
@@ -2203,7 +2206,11 @@ bool fzx_race_frame(void) {
 #if FZX_E1_DRIVE && !ENG_PACE_HUD_LEAD
             /* The previous frame's HUD text, flushed in the blank of its present. */
             while (fzx_pace[1] != fzx_pace[0] && vdp1_sync_busy()) {}
+            #if ENG_HUD_CELLS
+            if (hud_pending) { hud_pending = 0u; fzx_drive_hud_flush(); pace_hud_probe(hud_text_tick); }
+#else
             if (hud_pending) { hud_pending = 0u; dbgio_flush(); pace_hud_probe(hud_text_tick); }
+#endif
 #endif
             const bool waited = vdp1_sync_busy();
             vdp1_sync_wait();

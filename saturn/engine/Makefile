@@ -675,6 +675,12 @@ SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out 0,$(ENG_VS_MEASURE)),-vsm$(EN
 # 0 builds the code as it was.
 ENG_COUNTDOWN ?= $(if $(filter 1,$(FZX_E1_DRIVE)),$(if $(filter 1,$(E1_CLOSEUP)),1,0),0)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_COUNTDOWN)),-cdn,)
+# ENG_HUD_CELLS (lane polish-hud): the 1P race HUD as VDP2 cells (engine_drive.c). 0 builds the dbgio text as it was; VS images keep dbgio.
+ENG_HUD_CELLS ?= $(if $(filter 1,$(FZX_E1_DRIVE)),$(if $(filter-out 0,$(ENG_VS_LIVE)),0,1),0)
+ifeq ($(ENG_HUD_CELLS),1)
+SH_CFLAGS += -DENG_HUD_CELLS=1
+endif
+SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 1,$(ENG_HUD_CELLS)),-hudc,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter 0,$(E0_FLOOR_NEAR0)),-fn0,)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(filter-out mute-city-1,$(ENG_COURSE)),-$(ENG_COURSE),)
 SH_OUTPUT_DIR := $(SH_OUTPUT_DIR)$(if $(E1_DRIVER_KH),-kh$(E1_DRIVER_KH),)

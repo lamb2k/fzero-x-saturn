@@ -130,4 +130,6 @@ void fzx_drive_hud(void);
 void fzx_drive_hud_text(void);
 /* Formats the HUD text ahead of fzx_drive_hud_text (same strings, same state). */
 void fzx_drive_hud_prepare(void);
+/* ENG_HUD_CELLS: writes the HUD cells that changed (the flush point of the old dbgio text). */
+void fzx_drive_hud_flush(void);
 #endif

@@ -12,6 +12,9 @@
 #include "engine_drive.h"
 #include "engine_vs_measure.h"
 #include "engine_atk_prof.h"
+#ifndef ENG_HUD_CELLS
+#define ENG_HUD_CELLS 0
+#endif
 #ifndef ENG_COUNTDOWN
 #define ENG_COUNTDOWN 0
 #endif
@@ -2621,7 +2624,11 @@ unsigned fzx_drive_cars(vdp1_cmdt_t *commands, unsigned capacity, const fzx_view
 /* ---- HUD ------------------------------------------------------------------------ */
 void fzx_drive_hud(void) {
     fzx_drive_hud_text();
+#if ENG_HUD_CELLS && !ENG_VS_LIVE
+    fzx_drive_hud_flush();
+#else
     dbgio_flush();
+#endif
 }
 
 /* The HUD text is formatted before the frame's track wait (fzx_drive_hud_prepare, in the master's idle time on a
@@ -2670,6 +2677,97 @@ void fzx_drive_hud_prepare(void) {
     hud_ready = 1u;
 }
 
+#elif ENG_HUD_CELLS
+/* ENG_HUD_CELLS (lane polish-hud): the 1P race HUD as VDP2 cells on NBG3 instead of dbgio text. fzx_drive_hud_prepare builds the wanted
+ * cell words for the HUD rows (no printf), fzx_drive_hud_text does nothing, and fzx_drive_hud_flush (where dbgio_flush was) writes only
+ * the cells that differ from what the map holds. Stand-in art: dbgio's font tiles (palette 63) for digits and letters, and 18 generated
+ * bar tiles in B1 0x7b000 (palette 62), until the art pack arrives (docs/HUD_CELLS.md). Layout follows the original's 1P positions
+ * (hud.c: lap 66,20; position 118,20; energy 220,20; speed 226,204) in 8-pixel cells. */
+#define HUDC_MAP 0x25E7E000u
+#define HUDC_TILES_OFF 0x1b000u            /* B1 offset of the bar tiles: char number 0xd80 */
+#define HUDC_BAR0 0xd80u                   /* 9 fill levels green, then 9 red */
+#define HUDC_PAL 0xe000u                   /* palette 62 (CRAM 992..1007) */
+#define HUDC_FONT 0xf000u                  /* dbgio palette 63 */
+#define HUDC_FONT_CN 0xe00u                /* dbgio font: char number = 0xe00 + ASCII */
+enum { HUDC_ROWS = 28, HUDC_COLS = 40 };
+static const uint8_t hudc_rows[] = { 2, 3, 4, 12, 25 };
+#define HUDC_N ((unsigned)sizeof(hudc_rows))
+static uint16_t hudc_want[HUDC_N][HUDC_COLS], hudc_have[HUDC_N][HUDC_COLS];
+static uint32_t hudc_ready, hudc_inited, hudc_lap_prev, hudc_lap_hold;
+volatile uint32_t fzx_hudc_report[4]; /* [0] cells written in total, [1] flushes that wrote, [2] cells in the last flush, [3] inits */
+static void hudc_init(void) {
+    volatile uint16_t *pal = (volatile uint16_t *)VDP2_CRAM_MODE_1_OFFSET(0, 0, 992);
+    pal[0] = 0; pal[1] = 0x83e0u; pal[2] = 0x801fu; pal[3] = 0xc210u;
+    volatile uint16_t *t = (volatile uint16_t *)VDP2_VRAM_ADDR(3, HUDC_TILES_OFF);
+    for (unsigned lv = 0; lv < 18u; ++lv) {
+        const unsigned k = lv % 9u, on = lv < 9u ? 1u : 2u;
+        for (unsigned y = 0; y < 8u; ++y) {
+            uint32_t px[8];
+            for (unsigned x = 0; x < 8u; ++x) px[x] = (y == 0u || y == 7u) ? 3u : (x < k ? on : 0u);
+            *t++ = (uint16_t)((px[0] << 12) | (px[1] << 8) | (px[2] << 4) | px[3]);
+            *t++ = (uint16_t)((px[4] << 12) | (px[5] << 8) | (px[6] << 4) | px[7]);
+        }
+    }
+    for (unsigned r = 0; r < HUDC_N; ++r) for (unsigned c = 0; c < HUDC_COLS; ++c) hudc_have[r][c] = 0xffffu; /* unknown: first flush writes */
+    ++fzx_hudc_report[3];
+}
+static char *hudc_u(char *p, uint32_t v, unsigned width, char pad) {
+    char t[10]; unsigned n = 0;
+    do { const uint32_t q = v < 16384u ? (v * 6554u) >> 16 : v / 10u; t[n++] = (char)('0' + (v - q * 10u)); v = q; } while (v && n < sizeof(t));
+    while (width > n) { *p++ = pad; --width; }
+    while (n) *p++ = t[--n];
+    return p;
+}
+static char *hudc_s(char *p, const char *s) { while (*s) *p++ = *s++; return p; }
+static void hudc_text(unsigned ri, unsigned col, const char *s) {
+    for (; *s && col < HUDC_COLS; ++s, ++col) hudc_want[ri][col] = (uint16_t)(HUDC_FONT | (HUDC_FONT_CN + (uint8_t)*s));
+}
+static char hud_str[3][48];
+void fzx_drive_hud_prepare(void) {
+    if (body.race_time == 0 && !hudc_inited) { hudc_init(); hudc_inited = 1u; }
+    else if (body.race_time > 0) hudc_inited = 0u;
+    for (unsigned r = 0; r < HUDC_N; ++r) for (unsigned c = 0; c < HUDC_COLS; ++c) hudc_want[r][c] = 0;
+    const uint32_t kmh = (uint32_t)(((int64_t)(body.speed < 0 ? -body.speed : body.speed) * 216) / (65536 * 10));
+    const uint32_t ms = body.race_time > 0 ? (uint32_t)body.race_time : 0u;
+    const uint32_t laps = (uint32_t)course.track.laps;
+    uint32_t lap = (uint32_t)(body.laps_done > 0 ? body.laps_done : 1);
+    if (lap > laps) lap = laps;
+    char *p = hud_str[0];
+    p = hudc_s(p, "LAP "); p = hudc_u(p, lap, 0, ' '); *p++ = '/'; p = hudc_u(p, laps, 0, ' '); *p = 0;
+    hudc_text(0, 8, hud_str[0]);                                                     /* row 2, col 8 */
+    p = hud_str[1];
+    p = hudc_u(p, ms / 60000u, 0, ' '); *p++ = '''; p = hudc_u(p, (ms / 1000u) % 60u, 2, '0'); *p++ = '"'; p = hudc_u(p, (ms / 10u) % 100u, 2, '0'); *p = 0;
+    hudc_text(1, 8, hud_str[1]);                                                     /* row 3, col 8 */
+    p = hud_str[2];
+    p = hudc_u(p, kmh, 4, ' '); p = hudc_s(p, " KM/H"); *p = 0;
+    hudc_text(4, 28, hud_str[2]);                                                    /* row 25, col 28 */
+    int64_t en = ((int64_t)body.energy * 80) / ((int64_t)178 << 16);                 /* 80 steps: 10 cells of 8 */
+    en = en < 0 ? 0 : en > 80 ? 80 : en;
+    hudc_text(0, 27, "ENERGY");                                                      /* row 2 */
+    const uint16_t base = (uint16_t)(HUDC_PAL | (en < 20 ? HUDC_BAR0 + 9u : HUDC_BAR0));
+    for (unsigned c = 0; c < 10u; ++c) {                                             /* row 3, cols 27..36 */
+        const int64_t f = en - (int64_t)c * 8;
+        hudc_want[1][27u + c] = (uint16_t)(base + (f <= 0 ? 0u : f >= 8 ? 8u : (unsigned)f));
+    }
+    if (lap != hudc_lap_prev) { hudc_lap_prev = lap; hudc_lap_hold = (lap > 1u && body.race_time > 0) ? 60u : 0u; }
+    if (body.flags & SH2Z_VD_FINISHED) hudc_text(3, 17, "GOAL");                      /* row 12 */
+    else if (hudc_lap_hold) { --hudc_lap_hold; hudc_text(3, lap == laps ? 15u : 17u, lap == laps ? "FINAL LAP" : hud_str[0]); }
+    hudc_ready = 1u;
+}
+void fzx_drive_hud_text(void) {
+    if (!hudc_ready) fzx_drive_hud_prepare();
+    hudc_ready = 0u;
+}
+void fzx_drive_hud_flush(void) {
+    unsigned n = 0;
+    for (unsigned r = 0; r < HUDC_N; ++r) {
+        volatile uint16_t *row = (volatile uint16_t *)(HUDC_MAP + ((unsigned)hudc_rows[r] * 64u) * 2u);
+        for (unsigned c = 0; c < HUDC_COLS; ++c)
+            if (hudc_want[r][c] != hudc_have[r][c]) { hudc_have[r][c] = hudc_want[r][c]; row[c] = hudc_want[r][c]; ++n; }
+    }
+    if (n) { fzx_hudc_report[0] += n; ++fzx_hudc_report[1]; }
+    fzx_hudc_report[2] = n;
+}
 #else
 static char hud_str[3][48];
 static uint32_t hud_ready;
@@ -2695,6 +2793,7 @@ void fzx_drive_hud_prepare(void) {
 }
 
 #endif
+#if !(ENG_HUD_CELLS && !ENG_VS_LIVE)
 void fzx_drive_hud_text(void) {
     if (!hud_ready) fzx_drive_hud_prepare();
     hud_ready = 0u;
@@ -2705,3 +2804,4 @@ void fzx_drive_hud_text(void) {
     dbgio_puts(hud_str[1]);
 #endif
 }
+#endif

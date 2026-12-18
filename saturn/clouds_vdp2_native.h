@@ -45,6 +45,9 @@ bool fzx_clouds_split_half0(const fzx_view_t *view,const RefBackdrop *source);
 uint32_t fzx_clouds_split_count(void);
 void fzx_clouds_split_b(const fzx_view_t *view,const RefBackdrop *source);
 void fzx_clouds_split_purge_remote(void);
+void fzx_clouds_split_h0_stage(const fzx_view_t *view,const RefBackdrop *source);
+void fzx_clouds_split_h0_used(uint32_t used);
+void fzx_clouds_split_purge_h(void);
 bool fzx_clouds_split_finish(uint32_t *count);
 #endif
 #endif

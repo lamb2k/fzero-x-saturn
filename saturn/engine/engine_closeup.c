@@ -286,10 +286,6 @@ uint32_t fzx_closeup_load(const vdp1_vram_partitions_t *parts, uint32_t ceiling,
 }
 #endif
 
-#if E2_PROF
-__attribute__((section(".bss.lowcold.diag3"))) uint16_t fzx_diag3[2048][2];
-static uint32_t diag3_n;
-#endif
 /* The draw for a pose already in `state` (model_pos, model_basis), into a slot's tables. */
 static unsigned draw_state(vdp1_cmdt_t *commands, unsigned capacity, const fzx_view_t *view,
                            const fzx_engine_cam_t *cam, uint32_t bank, uint32_t slot, uint16_t t0) {
@@ -306,13 +302,7 @@ static unsigned draw_state(vdp1_cmdt_t *commands, unsigned capacity, const fzx_v
         .palette_bytes = PALETTE_NOW, .gouraud_bytes = GOURAUD_NOW,
         .texture_ctrl = texture_ctrl, .texture_pmod = texture_pmod, .solid_ctrl = solid_ctrl, .solid_pmod = solid_pmod};
     uint32_t drawn = 0;
-#if E2_PROF
-    const uint16_t dg0 = cpu_frt_count_get();
-#endif
     const bool ok = fzx_vehicle_draw_native(&pack, view, &camera, &state, &work, &target, &drawn, &fzx_ab_vehicle_stats);
-#if E2_PROF
-    const uint16_t dg1 = cpu_frt_count_get();
-#endif
     if (!ok) { ++fzx_ab_report[5]; fzx_ab_report[6] = fzx_ab_vehicle_stats.fault; drawn = 0; }
 #if defined(ENG_FX) && ENG_FX
     {
@@ -339,15 +329,6 @@ static unsigned draw_state(vdp1_cmdt_t *commands, unsigned capacity, const fzx_v
                 for (unsigned s = 0; s < FZX_CLOSEUP_CARS; ++s) memcpy(shades[b][s] + i * 32u, work.palette[i], 32u);
             ++fzx_ab_report[15];
         }
-#endif
-#if E2_PROF
-    if (slot == 0u && diag3_n < 2048u) {   /* speed-mc2 temporary: the player's draw, split */
-        bool dd = false;
-        for (unsigned i = 0; i < pack.palettes; ++i) dd |= work.palette_dirty[i] != 0;
-        fzx_diag3[diag3_n][0] = (uint16_t)((uint16_t)(dg1 - dg0) & 0x7fffu) | (uint16_t)(dd ? 0x8000u : 0u);
-        fzx_diag3[diag3_n][1] = (uint16_t)(cpu_frt_count_get() - dg1);
-        ++diag3_n;
-    }
 #endif
     fzx_ab_report[1] = drawn;
     if (drawn > fzx_ab_report[2]) fzx_ab_report[2] = drawn;

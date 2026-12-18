@@ -1321,6 +1321,7 @@ static void build(row_t *row, const fzx_engine_cam_t *cam, uint32_t tick, uint16
     PROF(4, pt);
     staged += n;
     const bool bal_mine = bal_master_claims(bf);
+    if (bal_row < BAL_ROWS) { fzx_lj_diag[bal_row*2] = (uint16_t)(bal_last_job >> 2); fzx_lj_diag[bal_row*2+1] = (uint16_t)((bal_mine ? 8u : 0u) | (bal_last_wait > ENG_BAL_LEAVE_B ? 2u : 0u) | (bal_last_job > ENG_BAL_LONG ? 4u : 0u)); }
 #if ENG_BAL_SPLIT
     bool bal_b_mine = false; /* the second half is the master's (it ran it) */
     bool bal_h_mine = true;  /* the first half ran in the setup's stage (ENG_BAL_H0: the master claimed it, or the slave holds the job) */
@@ -1337,7 +1338,6 @@ static void build(row_t *row, const fzx_engine_cam_t *cam, uint32_t tick, uint16
 #if ENG_BAL_H0
         /* Unless the master waited for the track on the last picture, the slave takes the first half too (the setup is out). */
         bal_h_mine = (bal_last_wait > ENG_BAL_LEAVE_B || (ENG_BAL_LONG && bal_last_job > ENG_BAL_LONG)) && sh2z_claim_a(&bal_claim3, bf);
-        if (bal_row < BAL_ROWS) { fzx_lj_diag[bal_row*2] = (uint16_t)(bal_last_job >> 2); fzx_lj_diag[bal_row*2+1] = (uint16_t)((bal_h_mine ? 1u : 0u) | (bal_last_wait > ENG_BAL_LEAVE_B ? 2u : 0u) | (bal_last_job > ENG_BAL_LONG ? 4u : 0u)); }
         if (bal_h_mine)
 #endif
         if (!fzx_clouds_split_half0(&fzx_native_view, &fzx_source_backdrop))
@@ -1521,6 +1521,7 @@ static void build(row_t *row, const fzx_engine_cam_t *cam, uint32_t tick, uint16
     row->wait_road_ticks = (uint16_t)(cpu_frt_count_get() - t1);
 #if ENG_BAL_LEAVE_B && ENG_BAL_SPLIT
     bal_last_wait = row->wait_road_ticks < 32768u ? row->wait_road_ticks : 0u;
+    bal_last_job = fzx_slave_road_busy_sum - bal_job_sum; bal_job_sum = fzx_slave_road_busy_sum;
 #endif
 #if E0_ROAD_HASH
     /* Verification builds only: FNV over this frame's road commands (the user clip first) and Gouraud words, per frame row. */

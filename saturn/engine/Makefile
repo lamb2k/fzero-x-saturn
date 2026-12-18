@@ -979,7 +979,7 @@ C8_ART_CHECK := $(foreach R,$(ENG_TITLE_ART)/title.receipt c8_cards/cards.receip
 ifneq ($(strip $(C8_ART_CHECK)),)
 $(error Missing or stale C8 title/course art: $(C8_ART_CHECK))
 endif
-SH_CFLAGS += -I$(G)/$(ENG_TITLE_ART) -I$(G)/c8_cards -I$(G)/menu_pages -I$(G)/cup_ui -I$(G)/machine_grid -I$(G)/machine_settings -I$(G)/guest_mach3d
+SH_CFLAGS += -I$(G)/$(ENG_TITLE_ART) -I$(G)/c8_cards -I$(G)/menu_pages -I$(G)/menus -I$(G)/cup_ui -I$(G)/machine_grid -I$(G)/machine_settings -I$(G)/guest_mach3d
 SH_SRCS += machine_tuning.c
 SH_CFLAGS += -DFZX_MENU_UNLOCK_ALL=$(FZX_MENU_UNLOCK_ALL) -DENG_SCENES=1 -DFZX_CUP_DIAG_CATALOG=$(FZX_CUP_DIAG_CATALOG) -DFZX_GUEST_MASK=$(FZX_GUEST_MASK)ull -I$(G)/mach3d -I$(G)/machine_tuning -I$(G)/select_art -DFZX_CD_STREAM=1 -DFZX_LOAD_VERIFIED=1 -DENG_ROSTER=$(ENG_ROSTER) -DENG_GUEST_RIVAL=$(ENG_GUEST_RIVAL) -DENG_GUEST_R=$(ENG_GUEST_R) -DENG_GUEST_M=$(ENG_GUEST_M) -DENG_ROSTER_CHECK=$(ENG_ROSTER_CHECK) -DENG_ROSTER_LOOKUP_CHECK=$(ENG_ROSTER_LOOKUP_CHECK) -DENG_SCN_STALL_CONTROL=$(ENG_SCN_STALL_CONTROL) -DENG_MODES=$(ENG_MODES) -DENG_GHOST=$(ENG_GHOST) -I$(G)/roster -DFZX_ROAD_PREP_BAKED=1 -I$(GC)/road_prep -I$(GC)/engine_path_ranges
 else
@@ -1123,7 +1123,9 @@ include $(YAUL_INSTALL_ROOT)/share/build.post.iso-cue.mk
 $(SH_OUTPUT_PATH)/$(SH_PROGRAM).iso: $(GC)/engine_path/ENGPATH.PAK
 ifeq ($(ENG_P3_UI),1)
 ifeq ($(ENG_SCENES),1)
-$(filter %engine_scenes.o,$(SH_OBJS_UNIQ)): $(G)/c8_cards/cards.h $(G)/menu_pages/menu_pages.h $(G)/cup_ui/cup_ui.h $(G)/machine_grid/machine_grid.h $(G)/machine_settings/machine_settings.h $(G)/select_art/select_art.h
+$(filter %engine_scenes.o,$(SH_OBJS_UNIQ)): $(G)/c8_cards/cards.h $(G)/menu_pages/menu_pages.h $(G)/menus/menus_art.h $(G)/cup_ui/cup_ui.h $(G)/machine_grid/machine_grid.h $(G)/machine_settings/machine_settings.h $(G)/select_art/select_art.h
+$(G)/menus/menus_art.h: $(G)/menus/art.receipt ../../tools/menus_embed.py
+	python3 ../../tools/menus_embed.py $(G)/menus
 $(SH_OUTPUT_PATH)/$(SH_PROGRAM).iso: $(G)/$(ENG_TITLE_ART)/TITLE.PAK $(G)/select_art/SELECT.PAK $(G)/c8_cards/CARDS.PAK $(G)/menu_pages/PAGESUI.PAK $(G)/menu_pages/ENDINGS.PAK $(G)/cup_ui/CUPUI.PAK $(G)/machine_grid/MACHGRID.PAK $(G)/machine_settings/SETTINGS.PAK
 $(SH_OUTPUT_PATH)/$(SH_PROGRAM).iso: $(GUEST_PLAYER_PACKS)
 endif

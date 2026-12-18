@@ -32,6 +32,7 @@
 #include "title_identity.h"
 #include "cards.h"
 #include "menu_pages.h"
+#include "menus_art.h"
 #include "cup_ui.h"
 #define FZX_GRID_GUEST_BINDING 1
 #include "machine_grid.h"
@@ -1107,7 +1108,7 @@ static void modes_draw(void) {
         dbgio_printf("\x1b[27;15HUNAVAILABLE");
 }
 static const fzx_scn_menu_hooks_t modes_hooks = {pages_preload, title_cancel, modes_span};
-static const fzx_scn_menu_hooks_t options_hooks = {pages_preload, title_cancel, options_span};
+static const fzx_scn_menu_hooks_t options_hooks = {options_preload, options_cancel, options_span};
 #endif
 
 static bool select_enter(void *u, uint32_t s) {
@@ -1427,37 +1428,33 @@ static void records_draw(void) {
     text_dirty = false;
     const unsigned course = fzx_cup_def(FZX_CUP_JACK)->course[browser->course];
     const bool ta = browser->kind == FZX_REC_TA;
-    dbgio_printf("[H[2J[3;5H%sTIME ATTACK%s[3;19H%sDEATH RACE%s", ta ? "" : " ", "", ta ? " " : "", "");
-    dbgio_printf("[7;3H<  %s  >", course_name(course));
+    dbgio_printf("[H[2J[6;5H%s", course_name(course));
     if (ta) {
         const fzx_rec_course_t *row = fzx_records_course(course);
+        dbgio_printf("[8;4HTOP 5");
         for (unsigned i = 0; i < FZX_REC_TOP; ++i) {
-            dbgio_printf("[%u;3H%u", 11u + 2u * i, i + 1u);
-            dbgio_printf("[%u;5H", 11u + 2u * i);
+            dbgio_printf("[%u;4H%u", 10u + 2u * i, i + 1u);
+            dbgio_printf("[%u;6H", 10u + 2u * i);
             records_line(&row->top[i]);
         }
-        dbgio_printf("[22;3HBEST LAP");
-        dbgio_printf("[22;13H");
+        dbgio_printf("[21;4HBEST LAP[21;15H");
         records_line(&row->best_lap);
         if (row->max_speed)
-            dbgio_printf("[24;3HMAX SPEED  %lu KM/H  %s", (unsigned long)row->max_speed,
+            dbgio_printf("[24;4HMAX SPEED[24;15H%lu KM/H  %s", (unsigned long)row->max_speed,
                          machine_name(row->max_speed_machine_id));
-        else dbgio_printf("[24;3HMAX SPEED  --");
+        else dbgio_printf("[24;4HMAX SPEED[24;15H--");
 #if ENG_GHOST
         const int ghost_machine = fzx_records_ghost_machine(course);
-        if (ghost_machine >= 0) dbgio_printf("[26;3HGHOST  %s", machine_name((unsigned)ghost_machine));
-        else dbgio_printf("[26;3HGHOST  --");
+        if (ghost_machine >= 0) dbgio_printf("[27;5HGHOST  %s", machine_name((unsigned)ghost_machine));
 #endif
     } else {
-        dbgio_printf("[13;3HBEST TIME");
-        dbgio_printf("[13;14H");
+        dbgio_printf("[14;4HBEST TIME[16;6H");
 #if ENG_MODES
         records_line(&fzx_records_get()->death_race[course < 24u ? course : 0u]);
 #else
         records_line(&fzx_records_get()->death_race[course]);
 #endif
     }
-    dbgio_printf("[28;2HLEFT/RIGHT COURSE  C MODE  B BACK");
 #else
 static void records_draw(void) {
     if (!text_dirty) return;

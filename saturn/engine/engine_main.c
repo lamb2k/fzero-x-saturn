@@ -754,6 +754,9 @@ static volatile uint32_t stage_ready;
 #ifndef ENG_BAL_H0
 #define ENG_BAL_H0 0   /* claude/practice-wl1: the first half of the fade bands is a claimable part too (needs ENG_BAL_SPLIT=1 and ENG_BAL_LEAVE_B) */
 #endif
+#ifndef ENG_BAL_LONG
+#define ENG_BAL_LONG 0 /* claude/practice-wl1: when the last picture's slave road job was longer than this (master FRT units) the master keeps the first cloud half (needs ENG_BAL_H0) */
+#endif
 #if ENG_BAL_H0 && !(ENG_BAL_SPLIT == 1 && ENG_BAL_LEAVE_B)
 #error ENG_BAL_H0 needs ENG_BAL_SPLIT=1 with ENG_BAL_LEAVE_B
 #endif
@@ -825,6 +828,7 @@ __attribute__((section(".bss.lowcold.bal_rows"))) /* written once a picture by t
 uint16_t fzx_bal_rows[BAL_ROWS];
 static uint32_t bal_row = BAL_ROWS, bal_ratio;
 #if ENG_BAL_LEAVE_B
+static uint32_t bal_last_job, bal_job_sum; /* the last picture's slave road job and the busy sum it was read from (ENG_BAL_LONG) */
 static uint16_t bal_last_wait; /* the last picture's wait for the track, master FRT units, 0 when it was early (ENG_BAL_LEAVE_B) */
 #endif
 
@@ -1331,7 +1335,7 @@ static void build(row_t *row, const fzx_engine_cam_t *cam, uint32_t tick, uint16
         const uint16_t sp1 = cpu_frt_count_get();
 #if ENG_BAL_H0
         /* Unless the master waited for the track on the last picture, the slave takes the first half too (the setup is out). */
-        bal_h_mine = bal_last_wait > ENG_BAL_LEAVE_B && sh2z_claim_a(&bal_claim3, bf);
+        bal_h_mine = (bal_last_wait > ENG_BAL_LEAVE_B || (ENG_BAL_LONG && bal_last_job > ENG_BAL_LONG)) && sh2z_claim_a(&bal_claim3, bf);
         if (bal_h_mine)
 #endif
         if (!fzx_clouds_split_half0(&fzx_native_view, &fzx_source_backdrop))

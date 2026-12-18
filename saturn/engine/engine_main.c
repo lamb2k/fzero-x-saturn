@@ -826,7 +826,6 @@ enum { BAL_ROWS = 6144u };
 __attribute__((section(".bss.lowcold.bal_rows"))) /* written once a picture by the master: low work RAM (the scenes image's master stack headroom) */
 #endif
 uint16_t fzx_bal_rows[BAL_ROWS];
-uint16_t fzx_lj_diag[BAL_ROWS*2]; /* DIAG (to remove): last job ticks/4, flags */
 static uint32_t bal_row = BAL_ROWS, bal_ratio;
 #if ENG_BAL_LEAVE_B
 static uint32_t bal_last_job, bal_job_sum; /* the last picture's slave road job and the busy sum it was read from (ENG_BAL_LONG) */
@@ -1321,7 +1320,6 @@ static void build(row_t *row, const fzx_engine_cam_t *cam, uint32_t tick, uint16
     PROF(4, pt);
     staged += n;
     const bool bal_mine = bal_master_claims(bf);
-    if (bal_row < BAL_ROWS) { fzx_lj_diag[bal_row*2] = (uint16_t)(bal_last_job >> 2); fzx_lj_diag[bal_row*2+1] = (uint16_t)((bal_mine ? 8u : 0u) | (bal_last_wait > ENG_BAL_LEAVE_B ? 2u : 0u) | (bal_last_job > ENG_BAL_LONG ? 4u : 0u)); }
 #if ENG_BAL_SPLIT
     bool bal_b_mine = false; /* the second half is the master's (it ran it) */
     bool bal_h_mine = true;  /* the first half ran in the setup's stage (ENG_BAL_H0: the master claimed it, or the slave holds the job) */

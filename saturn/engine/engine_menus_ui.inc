@@ -44,16 +44,19 @@ static bool menus_preload(uint32_t budget) {
 }
 static void menus_cancel(void) { menus_at = 0; }
 /* One CLUT4 sprite of the bank: offset/size from the MA_ macros, palette MA_PAL_*. */
-static void msprite(vdp1_cmdt_t *cmd, unsigned at, unsigned w, unsigned h, int x, int y, unsigned pal) {
+static void msprite_at(vdp1_cmdt_t *cmd, uintptr_t base, unsigned at, unsigned w, unsigned h, int x, int y, unsigned pal) {
     const vdp1_cmdt_draw_mode_t mode = { .end_code_disable = 1, .color_mode = VDP1_CMDT_CM_CLUT_16 };
     memset(cmd, 0, sizeof(*cmd));
     vdp1_cmdt_normal_sprite_set(cmd);
     vdp1_cmdt_draw_mode_set(cmd, mode);
-    vdp1_cmdt_char_base_set(cmd, (vdp1_vram_t)(title_vram + MENUS_VRAM_BASE + at));
+    vdp1_cmdt_char_base_set(cmd, (vdp1_vram_t)(base + at));
     vdp1_cmdt_char_size_set(cmd, w, h);
-    cmd->cmd_colr = (uint16_t)(((title_vram + MENUS_VRAM_BASE + pal) & 0x7ffffu) >> 3);
+    cmd->cmd_colr = (uint16_t)(((base + pal) & 0x7ffffu) >> 3);
     cmd->cmd_xa = x;
     cmd->cmd_ya = y;
+}
+static void msprite(vdp1_cmdt_t *cmd, unsigned at, unsigned w, unsigned h, int x, int y, unsigned pal) {
+    msprite_at(cmd, title_vram + MENUS_VRAM_BASE, at, w, h, x, y, pal);
 }
 #define MSPRITE(cmd, name, x, y, pal) msprite((cmd), MA_##name, MA_##name##_W, MA_##name##_H, (x), (y), (pal))
 static bool options_preload(uint32_t budget) { return pages_preload(budget) && menus_preload(budget); }
@@ -172,17 +175,53 @@ static unsigned records_span(vdp1_cmdt_t *span, unsigned capacity) {
 }
 static const fzx_scn_menu_hooks_t records_hooks = {menus_preload, menus_cancel, records_span};
 #elif FZX_MENUS_PART == 3
-/* The pause panel (text stand-in until the pause art lands): the race stays on screen behind it. Items and logic as before. */
+/* The pause panel. With the art placed in the race's VRAM (fzx_pause_art_place) it is sprites appended to each race
+ * frame's list; without room it is a text panel. Items and logic as before. */
+#define PAUSE_ART_BYTES ((MA_PAUSE_CURSOR_CURSOR + 128u + 31u) & ~31u)
+static uintptr_t pause_vram;
+static bool pause_locked;
+void fzx_pause_art_place(const vdp1_vram_partitions_t *parts, uint32_t top, uint32_t floor_min) {
+    pause_vram = 0;
+    if (top < PAUSE_ART_BYTES) return;
+    const uint32_t at = (top - PAUSE_ART_BYTES) & ~31u;
+    if (at < floor_min) return;
+    const uint16_t *src = (const uint16_t *)menus_art_base();
+    volatile uint16_t *dst = (volatile uint16_t *)((uintptr_t)parts->texture_base + at);
+    for (unsigned i = 0; i < PAUSE_ART_BYTES / 2u; ++i) dst[i] = src[i];
+    pause_vram = (uintptr_t)parts->texture_base + at;
+}
+/* Called while building each race frame's list (engine_main.c): the pause panel over the frozen race. */
+unsigned fzx_pause_append(vdp1_cmdt_t *cmds, unsigned cap) {
+    if (!paused || !pause_vram || cap < 8u) return 0;
+    const uintptr_t b = pause_vram;
+    const int px = 96, py = 56;
+    unsigned n = 0;
+    msprite_at(cmds + n++, b, MA_PAUSE_PANEL_PANEL, MA_PAUSE_PANEL_PANEL_W, MA_PAUSE_PANEL_PANEL_H, px, py, MA_PAL_NORMAL);
+    msprite_at(cmds + n++, b, MA_PAUSE_TITLE_PAUSE, MA_PAUSE_TITLE_PAUSE_W, MA_PAUSE_TITLE_PAUSE_H, px + 32, py + 6, MA_PAL_NORMAL);
+    for (unsigned i = 0; i < 3u; ++i) {
+        const bool on = i == pause_at;
+        unsigned at;
+        if (i == 0u) at = on ? MA_PAUSE_ITEMS_CONTINUE_SELECTED : MA_PAUSE_ITEMS_CONTINUE;
+        else if (i == 1u) at = pause_locked ? (on ? MA_PAUSE_ITEMS_RETRY_NO_SPARES_SELECTED : MA_PAUSE_ITEMS_RETRY_NO_SPARES)
+                                            : (on ? MA_PAUSE_ITEMS_RETRY_SELECTED : MA_PAUSE_ITEMS_RETRY);
+        else at = on ? MA_PAUSE_ITEMS_QUIT_SELECTED : MA_PAUSE_ITEMS_QUIT;
+        msprite_at(cmds + n++, b, at, 96, 16, px + 28, py + 34 + 22 * (int)i, on ? MA_PAL_SELECTED : MA_PAL_NORMAL);
+    }
+    msprite_at(cmds + n++, b, MA_PAUSE_CURSOR_CURSOR, 16, 16, px + 8, py + 34 + 22 * (int)pause_at, MA_PAL_SELECTED);
+    return n;
+}
 static void pause_draw(bool locked) {
     static const char *const item[3] = { "CONTINUE", "RETRY", "QUIT" };
-    dbgio_printf("\x1b[H\x1b[2J");
-    dbgio_printf("\x1b[8;9H+----------------------+");
-    dbgio_printf("\x1b[9;9H|        PAUSE         |");
-    dbgio_printf("\x1b[10;9H+----------------------+");
-    for (unsigned i = 0; i < 3u; ++i)
-        dbgio_printf("\x1b[%u;9H|  %s %-8s%-9s|", 11u + i, i == pause_at ? ">" : " ", item[i], i == 1u && locked ? "NO SPARES" : "");
-    dbgio_printf("\x1b[14;9H+----------------------+");
-    dbgio_printf("\x1b[16;9H UP/DOWN  A SELECT  START BACK");
+    pause_locked = locked;
+    dbgio_printf("[H[2J");
+    if (!pause_vram) {   /* no room in this race's VRAM: the text panel */
+        dbgio_printf("[8;9H+----------------------+");
+        dbgio_printf("[9;9H|        PAUSE         |");
+        dbgio_printf("[10;9H+----------------------+");
+        for (unsigned i = 0; i < 3u; ++i)
+            dbgio_printf("[%u;9H|  %s %-8s%-9s|", 11u + i, i == pause_at ? ">" : " ", item[i], i == 1u && locked ? "NO SPARES" : "");
+        dbgio_printf("[14;9H+----------------------+");
+    }
     dbgio_flush();
     fzx_scn_pause[5] = pause_at;
 }

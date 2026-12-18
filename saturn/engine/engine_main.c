@@ -1604,6 +1604,9 @@ static void build(row_t *row, const fzx_engine_cam_t *cam, uint32_t tick, uint16
         } else fzx_cdn_dropped(cdn_n);
     }
 #endif
+#if ENG_SCENES
+    draws += fzx_pause_append(&commands[CMD_FIRST + draws], CMD_CAPACITY - (CMD_FIRST + draws) - 2u);   /* 0 unless the race is paused */
+#endif
 #if ENG_VS_DRAW
     {
         const uint16_t va0 = cpu_frt_count_get();
@@ -1858,8 +1861,12 @@ void fzx_race_load(void) {
         cdn_low_end = 0;
         {
             uintptr_t at = (((uintptr_t)fzx_road_stream_low_end + 32u) + 31u) & ~(uintptr_t)31u, after = at;
-            if (fzx_cdn_load(&partitions, art_floor, at, &after, (void *)scratch, 0x0028D000u - 32u - scratch, offset)) cdn_low_end = after;
+            const uint32_t cdn_floor = fzx_cdn_load(&partitions, art_floor, at, &after, (void *)scratch, 0x0028D000u - 32u - scratch, offset);
+            if (cdn_floor) { cdn_low_end = after; art_floor = cdn_floor; }
         }
+#endif
+#if ENG_SCENES
+        fzx_pause_art_place(&partitions, art_floor, offset);   /* the pause panel's sprites, below the last art block */
 #endif
         if (offset > fzx_drive_texture_floor()) fail(51, "SPRITE VRAM OVERLAP", offset);
     }

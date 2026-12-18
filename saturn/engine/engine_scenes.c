@@ -2095,6 +2095,8 @@ static void ld_show(void) {
     for (unsigned y = 0; y < 28u; ++y)
         for (unsigned x = 0; x < 40u; ++x) map[y * 64u + x] = (uint16_t)(LD_PAL | (LD_TILE0 + ldart_map[y * 40u + x]));
     vdp2_scrn_back_color_set(VDP2_VRAM_ADDR(3, 0x01FFFE), RGB1555(1, 1, 1, 3));
+    vdp2_regs_get()->bgon |= 0x0800u; /* NBG3 draws colour 0 (N3TPON): the text and outline cells carry the backdrop in palette entry 0 */
+    vdp2_sync();
     ld_shown = true;
 }
 static void ld_release(void) {
@@ -2104,6 +2106,8 @@ static void ld_release(void) {
     for (unsigned i = 0; i < 16u; ++i) pal[i] = ld_saved_pal[i];
     *(volatile uint16_t *)VDP2_CRAM_MODE_1_OFFSET(0, 0, 976) = ld_saved_outline0;
     vdp2_scrn_back_color_set(VDP2_VRAM_ADDR(3, 0x01FFFE), RGB1555(1, 0, 0, 0));
+    vdp2_regs_get()->bgon &= (uint16_t)~0x0800u;
+    vdp2_sync();
 }
 
 #endif

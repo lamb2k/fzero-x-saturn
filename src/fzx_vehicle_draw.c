@@ -126,13 +126,20 @@ static void palettes(const fzx_vehicle_pack_t *pack,const RefMachine *state,fzx_
     for(unsigned i=0;i<pack->palettes;++i){const uint8_t *p=pack->data+pack->palette_at+i*112;
         work->palette_dirty[i]=0;
         if(work->palette_valid&&(!p[6]||!changed))continue;
-        unsigned sum[3]={0,0,0};
-        for(unsigned j=0;j<p[8];++j){const uint8_t *tex=p+16+j*4;uint16_t native=0x8000;
-            for(unsigned k=0;k<3;++k){unsigned env=p[6]?state->body[k]:p[3+k];
-                unsigned value=p[7]?blend(tex[k],env,tex[3]):blend(p[k],env,tex[k]);
-                sum[k]+=value;native|=(uint16_t)((value>>4)<<(5*k));}
-            work->palette[i][j]=native;
+        /* Unrolled per channel (the SH-2 has no variable shift): the same blend and packing as the generic loop it replaced. */
+        const unsigned env0=p[6]?state->body[0]:p[3],env1=p[6]?state->body[1]:p[4],env2=p[6]?state->body[2]:p[5];
+        const unsigned n=p[8];unsigned s0=0,s1=0,s2=0;uint16_t *out=work->palette[i];
+        if(p[7]){
+            for(unsigned j=0;j<n;++j){const uint8_t *tex=p+16+j*4;const unsigned f=tex[3];
+                const unsigned v0=blend(tex[0],env0,f),v1=blend(tex[1],env1,f),v2=blend(tex[2],env2,f);
+                s0+=v0;s1+=v1;s2+=v2;out[j]=(uint16_t)(0x8000u|(v0>>4)|((v1>>4)<<5)|((v2>>4)<<10));}
+        } else {
+            const unsigned b0=p[0],b1=p[1],b2=p[2];
+            for(unsigned j=0;j<n;++j){const uint8_t *tex=p+16+j*4;
+                const unsigned v0=blend(b0,env0,tex[0]),v1=blend(b1,env1,tex[1]),v2=blend(b2,env2,tex[2]);
+                s0+=v0;s1+=v1;s2+=v2;out[j]=(uint16_t)(0x8000u|(v0>>4)|((v1>>4)<<5)|((v2>>4)<<10));}
         }
+        const unsigned sum[3]={s0,s1,s2};
         for(unsigned j=p[8];j<16;++j)work->palette[i][j]=work->palette[i][0];
         for(unsigned k=0;k<3;++k)work->representative[i][k]=(uint8_t)(sum[k]/p[8]);
         work->palette_dirty[i]=1;++stats->palette_updates;

@@ -133,7 +133,6 @@ static unsigned records_span(vdp1_cmdt_t *span, unsigned capacity) {
     return n;
 }
 static const fzx_scn_menu_hooks_t records_hooks = {NULL, NULL, records_span};
-#endif
 #elif FZX_MENUS_PART == 3
 /* The pause panel (text stand-in until the pause art lands): the race stays on screen behind it. Items and logic as before. */
 static void pause_draw(bool locked) {

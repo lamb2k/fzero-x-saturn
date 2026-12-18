@@ -1813,8 +1813,8 @@ static void results_draw(void) {
     const fzx_run_result_t *r = &fzx_scn_result;
     static const char *const why[4] = { "-", "FINISH", "RETIRE", "QUIT" };
 #ifndef FZX_P3_BASELINE
-    dbgio_printf("\x1b[H\x1b[2J\n\n   RACE RESULTS\n   %s\n   RUN %lu  %s\n\n",
-                 machine_name(r->machine_id), (unsigned long)r->run_id, why[r->reason & 3u]);
+    dbgio_printf("\x1b[H\x1b[2J\n\n   RACE RESULTS\n   %s\n   %s\n\n",
+                 machine_name(r->machine_id), why[r->reason & 3u]);
 #else
     dbgio_printf("\x1b[H\x1b[2J\n\n   RACE RESULTS\n\n   RUN %lu  %s\n\n", (unsigned long)r->run_id, why[r->reason & 3u]);
 #endif

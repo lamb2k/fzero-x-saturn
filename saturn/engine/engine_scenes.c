@@ -2074,8 +2074,16 @@ static void label_put(unsigned line, const char *text, unsigned row, unsigned co
     for (unsigned i = 0; i < 2u * cols; ++i)
         map[(row + i / cols) * 64u + col + i % cols] = (uint16_t)(0xe000u | (LD_LABEL0 + line * 0x40u + i));
 }
-static uint16_t ld_saved_pal[16];
+static uint16_t ld_saved_pal[16], ld_saved_outline0;
 static bool ld_shown;
+/* NBG3 draws colour 0 of a text palette opaque (dbgio's black), so the text palette (62) and the outline's (61) get the backdrop
+ * colour as entry 0; card_release puts palette 62 back, ld_release palette 61. */
+static void ld_text_backing(void) {
+    volatile uint16_t *text = (volatile uint16_t *)VDP2_CRAM_MODE_1_OFFSET(0, 0, 992);
+    volatile uint16_t *outline = (volatile uint16_t *)VDP2_CRAM_MODE_1_OFFSET(0, 0, 976);
+    ld_saved_outline0 = *outline;
+    *text = *outline = ldart_palette[1];
+}
 /* The art: palette 12 (CRAM 960..975), the tiles, the backdrop map and the back screen colour, which is the art's colour 1 so
  * the transparent pixels of the text and outline cells match the backdrop. */
 static void ld_show(void) {
@@ -2094,6 +2102,7 @@ static void ld_release(void) {
     ld_shown = false;
     volatile uint16_t *pal = (volatile uint16_t *)VDP2_CRAM_MODE_1_OFFSET(0, 0, 960);
     for (unsigned i = 0; i < 16u; ++i) pal[i] = ld_saved_pal[i];
+    *(volatile uint16_t *)VDP2_CRAM_MODE_1_OFFSET(0, 0, 976) = ld_saved_outline0;
     vdp2_scrn_back_color_set(VDP2_VRAM_ADDR(3, 0x01FFFE), RGB1555(1, 0, 0, 0));
 }
 
@@ -2120,6 +2129,7 @@ static bool load_enter(void *u, uint32_t s) {
 #endif
     label_put(1, machine_name(fzx_session.machine_id), 10, 5);
     label_put(2, "LOADING", 19, 10);
+    ld_text_backing();
 #else
     const char *name = "?";
     for (unsigned i = 0; i < MACHINE_COUNT; ++i) if (machines[i].id == fzx_session.machine_id) name = machines[i].name;
@@ -2312,7 +2322,14 @@ static void load_draw(void) {}
 /* The VBlank spinner stays on until LOAD leaves, so the card moves from the first field
  * of the load to the fade out. */
 #ifndef FZX_P3_BASELINE
-static void load_leave(void *u, uint32_t s) { (void)u; (void)s; leaving = true; fzx_scn_vblank_hook = NULL; card_release(); ld_release(); }
+static void load_leave(void *u, uint32_t s) { (void)u; (void)s; leaving = true; fzx_scn_vblank_hook = NULL; }
+/* The card stays whole through the fade out; its palettes and back screen colour go back when the fade is over. */
+static void common_release(void *u, uint32_t s);
+static void load_release(void *u, uint32_t s) {
+    card_release();
+    ld_release();
+    common_release(u, s);
+}
 #else
 static void load_leave(void *u, uint32_t s) { (void)u; (void)s; leaving = true; fzx_scn_vblank_hook = NULL; }
 #endif
@@ -2686,7 +2703,11 @@ static const sh2z_scene_t table[FZX_SCN_COUNT] = {
     [FZX_SCN_BOOT]    = { NULL, boot_enter, boot_tick, common_leave, common_release, NULL, 0 },
     [FZX_SCN_TITLE]   = { menu_preload, title_enter, title_tick, common_leave, title_release, menu_arenas, 1 },
     [FZX_SCN_SELECT]  = { menu_preload, select_enter, select_tick, common_leave, select_release, menu_arenas, 1 },
+#ifndef FZX_P3_BASELINE
+    [FZX_SCN_LOAD]    = { NULL, load_enter, load_tick, load_leave, load_release, NULL, 0 },
+#else
     [FZX_SCN_LOAD]    = { NULL, load_enter, load_tick, load_leave, common_release, NULL, 0 },
+#endif
     [FZX_SCN_RACE]    = { NULL, race_enter, race_tick, race_leave, race_release, race_arenas, 1 },
     [FZX_SCN_RESULTS] = { menu_preload, results_enter, results_tick, common_leave, results_release, menu_arenas, 1 },
     [FZX_SCN_RECORDS] = { menu_preload, records_enter, records_tick, common_leave, common_release, menu_arenas, 1 },

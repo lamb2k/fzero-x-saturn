@@ -751,6 +751,12 @@ static volatile uint32_t stage_ready;
 #ifndef ENG_BAL_LEAVE_B
 #define ENG_BAL_LEAVE_B 0
 #endif
+#ifndef ENG_BAL_H0
+#define ENG_BAL_H0 0   /* claude/practice-wl1: the first half of the fade bands is a claimable part too (needs ENG_BAL_SPLIT=1 and ENG_BAL_LEAVE_B) */
+#endif
+#if ENG_BAL_H0 && !(ENG_BAL_SPLIT == 1 && ENG_BAL_LEAVE_B)
+#error ENG_BAL_H0 needs ENG_BAL_SPLIT=1 with ENG_BAL_LEAVE_B
+#endif
 #ifndef ENG_BAL_FORCE
 #define ENG_BAL_FORCE 0
 #endif
@@ -781,7 +787,7 @@ static volatile uint32_t stage_ready;
 #endif
 #if ENG_BAL_SPLIT
 /* adone: the master's setup of the split job is published (the frame); bdone, bticks: the slave's part B. */
-typedef struct { uint32_t frame, input, done, ok, count, ticks, spun, adone, bdone, bticks; } bal_t;
+typedef struct { uint32_t frame, input, done, ok, count, ticks, spun, adone, bdone, bticks, hdone; } bal_t;
 #else
 typedef struct { uint32_t frame, input, done, ok, count, ticks, spun; } bal_t;
 #endif
@@ -791,6 +797,9 @@ static volatile bal_t bal __uncached;
 static sh2z_claim_t bal_claim __uncached; /* tag: the frame number (from 1) */
 #if ENG_BAL_SPLIT
 static sh2z_claim_t bal_claim2 __uncached; /* the second half of the clouds, same tag */
+#if ENG_BAL_H0
+static sh2z_claim_t bal_claim3 __uncached; /* the first half of the clouds, same tag */
+#endif
 #endif
 #endif
 /* [0] frames, [1] clouds on the slave, [2] on the master, [3] master claims that waited for
@@ -828,6 +837,15 @@ static uint16_t bal_last_wait; /* the last picture's wait for the track, master 
 static void bal_slave_half(uint32_t f) {
 #if ENG_BAL_SPLIT != 3
     if (bal.adone != f) { ++fzx_bal_split[3]; while (bal.adone != f) {} }
+#if ENG_BAL_H0
+    if (sh2z_claim_b(&bal_claim3, f)) {   /* the master left the first half: the slave takes it into its own stage */
+        cpu_cache_purge();
+        BAL_BARRIER();
+        fzx_clouds_split_h0_stage(&fzx_native_view, &fzx_source_backdrop);
+        BAL_BARRIER();
+        bal.hdone = f;
+    }
+#endif
 #if ENG_BAL_SPLIT == 1
     if (!sh2z_claim_b(&bal_claim2, f)) { ++fzx_bal_split[6]; return; }
 #endif
@@ -1300,6 +1318,7 @@ static void build(row_t *row, const fzx_engine_cam_t *cam, uint32_t tick, uint16
     const bool bal_mine = bal_master_claims(bf);
 #if ENG_BAL_SPLIT
     bool bal_b_mine = false; /* the second half is the master's (it ran it) */
+    bool bal_h_mine = true;  /* the first half ran in the setup's stage (ENG_BAL_H0: the master claimed it, or the slave holds the job) */
     if (bal_mine) {
         /* Setup and the first half here; the second half goes to whichever SH-2 claims it (the slave, once its
          * track and fills are done and the setup is out, or this one when it gets there first). */
@@ -1310,6 +1329,11 @@ static void build(row_t *row, const fzx_engine_cam_t *cam, uint32_t tick, uint16
         BAL_BARRIER(); /* the setup's record is stored before it is announced */
         bal.adone = bf;
         const uint16_t sp1 = cpu_frt_count_get();
+#if ENG_BAL_H0
+        /* Unless the master waited for the track on the last picture, the slave takes the first half too (the setup is out). */
+        bal_h_mine = bal_last_wait > ENG_BAL_LEAVE_B && sh2z_claim_a(&bal_claim3, bf);
+        if (bal_h_mine)
+#endif
         if (!fzx_clouds_split_half0(&fzx_native_view, &fzx_source_backdrop))
             fail(23, "CLOUDS", fzx_clouds_rbg.fault);
         first = fzx_clouds_split_count();
@@ -1529,6 +1553,11 @@ static void build(row_t *row, const fzx_engine_cam_t *cam, uint32_t tick, uint16
             fzx_clouds_split_purge_remote();
             {
                 uint32_t whole = 0;
+#if ENG_BAL_H0
+                BAL_BARRIER();
+                if (bal.hdone == bf) { fzx_clouds_split_purge_h(); fzx_clouds_split_h0_used(1u); }
+                else { if (!bal_h_mine) fail(46, "BAL CLOUDS H0", bal.hdone); fzx_clouds_split_h0_used(0u); }
+#endif
                 if (!fzx_clouds_split_finish(&whole)) fail(23, "CLOUDS", fzx_plane_stats.fault);
                 first = whole;
             }
@@ -1549,6 +1578,11 @@ static void build(row_t *row, const fzx_engine_cam_t *cam, uint32_t tick, uint16
             }
             {
                 uint32_t whole = 0;
+#if ENG_BAL_H0
+                BAL_BARRIER();
+                if (bal.hdone == bf) { fzx_clouds_split_purge_h(); fzx_clouds_split_h0_used(1u); }
+                else { if (!bal_h_mine) fail(46, "BAL CLOUDS H0", bal.hdone); fzx_clouds_split_h0_used(0u); }
+#endif
                 if (!fzx_clouds_split_finish(&whole)) fail(23, "CLOUDS", fzx_plane_stats.fault);
                 first = whole;
             }

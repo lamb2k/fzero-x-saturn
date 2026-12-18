@@ -364,6 +364,11 @@ static fzx_clouds_split_t split_sh __attribute__((aligned(16)));      /* the set
 static fzx_clouds_rbg_t split_b_out __attribute__((aligned(16)));    /* the part-B CPU's out record (counters only) */
 static vdp1_cmdt_t split_b_cmds[SPLIT_B_COMMANDS] __attribute__((aligned(16)));
 static clouds_split_state_t split_b __attribute__((aligned(16)));
+/* ENG_BAL_H0: the first half as a claimable part too (staged like part B, copied between the setup's commands and part B's). */
+static fzx_clouds_rbg_t split_h_out __attribute__((aligned(16)));
+static vdp1_cmdt_t split_h_cmds[SPLIT_B_COMMANDS] __attribute__((aligned(16)));
+static clouds_split_state_t split_h __attribute__((aligned(16)));
+static uint32_t split_h_used;
 bool fzx_clouds_split_setup(vdp1_cmdt_t *commands,unsigned capacity,const fzx_view_t *view,const RefBackdrop *source) {
     if(!commands || capacity<2 || !view || !source)return false;
     memset(commands,0,sizeof(*commands));vdp1_cmdt_user_clip_coord_set(commands);
@@ -413,6 +418,22 @@ void fzx_clouds_split_b(const fzx_view_t *view,const RefBackdrop *source) {
     __asm__ volatile("" ::: "memory");
     split_b.ok=ok?1u:0u;
 }
+/* The first half as a part of its own (ENG_BAL_H0), on either CPU: into its own stage. */
+void fzx_clouds_split_h0_stage(const fzx_view_t *view,const RefBackdrop *source) {
+    purge_cached(&split_sh,sizeof(split_sh));
+    split_h.s=(submit_t){split_h_cmds,SPLIT_B_COMMANDS,0};
+    split_h_out.fault=0;split_h_out.commands=0;
+    const bool ok=fzx_clouds_rbg_prepare_part(view,source,&split_h_out,emit,&split_h.s,FZX_CLOUDS_HALF0,&split_sh);
+    split_h.count=split_h.s.count;split_h.fault=split_h_out.fault;
+    __asm__ volatile("" ::: "memory");
+    split_h.ok=ok?1u:0u;
+}
+/* The master, before finish: the first half was staged by a part of its own (1) or ran in the setup's stage (0). */
+void fzx_clouds_split_h0_used(uint32_t used) {split_h_used=used;}
+void fzx_clouds_split_purge_h(void) {
+    purge_cached(&split_h,sizeof(split_h));
+    purge_cached(split_h_cmds,sizeof(split_h_cmds));
+}
 /* After part B ran on the other CPU: drop this CPU's cached copies of what it wrote. */
 void fzx_clouds_split_purge_remote(void) {
     purge_cached(&split_b,sizeof(split_b));
@@ -421,6 +442,12 @@ void fzx_clouds_split_purge_remote(void) {
 /* The master, once both halves are done: the stage behind the first half, the job's status words as clouds_body
  * writes them. *count: the commands of the whole job. False when part B failed. */
 bool fzx_clouds_split_finish(uint32_t *count) {
+    if(split_h_used) {
+        if(!split_h.ok){fzx_plane_stats.fault=split_h.fault?split_h.fault:CLOUDS_STAGE.fault;fzx_clouds_status=3;return false;}
+        if(split_a.s.count+split_h.count>split_a.s.capacity){fzx_plane_stats.fault=5;fzx_clouds_status=3;return false;}
+        memcpy(split_a.s.commands+split_a.s.count,split_h_cmds,split_h.count*sizeof(vdp1_cmdt_t));
+        split_a.s.count+=split_h.count;
+    }
     if(!split_b.ok){fzx_plane_stats.fault=split_b.fault?split_b.fault:CLOUDS_STAGE.fault;fzx_clouds_status=3;return false;}
     if(split_a.s.count+split_b.count>split_a.s.capacity){fzx_plane_stats.fault=5;fzx_clouds_status=3;return false;}
     memcpy(split_a.s.commands+split_a.s.count,split_b_cmds,split_b.count*sizeof(vdp1_cmdt_t));

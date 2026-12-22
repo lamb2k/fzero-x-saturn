@@ -21,6 +21,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_BYTES = 256 * 1024
+# Owner-approved stills for the front page: small JPEGs, in this folder only.
+RELEASE_STILLS = Path("docs/images/release")
 FORBIDDEN_SUFFIXES = {
     ".z64", ".v64", ".n64", ".ndd", ".o2r", ".otr", ".rom",
     ".iso", ".cue", ".bin", ".chd", ".elf",
@@ -59,6 +61,8 @@ def scan_file(path: Path) -> list[str]:
         problems.append("is the retail ROM")
     if len(data) > MAX_BYTES:
         problems.append(f"larger than {MAX_BYTES // 1024} KiB ({len(data)} bytes)")
+    if path.suffix.lower() == ".jpg" and data[:3] == b"\xff\xd8\xff" and path.resolve().parent == ROOT / RELEASE_STILLS:
+        return problems
     if b"\0" in data[:65536]:
         problems.append("binary content (NUL bytes)")
         return problems

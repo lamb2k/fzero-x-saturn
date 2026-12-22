@@ -49,7 +49,8 @@ This repository is public: every push is a publication.
 
 - Run `python3 tools/hygiene_scan.py` before every push. CI runs it too.
 - Never commit ROMs, extracted course, model or texture data, retail-course
-  traces or stills of retail content. The ROM path is `FZX_TEST_ROM`, set
+  traces or stills of retail content (the owner-approved front page stills in
+  `docs/images/release/` are the one exception). The ROM path is `FZX_TEST_ROM`, set
   locally; it never enters the repo, a CI log or a chat.
 - Stage named paths only. No `git add -A`, no force-push, no history rewrites.
 

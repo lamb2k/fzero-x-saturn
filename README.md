@@ -1,21 +1,56 @@
-# F-Zero X Saturn
+# F Zero S
+
+F-Zero X, Nintendo's 1998 racer, being ported to run natively on the Sega Saturn.
+
+**There is no playable release yet.** This page shows the work in progress.
+
+![Metal Sonic on the grid at Mute City](docs/images/release/race-start.jpg)
+
+**[Watch the three-minute demo, with sound (MP4)](https://github.com/lamb2k/fzero-x-saturn/releases/tag/demo-3-metal-sonic)** ·
+[Open the web workbench](https://lamb2k.github.io/fzero-x-saturn/)
+
+- **What works in the demo build:** the title screen, menus and machine select, then a full three-lap Grand Prix race
+  on Mute City 1 with rivals, attacks, boost, music and sound, through to the results. Metal Sonic and Dr. Robotnik
+  are in as guest racers.
+- **How it was tested:** in the Ymir emulator only, with scripted controls. Nothing has run on a real Saturn yet.
+- **What you'll need when it's ready:** a Saturn with the 4 MB RAM cartridge, or an emulator that supports it.
+- **What's rough:** it doesn't reach the 60 fps target yet, and the race display is still plain text.
+- **Before a release:** more speed, the rest of the courses and modes, and tests on a real Saturn.
+
+| Title screen | Race |
+|---|---|
+| ![Title screen](docs/images/release/title.jpg) | ![Racing on Mute City 1](docs/images/release/race.jpg) |
+
+*Pictures from the demo build in the Ymir emulator.*
+
+Found a problem or have a question? [Open an issue](https://github.com/lamb2k/fzero-x-saturn/issues).
+
+## About the project
+
+F Zero S is a fan preservation project. The goal is F-Zero X as real Saturn software, not an emulator running on top
+of it. F-Zero X belongs to Nintendo, and Metal Sonic and Dr. Robotnik belong to Sega. Only build from a ROM you're entitled
+to use. No ROM or game data is included here, apart from the pictures and the demo video.
+
+## How it works
+
+- **The original game is the reference.** The game logic comes from the source in
+  [G-Diffuser](https://github.com/Zorkats/G-Diffuser), and the Saturn version is checked against it.
+- **The hardware side is written for the Saturn.** Track and machines are drawn with VDP1, backgrounds with VDP2, and
+  the 4 MB cartridge holds what doesn't fit in main memory.
+- **The maths is fixed point**, using [SH2ZAM](https://github.com/lamb2k/SH2ZAM).
+
+## For developers
 
 [![Build and validation](https://github.com/lamb2k/fzero-x-saturn/actions/workflows/build.yml/badge.svg)](https://github.com/lamb2k/fzero-x-saturn/actions/workflows/build.yml)
 
-An experimental native Sega Saturn port foundation using
-[G-Diffuser](https://github.com/Zorkats/G-Diffuser) as its source reference and
-[SH2ZAM](https://github.com/lamb2k/SH2ZAM) for fixed-point mathematics.
+The demo build is developed on the [`engine`](https://github.com/lamb2k/fzero-x-saturn/tree/engine) branch. This
+branch, `main`, holds the older foundation: a test track, a test craft and the web workbench. The rest of this page
+describes `main`.
 
-**Current milestone: a drivable track and renderer workbench. This is not yet a
-playable port of the original F-Zero X game.** The default circuit and craft are
-original test fixtures. Original vehicle physics, retail assets, track features,
-audio, opponents and game modes remain to be integrated.
+[Porting milestones](docs/PORTING.md) · [Status of `main`](docs/STATUS.md) ·
+[Status of `engine`](https://github.com/lamb2k/fzero-x-saturn/blob/engine/docs/STATUS.md) · [Credits](NOTICE.md)
 
-[Open the web workbench](https://lamb2k.github.io/fzero-x-saturn/) ·
-[Native build artifacts](https://github.com/lamb2k/fzero-x-saturn/actions/workflows/build.yml) ·
-[Porting milestones](docs/PORTING.md) · [Credits](NOTICE.md)
-
-## What is implemented
+### What is implemented on `main`
 
 | Component | Current behavior |
 |---|---|
@@ -32,14 +67,7 @@ audio, opponents and game modes remain to be integrated.
 does not establish that it boots correctly or reaches a target frame rate.
 The browser preview is a functional check; it does not estimate console FPS.
 
-## Next
-
-The next milestone is a one-track proof of concept: Mute City 1 with the
-original racer physics in fixed point, then a playable three-lap race at
-60 fps with the 4 MB RAM cartridge. See the [POC plan](docs/POC_PLAN.md) and the
-current [status](docs/STATUS.md).
-
-## Get the project
+### Get the project
 
 ```sh
 git clone https://github.com/lamb2k/fzero-x-saturn.git
@@ -58,7 +86,7 @@ G-Diffuser's desktop runtime, libultraship, OpenGL and SDL are not linked into t
 Saturn executable. The port builds a native SH-2/VDP1 backend around reusable
 course algorithms and, in later milestones, game logic and locally extracted data.
 
-## Run the workbench
+### Run the workbench
 
 The [hosted workbench](https://lamb2k.github.io/fzero-x-saturn/) starts paused.
 Use the arrow keys or **W/A/S/D** to accelerate, steer and brake; **R** resets and
@@ -81,7 +109,7 @@ implementations at the same pose. Both are checked for exact output equality.
 It does not compare against the original game's floating-point code and makes
 no speedup claim.
 
-## Build for Sega Saturn
+### Build for Sega Saturn
 
 Use the same pinned Yaul toolchain image as SH2ZAM:
 
@@ -99,7 +127,7 @@ emulator or an appropriate hardware loading setup.
 **Saturn controls:** D-pad steers, A or C accelerates, B brakes, Start resets.
 See [native build details](saturn/README.md).
 
-## Import a real course
+### Import a real course
 
 The source repository does not supply the original game data. Supply your own
 unmodified **F-Zero X US rev0** dump; `.z64`, `.v64` and `.n64` byte orders are
@@ -131,7 +159,7 @@ explicitly synthetic records; the real-ROM integration test is skipped unless
 `FZX_TEST_ROM` points to a user-supplied ROM. A successful synthetic test does
 not establish that the retail extraction has been validated end to end.
 
-## Test
+### Test
 
 ```sh
 python3 tools/hygiene_scan.py   # before every push; this repository is public
@@ -146,7 +174,7 @@ actual WebAssembly core, compares the two transform paths, checks local import
 and rejection, exercises touch controls and saves desktop/mobile screenshots.
 GitHub Actions also compiles and links the actual big-endian SH-2 executable.
 
-## Project relationship
+### Project relationship
 
 This is a separate game project, linked from
 [SH2ZAM's Showcase](https://github.com/lamb2k/SH2ZAM#showcase).
